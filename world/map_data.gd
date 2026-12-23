@@ -15,6 +15,9 @@ var _cells: Dictionary = {}
 var _by_parcel: Dictionary = {}
 var _parcel_cache: Dictionary = {}
 var _pole_cache: Dictionary = {}
+const CACHE := 110
+## Wszystkie poznane dzialki: numer -> dane.
+var known: Dictionary = {}
 
 
 static func read_file(name: String) -> Variant:
@@ -107,25 +110,36 @@ func region_at(pos: Vector2) -> int:
 
 ## Dzialki kafla: Array slownikow {id, public, points, rect}.
 func parcels_in_chunk(c: Vector2i) -> Array:
-	if _parcel_cache.has(c):
-		return _parcel_cache[c]
+	if not _parcel_cache.has(c):
+		var d = null
+		if c.x >= 0 and c.y >= 0 and c.x < grid_size.x and c.y < grid_size.y:
+			d = read_file("chunks/%d_%d.bin" % [c.x, c.y])
+		store_lookup(c, parse_lookup(d))
+	return _parcel_cache[c]
+
+
+## Zamienia surowy kafel na dzialki i slupy. Bezpieczne w watku roboczym.
+static func parse_lookup(d: Variant) -> Array:
 	var out: Array = []
 	var poles := PackedVector2Array()
-	if c.x >= 0 and c.y >= 0 and c.x < grid_size.x and c.y < grid_size.y:
-		var d = read_file("chunks/%d_%d.bin" % [c.x, c.y])
-		if d != null:
-			for p in d.p:
-				var pts := to_points(p[3])
-				out.append({"id": str(p[0]), "public": (int(p[1]) & 2) != 0, "points": pts, "rect": bounds(pts)})
-			for i in range(0, d.s.size(), 3):
-				poles.append(Vector2(d.s[i], d.s[i + 1]) * 0.1)
-	if _parcel_cache.size() > 40:
+	if d != null:
+		for p in d.p:
+			var pts := to_points(p[3])
+			out.append({"id": str(p[0]), "public": (int(p[1]) & 2) != 0, "points": pts, "rect": bounds(pts)})
+		for i in range(0, d.s.size(), 3):
+			poles.append(Vector2(d.s[i], d.s[i + 1]) * 0.1)
+	return [out, poles]
+
+
+func store_lookup(c: Vector2i, data: Array) -> void:
+	if _parcel_cache.size() > CACHE and not _parcel_cache.has(c):
 		var oldest: Vector2i = _parcel_cache.keys()[0]
 		_parcel_cache.erase(oldest)
 		_pole_cache.erase(oldest)
-	_pole_cache[c] = poles
-	_parcel_cache[c] = out
-	return out
+	_parcel_cache[c] = data[0]
+	for p in data[0]:
+		known[p.id] = p
+	_pole_cache[c] = data[1]
 
 
 func parcel_at(pos: Vector2) -> Dictionary:

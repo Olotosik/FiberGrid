@@ -20,13 +20,23 @@ var _fog_nodes: Dictionary = {}
 var _tick := 0
 var pending := 0
 var _mood: Dictionary = {}
+var _consent := Node2D.new()
+var consents: RefCounted
+## Filtr zgod wlaczony przez gracza oraz dzialki aktualnie planowanej trasy.
+var show_consents := false:
+	set(v):
+		show_consents = v
+		_consent.queue_redraw()
+var route_parcels: Array = []
+var route_medium := 0
 
 
 func setup(m: MapData) -> void:
 	map = m
 	material_map.shader = preload("res://view/map.gdshader")
-	for n in [_ground, _objects, _fog]:
+	for n in [_ground, _consent, _objects, _fog]:
 		add_child(n)
+	_consent.draw.connect(_draw_consents)
 
 
 func add_fog(index: int) -> void:
@@ -119,6 +129,10 @@ func _collect() -> void:
 	var c: Vector2i = item[0]
 	WorkerThreadPool.wait_for_task_completion(_tasks[c])
 	_tasks.erase(c)
+	if item[1].has("lookup"):
+		map.store_lookup(c, item[1].lookup)
+		if show_consents:
+			_consent.queue_redraw()
 	var nodes: Array = []
 	for pair in [["ground", _ground], ["objects", _objects]]:
 		var arrays: Array = item[1].get(pair[0], [])
@@ -132,6 +146,8 @@ func _collect() -> void:
 		n.position = Iso.at(Vector2(c) * map.chunk_m)
 		n.z_index = c.x + c.y if pair[0] == "objects" else 0
 		pair[1].add_child(n)
+		n.modulate.a = 0.0
+		n.create_tween().tween_property(n, "modulate:a", 1.0, 0.3)
 		nodes.append(n)
 	_loaded[c] = {"nodes": nodes, "seen": _tick}
 
@@ -140,3 +156,43 @@ func set_mood(key: String, value: float, time := 1.2) -> void:
 	var from: float = _mood.get(key, 0.0)
 	_mood[key] = value
 	create_tween().tween_method(func(v: float) -> void: material_map.set_shader_parameter(key, v), from, value, time)
+
+
+func set_consents(c: RefCounted) -> void:
+	consents = c
+	consents.changed.connect(_consent.queue_redraw)
+
+
+func set_route(parcels: Array, medium: int) -> void:
+	route_parcels = parcels
+	route_medium = medium
+	_consent.queue_redraw()
+
+
+## Zielony: zgoda, czerwony: odmowa, zolty: dzialka na trasie, ktorej wlasciciela trzeba zapytac.
+func _draw_consents() -> void:
+	if consents == null:
+		return
+	if show_consents:
+		for id in consents.records:
+			if not id in route_parcels:
+				var r: Dictionary = consents.records[id]
+				_paint_parcel(id, _consent_color(r.s == "yes", r.s == "no", int(r.m)))
+	for id in route_parcels:
+		_paint_parcel(id, _consent_color(consents.has_consent(id, route_medium), consents.is_refused(id, route_medium), route_medium))
+
+
+func _consent_color(yes: bool, no: bool, medium: int) -> Color:
+	if yes:
+		return Color(0.1, 0.78, 0.3) if medium == 1 else Color(0.35, 0.95, 0.4)
+	return Color(0.95, 0.2, 0.18) if no else Color(1.0, 0.75, 0.15)
+
+
+func _paint_parcel(id: String, col: Color) -> void:
+	if not map.known.has(id):
+		return
+	var pts := Iso.path(map.known[id].points)
+	if not Geometry2D.triangulate_polygon(pts).is_empty():
+		_consent.draw_colored_polygon(pts, Color(col, 0.62 if col.r > 0.9 and col.g < 0.5 else 0.42))
+	pts.append(pts[0])
+	_consent.draw_polyline(pts, Color(col, 0.95), 1.1)

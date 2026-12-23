@@ -5,6 +5,7 @@ const B := preload("res://core/balance.gd")
 const VERSION := 1
 
 var path := "user://save.json"
+var _task := -1
 
 
 func exists() -> bool:
@@ -12,11 +13,16 @@ func exists() -> bool:
 
 
 func save(sim: RefCounted, now_unix: float) -> bool:
+	finish()
+	return _write(JSON.stringify({"version": VERSION, "saved_at": now_unix, "sim": sim.to_dict()}))
+
+
+func _write(data: String) -> bool:
 	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify({"version": VERSION, "saved_at": now_unix, "sim": sim.to_dict()}))
+	f.store_string(data)
 	f.close()
 	if _read(tmp).is_empty():
 		return false
@@ -25,7 +31,21 @@ func save(sim: RefCounted, now_unix: float) -> bool:
 	return DirAccess.rename_absolute(tmp, path) == OK
 
 
+## Zapis automatyczny: plik powstaje w watku roboczym, zeby gra nie przycinala.
+func save_async(sim: RefCounted, now_unix: float) -> void:
+	finish()
+	var data := JSON.stringify({"version": VERSION, "saved_at": now_unix, "sim": sim.to_dict()})
+	_task = WorkerThreadPool.add_task(_write.bind(data), false, "zapis")
+
+
+func finish() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
 func read() -> Dictionary:
+	finish()
 	var d := _read(path)
 	return d if not d.is_empty() else _read(path + ".bak")
 
@@ -41,6 +61,7 @@ func _read(p: String) -> Dictionary:
 
 
 func erase() -> void:
+	finish()
 	for p in [path, path + ".bak", path + ".tmp"]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(p)

@@ -15,6 +15,7 @@ var preview_ok := true
 var picked := 0
 var _t := 0.0
 var _floats: Array = []
+var _boxes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -46,10 +47,17 @@ func text(p: Vector2, s: String, fs: int, col: Color, font: Font = S.F_BOLD) -> 
 	draw_string(font, q, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
+func _box(bg: Color, radius: int, border: Color) -> StyleBoxFlat:
+	var key := [bg, radius, border]
+	if not _boxes.has(key):
+		_boxes[key] = S.box(bg, radius, border, 0)
+	return _boxes[key]
+
+
 func plate(p: Vector2, s: String, fs: int, bg: Color, col: Color, border := S.LINE) -> void:
 	var w := S.F_SEMI.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var r := Rect2(p - Vector2(w * 0.5 + 9, fs * 0.72), Vector2(w + 18, fs * 1.44))
-	draw_style_box(S.box(bg, 6, border, 0), r)
+	draw_style_box(_box(bg, 6, border), r)
 	draw_string(S.F_SEMI, p + Vector2(-w * 0.5, fs * 0.36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
@@ -146,21 +154,22 @@ func _draw_work(screen: Rect2) -> void:
 	for c in sim.jobs.crews:
 		if c.state != "work" or c.job.kind != "edge":
 			continue
-		var p := to_screen(c.pos, 12.0) - Vector2(0, 14)
+		var m: Dictionary = sim.jobs.smooth_state(c, sim.step_offset())
+		var p := to_screen(m.pos, 12.0) - Vector2(0, 14)
 		if not screen.has_point(p):
 			continue
 		var label := "Wieszanie kabla" if c.type == "aerial" else "Przekop"
 		var r := Rect2(p - Vector2(80, 24), Vector2(160, 46))
-		draw_style_box(S.box(Color(S.NAVY, 0.94), 8, S.LINE, 0), r)
-		draw_string(S.F_SEMI, r.position + Vector2(10, 21), "%s  %d%%" % [label, int(c.job.progress * 100)], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, S.TEXT)
+		draw_style_box(_box(Color(S.NAVY, 0.94), 8, S.LINE), r)
+		draw_string(S.F_SEMI, r.position + Vector2(10, 21), "%s  %d%%" % [label, int(m.k * 100)], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, S.TEXT)
 		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140, 7)), Color(0, 0, 0, 0.4))
-		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140 * c.job.progress, 7)), S.AMBER)
+		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140 * m.k, 7)), S.AMBER)
 
 
 func _draw_requests(screen: Rect2) -> void:
 	for id in sim.requests:
 		var c: Dictionary = map.clients[id]
-		var p := to_screen(c.pos, 12.0) - Vector2(0, 12 + absf(sin(_t * 3.0 + id % 7)) * 6.0)
+		var p := to_screen(c.pos, 12.0) - Vector2(0, 15 + sin(_t * 2.4 + id % 7) * 3.5)
 		if not screen.has_point(p):
 			continue
 		var left: float = clampf((sim.requests[id].expires - sim.time_s) / B.REQUEST_LIFETIME_S, 0.0, 1.0)
@@ -168,7 +177,7 @@ func _draw_requests(screen: Rect2) -> void:
 		draw_colored_polygon(PackedVector2Array([p + Vector2(-7, r - 3), p + Vector2(7, r - 3), p + Vector2(0, r + 11)]), Color.WHITE)
 		badge(p, "wifi", r, S.AMBER if left > 0.25 else Color("f07b3a"), S.NAVY)
 		draw_arc(p, r + 1.0, -PI / 2, -PI / 2 + TAU * left, 28, S.NAVY, 3.0, true)
-		if zoom > 2.2:
+		if zoom > 3.3:
 			plate(p + Vector2(0, -r - 16), B.PLANS[sim.requests[id].plan].name, 16, Color(S.NAVY, 0.92), S.TEXT)
 	for id in sim.pending:
 		var p := to_screen(map.clients[id].pos, 12.0)

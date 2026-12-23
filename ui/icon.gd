@@ -127,6 +127,13 @@ static func paint(ci: CanvasItem, name: String, o: Vector2, s: float, c: Color) 
 			line.call([5, 19, 13.5, 10.5])
 			ring.call(16, 8, 4.4, 0.0, PI * 1.5)
 			dot.call(5, 19, 2.2)
+		"consent":
+			line.call([3, 8, 12, 3.5, 21, 8, 12, 12.5, 3, 8, 3, 15, 9, 18])
+			line.call([11.5, 17, 15, 20.5, 21.5, 13])
+		"help":
+			ring.call(12, 8.5, 4.6, -PI * 0.95, PI * 0.45)
+			line.call([13.4, 12.8, 12, 14, 12, 16])
+			dot.call(12, 20, 1.5)
 		"check":
 			line.call([4, 13, 10, 19, 20, 6])
 		"reroute":

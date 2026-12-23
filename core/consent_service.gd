@@ -4,6 +4,8 @@ extends RefCounted
 
 const B := preload("res://core/balance.gd")
 
+signal changed
+
 const FIRST := ["Adam", "Barbara", "Celina", "Dariusz", "Edward", "Felicja", "Grażyna", "Henryk", "Irena", "Józef",
 	"Krystyna", "Leon", "Maria", "Norbert", "Olga", "Paweł", "Renata", "Stefan", "Teresa", "Urszula", "Wiktor", "Zofia"]
 const LAST := ["Kabelek", "Miedza", "Zagroda", "Sadek", "Brzózka", "Kłosek", "Stodółka", "Łączka", "Potoczek", "Górka",
@@ -45,11 +47,13 @@ func ask(parcel: String, medium: int, satisfaction: float, now: float) -> bool:
 	var chance: float = B.CONSENT_CHANCE[medium] + (satisfaction - 60.0) / 250.0
 	var ok := rng.randf() < clampf(chance, 0.1, 0.95)
 	records[parcel] = {"s": "yes" if ok else "no", "m": medium, "until": now + B.CONSENT_RETRY_S, "tries": tries}
+	changed.emit()
 	return ok
 
 
 func grant(parcel: String, medium: int) -> void:
 	records[parcel] = {"s": "yes", "m": medium, "until": 0.0, "tries": int(records.get(parcel, {}).get("tries", 0))}
+	changed.emit()
 
 
 static func compensation(parcel: String, medium: int) -> int:

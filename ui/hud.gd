@@ -14,18 +14,20 @@ const TOOLS := [
 	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["split8", "splitter", "Splitter 1:8"],
 	["split16", "splitter", "Splitter 1:16"], ["pop", "pop", "POP"],
 ]
-const MENUS := [["crews", "crew", "Ekipy"], ["ads", "ads", "Reklama"], ["regions", "map", "Obszary"], ["stats", "stats", "Statystyki"]]
+const MENUS := [["crews", "crew", "Ekipy"], ["ads", "ads", "Reklama"], ["consents", "consent", "Zgody"], ["regions", "map", "Obszary"], ["stats", "stats", "Statystyki"]]
 const WEATHER := {"clear": "Pogodnie", "rain": "Deszcz", "storm": "Wichura", "snow": "Śnieg", "blizzard": "Śnieżyca"}
 
 var sim: RefCounted
 var speed := 1.0
 var _w: Dictionary = {}
 var _tools: Dictionary = {}
+var _menus: Dictionary = {}
 var _alerts := VBoxContainer.new()
 var _toasts := VBoxContainer.new()
 var _hint: PanelContainer
 var _acc := 1.0
 var _alert_key := ""
+var _money := 0.0
 
 
 func setup(simulation: RefCounted, safe: Vector4) -> void:
@@ -76,7 +78,7 @@ func _build_top(safe: Vector4) -> void:
 		name_box, _stat("money", "money", S.GREEN, ""), _stat("clients", "people", S.CYAN, "klienci"),
 		_stat("load", "speed", S.CYAN, "obciążenie"), _stat("sat", "smile", S.AMBER, "zadowolenie"), S.spacer(),
 		_stat("date", "sun", S.AMBER, ""),
-	], 24)
+	], 20)
 	m.add_child(h)
 	var speeds := S.row([], 6)
 	for s in [["pause", 0.0], ["play", 1.0], ["fast", 2.0]]:
@@ -84,6 +86,7 @@ func _build_top(safe: Vector4) -> void:
 		_w["speed%d" % int(s[1])] = b
 		speeds.add_child(b)
 	h.add_child(speeds)
+	h.add_child(_icon_button("help", func() -> void: menu_picked.emit("guide")))
 	h.add_child(_icon_button("gear", func() -> void: menu_picked.emit("settings")))
 
 
@@ -142,7 +145,9 @@ func _build_bottom() -> void:
 	var sep := VSeparator.new()
 	h.add_child(sep)
 	for t in MENUS:
-		h.add_child(_tool_button(t[1], t[2], func() -> void: menu_picked.emit(t[0])))
+		var b := _tool_button(t[1], t[2], func() -> void: menu_picked.emit(t[0]))
+		_menus[t[0]] = b
+		h.add_child(b)
 
 
 func _tool_button(icon_name: String, title: String, cb: Callable) -> Button:
@@ -168,8 +173,10 @@ func _tool_button(icon_name: String, title: String, cb: Callable) -> Button:
 
 
 func _build_toasts() -> void:
-	_toasts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_toasts.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	# Miedzy karta zadania a karta po prawej, zeby nic sie nie zaslanialo.
+	_toasts.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_toasts.offset_left = 330
+	_toasts.offset_right = -530
 	_toasts.offset_top = 88
 	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_toasts)
@@ -178,6 +185,7 @@ func _build_toasts() -> void:
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_w.hint = S.label("", 21, S.TEXT, S.F_SEMI)
 	_hint.add_child(_w.hint)
+	_hint.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_hint.visible = false
 	_toasts.add_child(_hint)
 
@@ -201,8 +209,11 @@ func toast(text: String, tone := "info") -> void:
 	var l := S.label(text, 20, S.TEXT, S.F_SEMI)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.add_child(l)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_toasts.add_child(p)
+	p.modulate.a = 0.0
 	var t := p.create_tween()
+	t.tween_property(p, "modulate:a", 1.0, 0.2)
 	t.tween_interval(3.2)
 	t.tween_property(p, "modulate:a", 0.0, 0.5)
 	t.tween_callback(p.queue_free)
@@ -217,6 +228,14 @@ func set_tool(tool: String) -> void:
 				_tools[k].remove_theme_stylebox_override(st)
 
 
+func set_filter(on: bool) -> void:
+	if on:
+		S.tint_button(_menus.consents, Color("1f7f97"))
+	else:
+		for st in ["normal", "hover", "pressed"]:
+			_menus.consents.remove_theme_stylebox_override(st)
+
+
 func set_speed(v: float) -> void:
 	speed = v
 	for k in [0, 1, 2]:
@@ -229,6 +248,11 @@ func set_speed(v: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if sim != null and visible:
+		_money = sim.money if absf(sim.money - _money) < 1.0 else lerpf(_money, sim.money, 1.0 - exp(-delta * 7.0))
+		var t := B.money_text(_money)
+		if _w.money.text != t:
+			_w.money.text = t
 	_acc += delta
 	if _acc > 0.25 and sim != null:
 		_acc = 0.0
@@ -239,7 +263,6 @@ func refresh() -> void:
 	_w.company.text = sim.company
 	_w.level.text = "Poziom %d" % sim.level
 	_w.xp.value = float(sim.xp) / B.xp_for_level(sim.level)
-	_w.money.text = B.money_text(sim.money)
 	_w.money.add_theme_color_override("font_color", S.RED if sim.money < 0 else S.TEXT)
 	var net: float = sim.income_month - sim.upkeep_month
 	_w.money_sub.text = ("+" if net >= 0 else "") + B.money_text(net) + " / mies."

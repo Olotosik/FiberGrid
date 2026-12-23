@@ -20,7 +20,7 @@ const CONFIG_PATH := "user://settings.cfg"
 const KIND_OF_TOOL := {"hub": 0, "pop": 1, "split8": 2, "split16": 3}
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 
-var config := {"fps": 60, "sound": true, "vibration": true}
+var config := {"fps": 60, "sound": true, "vibration": true, "guide": false}
 var sim := Simulation.new()
 var save := SaveSystem.new()
 var map: MapData
@@ -108,6 +108,10 @@ func _build_overlay() -> void:
 	hud.tool_picked.connect(_on_tool)
 	hud.menu_picked.connect(_on_menu)
 	hud.speed_picked.connect(set_speed)
+	dialogs.closed.connect(func() -> void:
+		if not dialogs.is_open() and tool == "":
+			view.set_route([], 0)
+			markers.preview = PackedVector2Array())
 	hud.incident_picked.connect(func(id: int) -> void: open_incident(id, true))
 	markers.map = map
 
@@ -142,6 +146,7 @@ func begin(mode: int, company: String) -> void:
 		if not i in sim.unlocked:
 			view.add_fog(i)
 	_connect_sim()
+	view.set_consents(sim.consents)
 	playing = true
 	hud.visible = true
 	markers.visible = true
@@ -158,6 +163,12 @@ func begin(mode: int, company: String) -> void:
 		dialogs.offline(report)
 	if sim.over:
 		dialogs.bankrupt()
+	elif not config.guide:
+		set_option("guide", true)
+		if dialogs.is_open():
+			dialogs.closed.connect(func() -> void: dialogs.guide.call_deferred(), CONNECT_ONE_SHOT)
+		else:
+			dialogs.guide()
 
 
 func _connect_sim() -> void:
@@ -333,7 +344,7 @@ func _process(delta: float) -> void:
 	if not playing:
 		return
 	net.set_zoom(camera.zoom.x)
-	if dialogs.kind not in ["settings", "confirm", "offline"]:
+	if dialogs.kind not in ["settings", "confirm", "offline", "guide"]:
 		sim.tick(minf(delta, 0.25) * speed)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:
@@ -347,9 +358,10 @@ func _process(delta: float) -> void:
 		if sim.graph.nodes[sim.subscribers[id].node].online:
 			markers.float_text(map.clients[id].pos, "+%s" % B.money_text(sim.price_of(sim.subscribers[id])), Color("c8ffd0"))
 	_save_t += delta
-	if _save_t > 15.0:
+	if _save_t > 20.0:
 		_save_t = 0.0
-		save_now()
+		if not sim.over:
+			save.save_async(sim, Time.get_unix_time_from_system())
 
 
 # --- kamera i dotyk ---
@@ -472,7 +484,12 @@ func _tap(p: Vector2) -> void:
 		dialogs.node(node)
 	else:
 		var c := map.nearest_client(world, 14.0)
-		if c != 0 and sim.subscribers.has(c):
+		var plot := map.parcel_at(world) if view.show_consents else {}
+		if not plot.is_empty() and not plot.public and map.region_at(world) in sim.unlocked:
+			play("tap")
+			view.set_route([plot.id], B.Medium.AERIAL)
+			dialogs.parcel(plot.id)
+		elif c != 0 and sim.subscribers.has(c):
 			play("tap")
 			dialogs.client(c)
 		else:
@@ -489,7 +506,16 @@ func _tap(p: Vector2) -> void:
 func _on_menu(m: String) -> void:
 	play("tap")
 	cancel_tool()
+	if m == "consents":
+		view.show_consents = not view.show_consents
+		hud.set_filter(view.show_consents)
+		_filter_hint()
+		return
 	dialogs.call(m)
+
+
+func _filter_hint() -> void:
+	hud.hint("Dotknij działki, żeby zapytać właściciela" if view.show_consents else "")
 
 
 func _on_tool(t: String) -> void:
@@ -515,11 +541,12 @@ func cancel_tool() -> void:
 	_cable_from = 0
 	markers.picked = 0
 	markers.preview = PackedVector2Array()
+	view.set_route([], 0)
 	if net != null:
 		net.ghost = {}
 		net.refresh()
 	hud.set_tool("")
-	hud.hint("")
+	_filter_hint()
 	dialogs.close()
 
 
@@ -682,9 +709,24 @@ func _variants(a: Vector2, b: Vector2, drop: bool, own: Array, refused: Array) -
 
 func show_route(job: Dictionary) -> void:
 	var r: Dictionary = job.variants[job.index]
+	if markers.preview != r.path:
+		_frame_path(r.path)
 	markers.preview = r.path
+	view.set_route(r.parcels, r.medium)
 	markers.preview_ok = sim.consents.missing(r.parcels, r.medium).is_empty()
 	dialogs.route(job)
+
+
+## Ustawia kamere tak, zeby cala trasa byla widoczna obok karty i paska narzedzi.
+func _frame_path(path: PackedVector2Array) -> void:
+	var box := Rect2(Iso.at(path[0]), Vector2.ZERO)
+	for v in path:
+		box = box.expand(Iso.at(v))
+	var screen := get_viewport_rect().size
+	var free := Rect2(330, 100, screen.x - 330 - 540, screen.y - 100 - 140)
+	var z := clampf(minf(free.size.x / maxf(box.size.x + 30.0, 1.0), free.size.y / maxf(box.size.y + 30.0, 1.0)), 1.0, camera.zoom.x)
+	_velocity = Vector2.ZERO
+	_fly = {"pos": box.get_center() + (screen * 0.5 - free.get_center()) / z, "zoom": z}
 
 
 func find_detour(job: Dictionary) -> void:

@@ -13,7 +13,7 @@ Mysz zastępuje palec, a kółko przybliża mapę.
 |---|---|
 | Rysowanie tras | HUB, miejsce przy drodze, **Postaw**. Potem splitter: okno trasy otwiera się samo |
 | Statystyki | Przycisk **Statystyki** albo dotknięcie urządzenia lub domu |
-| Awaria | Pojawia się po ok. 2,5 minuty i co najmniej 6 klientach. Dotknij czerwonego znaku |
+| Awaria | Pojawia się najwcześniej po 5 minutach i co najmniej 6 klientach. Dotknij czerwonego znaku |
 | Przekierowanie | Połącz kablem dwa działające splittery, a potem poczekaj na awarię |
 
 ## Jak podpięta jest scena

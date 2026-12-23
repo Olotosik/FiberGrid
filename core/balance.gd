@@ -42,7 +42,7 @@ const MAX_DROP_M := 260.0
 const BURIED_LEVEL := 2
 
 # --- klienci ---
-const MONTH_S := 60.0
+const MONTH_S := 150.0
 const PLANS := [
 	{"name": "100 Mb/s", "down": 100, "up": 50, "price": 49, "level": 1},
 	{"name": "300 Mb/s", "down": 300, "up": 100, "price": 59, "level": 2},
@@ -53,9 +53,12 @@ const ACTIVATION_FEE := 50
 const BUSINESS_FACTOR := { 0: 1.0, 1: 0.85, 2: 2.5, 3: 4.0, 4: 2.5, 5: 1.0 }
 const PEAK_USAGE := 0.09
 const REQUEST_RANGE_M := 420.0
-const REQUEST_EVERY_S := 9.0
-const REQUEST_LIFETIME_S := 300.0
-const MAX_REQUESTS := 10
+const REQUEST_EVERY_S := 30.0
+const REQUEST_LIFETIME_S := 420.0
+## Ile zgloszen moze czekac naraz: start, przyrost na poziom i na klientow, sufit.
+const MAX_REQUESTS := 2
+const REQUESTS_PER_CLIENTS := 50
+const REQUESTS_CAP := 16
 const CHURN_BELOW := 22.0
 
 # --- ekipy ---
@@ -68,10 +71,10 @@ const DISPATCHER_LEVEL := 5
 const DISPATCHER_COST := 40000
 
 # --- awarie ---
-const INCIDENT_GRACE_S := 150.0
-const INCIDENT_BASE_RATE := 0.0012
-const INCIDENT_RATE_PER_KM := 0.00055
-const INCIDENT_MAX_RATE := 0.016
+const INCIDENT_GRACE_S := 300.0
+const INCIDENT_BASE_RATE := 0.0007
+const INCIDENT_RATE_PER_KM := 0.0003
+const INCIDENT_MAX_RATE := 0.009
 const STORM_LINE_FACTOR := 7.0
 const MARTEN_WEIGHT := 16.0
 const MAX_ACTIVE_INCIDENTS := 4
@@ -88,15 +91,15 @@ const START_MONEY := { Mode.CALM: 60000.0, Mode.HARD: 35000.0 }
 ## Tryb spokojny: gdy firma stoi bez pieniedzy i bez zysku, gmina doplaca do rozwoju internetu.
 const GRANT := 9000.0
 const GRANT_BELOW := 1500.0
-const GRANT_COOLDOWN_S := 180.0
+const GRANT_COOLDOWN_S := 300.0
 const BANKRUPT_LIMIT := -20000.0
 const BANKRUPT_MONTHS := 3.0
 const OFFLINE_CAP_S := 7200.0
-const OFFLINE_EFFICIENCY := 0.25
+const OFFLINE_EFFICIENCY := 0.5
 const OFFLINE_INCIDENT_CHANCE_PER_H := 0.35
 
 const CAMPAIGN_COST := 800
-const CAMPAIGN_S := 90.0
+const CAMPAIGN_S := 150.0
 const SEASONS := ["Wiosna", "Lato", "Jesień", "Zima"]
 const SEASON_MONTHS := 3
 

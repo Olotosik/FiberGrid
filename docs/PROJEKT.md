@@ -7,11 +7,11 @@
 - **Start:** pusta mapa Skołyszyna i gotówka. Tryb spokojny: 60 000 zł, bez przegranej, gmina dopłaca, gdy firma utknie. Tryb trudny: 35 000 zł, bankructwo po 3 miesiącach długu poniżej -20 000 zł.
 - **Sieć:** HUB → POP → splittery 1:8 (10,5 dB) i 1:16 (13,8 dB) → budynki. Budżet 28 dB, kabel 0,35 dB/km, spaw 0,1 dB co 500 m, złącze 0,5 dB. POP odnawia sygnał.
 - **Trasy:** po słupach (tanie, wrażliwe na wiatr i śnieg) albo w ziemi (drogie, wrażliwe na koparki). Wzdłuż dróg publicznych bez pytania. Przez prywatną działkę potrzebna jest zgoda.
-- **Odmowa:** ponowna prośba po czasie, odszkodowanie, darmowy internet na 6 miesięcy albo obejście.
+- **Odmowa:** ponowna prośba po czasie, odszkodowanie, darmowy internet na 6 miesięcy albo obejście. Filtr **Zgody** koloruje działki: zielony to zgoda, czerwony odmowa, a na planowanej trasie żółty oznacza, że trzeba zapytać.
 - **Ekipy:** słupowa, ziemna i serwisowa. Dyspozytor od poziomu 5 sam wysyła serwis.
 - **Awarie:** koparka, zerwana linia, śnieżyca, kuna, przeciążenie. Naprawa albo przekierowanie na linię zapasową.
-- **Pakiety:** 49, 59, 69 i 99 zł, odblokowywane poziomami. Miesiąc w grze trwa minutę.
-- **Offline:** najwyżej 2 godziny, z wydajnością 25%, żeby gra nie przechodziła się sama. Może wydarzyć się jedna awaria.
+- **Pakiety:** 49, 59, 69 i 99 zł, odblokowywane poziomami. Miesiąc w grze trwa 2,5 minuty.
+- **Offline:** najwyżej 2 godziny, z wydajnością 50%, żeby gra nie przechodziła się sama. Może wydarzyć się jedna awaria.
 - **Obszary:** 9, od Skołyszyna do Jasła, odblokowywane za opłatą.
 
 ## Aktualizacje: rozważone sposoby

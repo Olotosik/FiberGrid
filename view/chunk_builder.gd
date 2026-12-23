@@ -30,7 +30,7 @@ func build(c: Vector2i, chunk_m: float) -> Dictionary:
 	_ground(d, c, chunk_m)
 	var ground := _take()
 	_objects(d)
-	return {"ground": ground, "objects": _take()}
+	return {"ground": ground, "objects": _take(), "lookup": MapData.parse_lookup(d)}
 
 
 func _take() -> Array:

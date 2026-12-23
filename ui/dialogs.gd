@@ -9,6 +9,17 @@ const Consent := preload("res://core/consent_service.gd")
 
 signal closed
 
+const GuideArt := preload("res://ui/guide_art.gd")
+const GUIDE := [
+	{"art": "flow", "title": "Jak działa sieć", "text": "Światło biegnie z centrali HUB kablem do splittera, a stamtąd do domów. Kolejność jest zawsze ta sama: HUB, kabel, splitter, dom."},
+	{"art": "hub", "title": "HUB, czyli centrala", "text": "Początek całej sieci, od niego zaczynasz. Każdy kabel zajmuje jeden port. Gdy porty się skończą, dotknij HUB i go rozbuduj, zamiast stawiać drugi."},
+	{"art": "cable", "title": "Kabel", "text": "Łączy dwa urządzenia: wybierz Kabel i dotknij jednego, a potem drugiego. Na słupach jest tani, ale boi się wichur i śniegu. W ziemi kosztuje więcej i grożą mu koparki. Przez prywatną działkę potrzebna jest zgoda właściciela."},
+	{"art": "splitters", "title": "Splitter 1:8 i 1:16", "text": "Dzieli jeden kabel na wiele domów. 1:8 obsłuży 8 domów i mniej osłabia sygnał, więc nadaje się dalej od centrali. 1:16 obsłuży 16 domów, ale zabiera więcej sygnału. Najlepszy jest tam, gdzie domy stoją gęsto."},
+	{"art": "pop", "title": "Stacja POP", "text": "Odnawia sygnał i daje 8 nowych portów. Przydaje się w kolejnych miejscowościach, gdy zapas sygnału zbliża się do 0 dB. Odblokujesz ją na poziomie 4."},
+	{"art": "signal", "title": "Kolory i awarie", "text": "Przy awarii wyślij ekipę serwisową. Jeśli wcześniej połączysz kablem dwa działające splittery (jeden musi mieć wolny port), powstanie linia zapasowa i ruch puścisz objazdem."},
+	{"art": "rest", "title": "Pozostałe przyciski", "text": "Ekipy: ludzie do budowy i napraw. Reklama: więcej zgłoszeń przez chwilę. Zgody: pokazuje na mapie, kto się zgodził, a kto odmówił. Obszary: kolejne miejscowości. Ten poradnik jest zawsze pod znakiem zapytania."},
+]
+
 var game: Node
 var sim: RefCounted
 var kind := ""
@@ -49,6 +60,7 @@ func _process(delta: float) -> void:
 
 ## Buduje pusta karte. center = okno na srodku, inaczej karta po prawej.
 func _open(id: String, title: String, icon: String, center := false, width := 500.0, closable := true) -> VBoxContainer:
+	var fresh := _panel == null or kind != id
 	var keep := 0
 	if _panel != null and kind == id:
 		keep = _panel.get_meta("scroll").scroll_vertical
@@ -74,6 +86,9 @@ func _open(id: String, title: String, icon: String, center := false, width := 50
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.scroll_deadzone = 14
+	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	scroll.get_v_scroll_bar().custom_minimum_size.x = 8
 	outer.add_child(scroll)
 	_panel.set_meta("scroll", scroll)
 	_panel.set_meta("outer", outer)
@@ -81,6 +96,10 @@ func _open(id: String, title: String, icon: String, center := false, width := 50
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 9)
 	scroll.add_child(_body)
+	_body.child_entered_tree.connect(_let_scroll)
+	if fresh:
+		_panel.modulate.a = 0.0
+		_panel.create_tween().tween_property(_panel, "modulate:a", 1.0, 0.18)
 	_body.minimum_size_changed.connect(_fit.bind(_panel, scroll, _body, center, width))
 	_fit.call_deferred(_panel, scroll, _body, center, width)
 	if keep > 0:
@@ -88,6 +107,16 @@ func _open(id: String, title: String, icon: String, center := false, width := 50
 			if is_instance_valid(scroll):
 				scroll.scroll_vertical = keep).call_deferred()
 	return _body
+
+
+## Przyciski w przewijanej tresci przepuszczaja przeciagniecie palcem do listy.
+func _let_scroll(n: Node) -> void:
+	if n is LineEdit:
+		return
+	if n is Button:
+		n.mouse_filter = Control.MOUSE_FILTER_PASS
+	for c in n.get_children():
+		_let_scroll(c)
 
 
 func _fit(p: PanelContainer, scroll: ScrollContainer, body: VBoxContainer, center: bool, width: float) -> void:
@@ -154,31 +183,41 @@ func route(job: Dictionary) -> void:
 	_open("route", job.title, job.icon)
 	if job.get("note", "") != "":
 		_body.add_child(S.wrap(job.note, 20, S.TEXT))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
 	for i in job.variants.size():
 		var v: Dictionary = job.variants[i]
 		var idx: int = i
 		var b := S.button("", func() -> void:
 			job.index = idx
-			game.show_route(job), 74)
+			game.play("tap")
+			game.show_route(job), 92)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.x = 226
 		if i == job.index:
 			S.tint_button(b, Color("1b5f74"))
 		var need: int = sim.consents.missing(v.parcels, v.medium).size()
-		var top := "%s, %s" % [v.label, B.MEDIUM_NAME[v.medium]]
-		var sub := "%d m · %s · %s" % [int(v.length), B.money_text(Simulation.route_cost(v)), S.time_text(Simulation.build_time(v))]
-		if need > 0:
-			sub += " · zgody: %d" % need
+		var top: String = v.label
+		var sub := "%d m · %s" % [int(v.length), B.money_text(Simulation.route_cost(v))]
+		var third := S.time_text(Simulation.build_time(v)) + (" · zgody: %d" % need if need > 0 else " · bez zgód")
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", -2)
 		box.alignment = BoxContainer.ALIGNMENT_CENTER
-		box.add_child(S.label(top, 21, S.TEXT, S.F_SEMI))
-		box.add_child(S.label(sub, 19, S.AMBER if need > 0 else S.MUTED))
-		var row := S.row([S.icon("pole" if v.medium == B.Medium.AERIAL else "shovel", 32, S.CYAN), box], 11)
+		box.add_theme_constant_override("separation", -5)
+		box.add_child(S.label(top, 20, S.TEXT, S.F_SEMI))
+		box.add_child(S.label(sub, 18, S.TEXT))
+		box.add_child(S.label(third, 17, S.AMBER if need > 0 else S.GREEN))
+		var row := S.row([S.icon("pole" if v.medium == B.Medium.AERIAL else "shovel", 28, S.CYAN), box], 9)
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		row.offset_left = 13
+		row.offset_left = 11
 		for n in [row, box]:
 			n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(row)
-		_body.add_child(b)
+		grid.add_child(b)
+	_body.add_child(grid)
+	_line("Wybrano", "%s, %s" % [r.label.to_lower(), B.MEDIUM_NAME[r.medium]])
 	if job.has("margin"):
 		var m: float = job.margin.call(r.length)
 		_line("Zapas sygnału", "%.1f dB" % m, S.GREEN if m >= 5.0 else (S.AMBER if m >= 0.0 else S.RED))
@@ -246,6 +285,42 @@ func _consents(job: Dictionary, r: Dictionary, missing: Array) -> void:
 		_body.add_child(S.wrap("…i jeszcze %d działek." % (missing.size() - 12)))
 	if refused > 0:
 		_body.add_child(S.button("Znajdź obejście", func() -> void: game.find_detour(job), 58))
+
+
+## Karta dzialki w filtrze zgod: mozna zapytac wlasciciela z wyprzedzeniem.
+func parcel(id: String) -> void:
+	_open("parcel", "Działka " + id.get_slice(".", 2), "consent")
+	_line("Właściciel", Consent.owner_name(id))
+	for m in [B.Medium.AERIAL, B.Medium.BURIED]:
+		var medium: int = m
+		var title := "Kabel na słupach" if m == B.Medium.AERIAL else "Przekop"
+		var yes: bool = sim.consents.has_consent(id, m)
+		var no: bool = sim.consents.is_refused(id, m)
+		_line(title, "zgoda" if yes else ("odmowa" if no else "nie pytano"), S.GREEN if yes else (S.RED if no else S.MUTED))
+		if yes:
+			continue
+		var opts: Array = []
+		if sim.consents.can_ask(id, m, sim.time_s):
+			opts.append(S.button("Zapytaj ponownie" if no else "Zapytaj", func() -> void:
+				game.play("coin" if sim.ask_consent(id, medium) else "error")
+				parcel(id), 58))
+		if no:
+			opts.append(S.button("Zapłać %s" % B.money_text(Consent.compensation(id, m)), func() -> void:
+				if sim.pay_compensation(id, medium):
+					game.play("coin")
+				parcel(id), 58))
+			if sim.world.client_on_parcel(id) != 0:
+				opts.append(S.button("Darmowy internet", func() -> void:
+					if sim.offer_free_internet(id, medium):
+						game.play("coin")
+					parcel(id), 58))
+		for o in opts:
+			o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not opts.is_empty():
+			_body.add_child(S.row(opts))
+		else:
+			_body.add_child(S.wrap("Ponownie zapytasz za %s." % S.time_text(sim.consents.records[id].until - sim.time_s), 19))
+	_body.add_child(S.wrap("Zgoda na przekop obejmuje też słupy.", 18))
 
 
 # --- wezel i klient ---
@@ -389,6 +464,36 @@ func incident(id: int) -> void:
 		_body.add_child(S.wrap("Brak trasy zapasowej. Połącz kablem dwa działające splittery (jeden musi mieć wolny port), a powstanie pętla.", 20))
 
 
+# --- samouczek ---
+
+func guide(page := 0) -> void:
+	var g: Dictionary = GUIDE[page]
+	_open("guide", g.title, "help", true, 780)
+	var art := GuideArt.new()
+	art.page = g.art
+	art.custom_minimum_size = Vector2(0, 270)
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body.add_child(art)
+	var text := S.wrap(g.text, 22, S.TEXT)
+	text.custom_minimum_size.y = 116
+	_body.add_child(text)
+	var last: bool = page == GUIDE.size() - 1
+	var back := S.button("Wstecz" if page > 0 else "Pomiń", func() -> void:
+		game.play("tap")
+		if page > 0:
+			guide(page - 1)
+		else:
+			close(), 66)
+	var count := S.label("%d z %d" % [page + 1, GUIDE.size()], 20, S.MUTED)
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_footer([back, count, _primary("Do gry" if last else "Dalej", func() -> void:
+		game.play("tap")
+		if last:
+			close()
+		else:
+			guide(page + 1))])
+
+
 # --- menu ---
 
 func crews() -> void:
@@ -487,7 +592,8 @@ func stats() -> void:
 func settings() -> void:
 	_open("settings", "Ustawienia", "gear", true, 640)
 	var c: Dictionary = game.config
-	_toggle("Płynność", ["60 kl./s", "30 kl./s (oszczędza baterię)"], 0 if c.fps == 60 else 1, func(i: int) -> void: game.set_option("fps", [60, 30][i]))
+	_toggle("Płynność", ["120 kl./s", "60 kl./s", "30 kl./s"], maxi(0, [120, 60, 30].find(int(c.fps))), func(i: int) -> void: game.set_option("fps", [120, 60, 30][i]))
+	_body.add_child(S.wrap("Najpłynniej jest przy 120, ale szybciej ubywa baterii. 30 oszczędza ją najbardziej.", 18))
 	_toggle("Dźwięk", ["Włączony", "Wyłączony"], 0 if c.sound else 1, func(i: int) -> void: game.set_option("sound", i == 0))
 	_toggle("Wibracja przy awarii", ["Włączona", "Wyłączona"], 0 if c.vibration else 1, func(i: int) -> void: game.set_option("vibration", i == 0))
 	_line("Wersja gry", game.version_text())

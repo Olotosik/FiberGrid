@@ -51,7 +51,7 @@ var dispatcher := false
 var campaign_until := 0.0
 var mission_index := 0
 var weather := "clear"
-var weather_until := 60.0
+var weather_until := 150.0
 var debt_s := 0.0
 var grant_at := 0.0
 var over := false
@@ -116,6 +116,11 @@ func _step(dt: float) -> void:
 	_tick_missions()
 
 
+## Czas, ktory uplynal od ostatniego kroku. Widok uzywa go do plynnego ruchu miedzy krokami.
+func step_offset() -> float:
+	return _acc
+
+
 func season() -> int:
 	return int(time_s / B.MONTH_S / B.SEASON_MONTHS) % 4
 
@@ -137,7 +142,7 @@ func _tick_weather() -> void:
 			next = "blizzard" if season() == 3 else "storm"
 		elif roll < 0.5:
 			next = "snow" if season() == 3 else "rain"
-	weather_until = time_s + rng.randf_range(35.0, 80.0)
+	weather_until = time_s + rng.randf_range(80.0, 170.0)
 	if next != weather:
 		weather = next
 		weather_changed.emit(weather)
@@ -249,9 +254,13 @@ func _tick_requests(dt: float) -> void:
 	_request_t -= dt * (2.2 if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3)
 	if _request_t > 0.0:
 		return
-	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.12)
-	if requests.size() < B.MAX_REQUESTS + level * 2:
+	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.08 + client_units / 120.0)
+	if requests.size() < max_requests():
 		spawn_request()
+
+
+func max_requests() -> int:
+	return mini(B.MAX_REQUESTS + level + client_units / B.REQUESTS_PER_CLIENTS, B.REQUESTS_CAP)
 
 
 func spawn_request() -> int:

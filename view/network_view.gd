@@ -26,6 +26,8 @@ var _actors := Node2D.new()
 var _zoom := 1.0
 var _time := 0.0
 var ghost := {}
+var _angles: Dictionary = {}
+var _delta := 0.0
 
 
 func setup(simulation: RefCounted, map_data: RefCounted) -> void:
@@ -202,11 +204,12 @@ func _fiber_arrays(p: PackedVector2Array) -> Array:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_delta = delta
 	if sim == null:
 		return
 	for c in sim.jobs.crews:
 		if c.state == "work" and c.job.kind == "edge" and _edges.has(c.job.ref):
-			_edges[c.job.ref].cable.material.set_shader_parameter("progress", c.job.progress)
+			_edges[c.job.ref].cable.material.set_shader_parameter("progress", sim.jobs.smooth_state(c, sim.step_offset()).k)
 	_actors.queue_redraw()
 	if not ghost.is_empty():
 		_devices.queue_redraw()
@@ -260,8 +263,9 @@ func _draw_actors() -> void:
 	for c in sim.jobs.crews:
 		if c.state == "idle":
 			continue
-		var dir := Vector2.RIGHT
-		if c.state != "work" and c.path.size() > 1:
-			var k: float = clampf(c.t / maxf(c.dur, 0.01), 0.0, 1.0)
-			dir = sim.jobs.point_at(c.path, minf(1.0, k + 0.01)) - sim.jobs.point_at(c.path, maxf(0.0, k - 0.01))
-		Shapes.van(_actors, c.pos, dir, CREW_COLOR[c.type], s)
+		var m: Dictionary = sim.jobs.smooth_state(c, sim.step_offset())
+		# Skret pojazdu narasta stopniowo, zamiast przeskakiwac na zakretach.
+		var want: float = m.dir.angle()
+		var now: float = lerp_angle(_angles.get(c.id, want), want, 1.0 - exp(-_delta * 9.0))
+		_angles[c.id] = now
+		Shapes.van(_actors, m.pos, Vector2.from_angle(now), CREW_COLOR[c.type], s)

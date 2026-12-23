@@ -38,6 +38,30 @@ func tap(p: Vector2) -> void:
 	await wait(4)
 
 
+func drag(a: Vector2, b: Vector2) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = true
+	e.position = a
+	e.global_position = a
+	Input.parse_input_event(e)
+	await wait(2)
+	for i in 12:
+		var m := InputEventMouseMotion.new()
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		m.position = a.lerp(b, (i + 1) / 12.0)
+		m.global_position = m.position
+		m.relative = (b - a) / 12.0
+		Input.parse_input_event(m)
+		await wait(1)
+	var u: InputEventMouseButton = e.duplicate()
+	u.pressed = false
+	u.position = b
+	u.global_position = b
+	Input.parse_input_event(u)
+	await wait(4)
+
+
 func find_button(text: String, n: Node = null) -> Button:
 	n = root if n == null else n
 	if n is Button and n.is_visible_in_tree() and not n.is_queued_for_deletion():
@@ -82,6 +106,7 @@ func _initialize() -> void:
 		out = a[0]
 	DirAccess.remove_absolute("user://save.json")
 	DirAccess.remove_absolute("user://save.json.bak")
+	DirAccess.remove_absolute("user://settings.cfg")
 	change_scene_to_file("res://boot/boot.tscn")
 	for i in 200:
 		await process_frame
@@ -92,6 +117,18 @@ func _initialize() -> void:
 	await shot("01_start")
 	await press("Tryb spokojny")
 	ok(g.playing, "gra ruszyła")
+	ok(g.dialogs.kind == "guide", "samouczek przy pierwszym starcie")
+	for i in 6:
+		await wait(8)
+		await shot("g%d" % i)
+		await press("Dalej")
+	await wait(8)
+	await shot("g6")
+	await press("Do gry")
+	ok(not g.dialogs.is_open(), "samouczek zamknięty")
+	await tap(Vector2(1440, 37))
+	ok(g.dialogs.kind == "guide", "poradnik pod znakiem zapytania")
+	g.dialogs.close()
 	g.sim.rng.seed = 5
 	g.sim.incidents.rng.seed = 6
 	g.sim.consents.rng.seed = 9
@@ -103,7 +140,8 @@ func _initialize() -> void:
 	await shot("03_hub")
 	await press("Postaw")
 	ok(g.sim.count_nodes([0]) == 1, "HUB stoi")
-	await sim_run(40)
+	await sim_run(100)
+	ok(g.sim.requests.size() <= g.sim.max_requests(), "zgłoszeń nie za dużo")
 	ok(g.sim.requests.size() > 0, "są zgłoszenia: %d" % g.sim.requests.size())
 	await shot("04_zgloszenia")
 	var id: int = g.sim.requests.keys()[0]
@@ -124,6 +162,8 @@ func _initialize() -> void:
 	await sim_run(120)
 	g.sim.money = 90000.0
 	for k in 14:
+		for z in 4:
+			g.sim.spawn_request()
 		for r in g.sim.requests.keys():
 			g.open_request(r)
 			if g.dialogs.kind == "route":
@@ -149,10 +189,33 @@ func _initialize() -> void:
 	await tap(g.markers.to_screen(g.sim.graph.nodes[1].pos, 6.0))
 	ok(g.dialogs.kind == "node", "panel węzła")
 	await shot("09_wezel")
+	await press("Zgody")
+	ok(g.view.show_consents, "filtr zgód")
+	var plot: Dictionary = g.map.parcel_at(g.map.clients[g.sim.subscribers.keys()[0]].pos)
+	for t in 40:
+		for q in g.map.known.keys():
+			if q.begins_with("180509_2.0012") and not g.map.known[q].public and g.map.known[q].rect.get_center().distance_to(g.sim.graph.nodes[1].pos) < 230.0:
+				g.sim.ask_consent(q, t % 2)
+		break
+	await tap(g.markers.to_screen(plot.rect.get_center()))
+	ok(g.dialogs.kind == "parcel", "karta działki")
+	await wait(10)
+	await shot("17_zgody")
+	await press("Zgody")
+	ok(not g.view.show_consents, "filtr wyłączony")
 	for m in [["Ekipy", "crews"], ["Reklama", "ads"], ["Obszary", "regions"], ["Statystyki", "stats"]]:
 		await press(m[0])
 		ok(g.dialogs.kind == m[1], "menu " + m[0])
 		await shot("10_" + m[1])
+		if m[1] == "regions":
+			await drag(Vector2(1240, 470), Vector2(1240, 200))
+			var sc: ScrollContainer = g.dialogs._panel.get_meta("scroll")
+			ok(sc.scroll_vertical > 80, "lista przewija się palcem: %d" % sc.scroll_vertical)
+			sc.scroll_vertical = 0
+			await wait(3)
+			await drag(Vector2(1455, 490), Vector2(1455, 300))
+			ok(sc.scroll_vertical > 100, "przewija się też z przycisku: %d" % sc.scroll_vertical)
+			ok(g.sim.unlocked.size() == 1 and g._fly.is_empty(), "przeciągnięcie nie klika przycisku")
 	g.dialogs.close()
 	var splits: Array = g.sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == 2 and n.online)
 	var pair := []
@@ -173,6 +236,8 @@ func _initialize() -> void:
 		await sim_run(5)
 		for x in g.sim.incidents.active.keys():
 			g.sim.incidents.dispatch(x)
+	for x in g.sim.incidents.active.keys():
+		g.sim.incidents.resolve(x)
 	splits = g.sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == 2 and n.online)
 	for p in splits:
 		for q in splits:
@@ -220,7 +285,7 @@ func _initialize() -> void:
 	for k in g.sim.incidents.active.keys():
 		g.sim.incidents.resolve(k)
 	g.dialogs.close()
-	g.sim.time_s = 60.0 * 9 + 5
+	g.sim.time_s = B.MONTH_S * 9 + 5
 	g.sim.weather = "blizzard"
 	g.sim.weather_until = g.sim.time_s + 60
 	g._apply_weather("blizzard")

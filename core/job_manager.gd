@@ -143,6 +143,17 @@ func tick(dt: float) -> void:
 		_assign()
 
 
+## Polozenie i kierunek ekipy z uwzglednieniem czasu od ostatniego kroku symulacji.
+func smooth_state(c: Dictionary, offset: float) -> Dictionary:
+	var path: PackedVector2Array = c.path
+	if c.state == "work":
+		path = c.job.path
+	var k: float = clampf((c.t + offset) / maxf(c.dur, 0.01), 0.0, 1.0)
+	if c.state == "idle" or path.size() < 2:
+		return {"pos": c.pos, "dir": Vector2.RIGHT, "k": k}
+	return {"pos": point_at(path, k), "dir": point_at(path, minf(1.0, k + 0.01)) - point_at(path, maxf(0.0, k - 0.01)), "k": k}
+
+
 static func path_length(p: PackedVector2Array) -> float:
 	var s := 0.0
 	for i in range(1, p.size()):

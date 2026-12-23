@@ -257,7 +257,7 @@ func test_gameplay() -> void:
 	var hub := s.place_node(B.Kind.HUB, pos, 0)
 	ok(hub != 0 and is_equal_approx(s.money, 52000.0), "HUB kosztuje 8000 zł")
 	var clock := Time.get_ticks_msec()
-	for minute in [5, 10, 20, 30]:
+	for minute in [5, 10, 20, 30, 45]:
 		autoplay(s, minute * 60.0 - s.time_s)
 		print("  %2d min: klienci %d, konto %s, przychód %s/mies., utrzymanie %s, poziom %d, zadowolenie %d%%, awarie %d, km %.1f" % [
 			minute, s.subscribers.size(), B.money_text(s.money), B.money_text(s.income_month), B.money_text(s.upkeep_month),
@@ -297,7 +297,7 @@ func test_modes() -> void:
 	var s := new_sim(B.Mode.HARD)
 	near(s.money, 35000, "kwota startowa w trudnym")
 	s.money = -30000
-	for i in 200:
+	for i in int(B.MONTH_S * 3.2):
 		s.tick(1.0)
 	ok(s.over, "bankructwo po 3 miesiącach długu")
 	var c := new_sim(B.Mode.CALM)
