@@ -1,0 +1,447 @@
+extends RefCounted
+## Graf sieci: wezly, krawedzie, tlumienie, porty i przepustowosc.
+## Czyste dane i obliczenia. Nie wie nic o rysowaniu ani o interfejsie.
+
+const B := preload("res://core/balance.gd")
+
+signal topology_changed
+
+enum EdgeState { BUILDING, OK, CUT }
+
+var nodes: Dictionary = {}
+var edges: Dictionary = {}
+var adjacency: Dictionary = {}
+var next_id := 1
+## Zapotrzebowanie klientow w Mbps: id wezla klienta -> Mbps.
+var demand: Dictionary = {}
+## Kolejnosc odwiedzania wezlow z ostatniej propagacji (od centrali w dol).
+var _order: Array = []
+
+
+func add_node(kind: int, pos: Vector2, props: Dictionary = {}) -> int:
+	var id := next_id
+	next_id += 1
+	var n := {"id": id, "kind": kind, "pos": pos, "level": 1, "ref": 0, "region": -1, "name": ""}
+	n.merge(props, true)
+	_reset_signal(n)
+	nodes[id] = n
+	adjacency[id] = []
+	return id
+
+
+func add_edge(a: int, b: int, medium: int, path: PackedVector2Array, props: Dictionary = {}) -> int:
+	var id := next_id
+	next_id += 1
+	var length := 0.0
+	for i in range(1, path.size()):
+		length += path[i - 1].distance_to(path[i])
+	var e := {
+		"id": id, "a": a, "b": b, "medium": medium, "path": path, "length": length,
+		"state": EdgeState.BUILDING, "standby": false, "activated": false, "parked": false,
+		"poles": 0, "own_poles": 0, "cut_at": 0.5,
+	}
+	e.merge(props, true)
+	e["signal"] = "building"
+	e["flow"] = 1
+	e["load"] = 0.0
+	edges[id] = e
+	adjacency[a].append(id)
+	adjacency[b].append(id)
+	return id
+
+
+func remove_edge(id: int) -> void:
+	if not edges.has(id):
+		return
+	var e: Dictionary = edges[id]
+	adjacency[e.a].erase(id)
+	adjacency[e.b].erase(id)
+	edges.erase(id)
+
+
+func remove_node(id: int) -> void:
+	for eid in (adjacency.get(id, []) as Array).duplicate():
+		remove_edge(eid)
+	nodes.erase(id)
+	adjacency.erase(id)
+	demand.erase(id)
+
+
+func other_end(edge: Dictionary, node_id: int) -> int:
+	return edge.b if edge.a == node_id else edge.a
+
+
+# --- porty ---
+
+func ports_total(node: Dictionary) -> int:
+	match int(node.kind):
+		B.Kind.HUB:
+			return B.HUB_PORTS[node.level - 1]
+		B.Kind.POP:
+			return B.POP_PORTS[node.level - 1]
+		B.Kind.SPLIT8, B.Kind.SPLIT16:
+			return B.SPLIT_PORTS[int(node.kind)]
+	return 0
+
+
+func ports_used(id: int) -> int:
+	var c := 0
+	for eid in adjacency[id]:
+		if edges[eid].a == id:
+			c += 1
+	return c
+
+
+func ports_free(id: int) -> int:
+	return ports_total(nodes[id]) - ports_used(id)
+
+
+func inputs_used(id: int) -> int:
+	var c := 0
+	for eid in adjacency[id]:
+		if edges[eid].b == id:
+			c += 1
+	return c
+
+
+func capacity_gbps(node: Dictionary) -> float:
+	match int(node.kind):
+		B.Kind.HUB:
+			return B.HUB_CAPACITY_GBPS[node.level - 1]
+		B.Kind.POP:
+			return B.POP_CAPACITY_GBPS[node.level - 1]
+	return INF
+
+
+## Ustala kierunek i role nowego polaczenia.
+## Zwraca {ok, a, b, standby} albo {ok = false, reason}.
+func link_plan(x: int, y: int) -> Dictionary:
+	if x == y or not nodes.has(x) or not nodes.has(y):
+		return {"ok": false, "reason": "Wybierz dwa różne węzły."}
+	for eid in adjacency[x]:
+		if other_end(edges[eid], x) == y:
+			return {"ok": false, "reason": "Te węzły są już połączone."}
+	var kx: int = nodes[x].kind
+	var ky: int = nodes[y].kind
+	if kx == B.Kind.CLIENT or ky == B.Kind.CLIENT:
+		var client := x if kx == B.Kind.CLIENT else y
+		var source := y if client == x else x
+		if not B.SPLIT_PORTS.has(int(nodes[source].kind)):
+			return {"ok": false, "reason": "Budynek podłącza się do splittera."}
+		if inputs_used(client) > 0:
+			return {"ok": false, "reason": "Budynek ma już przyłącze."}
+		if ports_free(source) < 1:
+			return {"ok": false, "reason": "Splitter nie ma wolnych portów."}
+		return {"ok": true, "a": source, "b": client, "standby": false}
+	if kx == B.Kind.HUB and ky == B.Kind.HUB:
+		return {"ok": false, "reason": "Central nie łączy się ze sobą."}
+	var fed_x := has_feed(x)
+	var fed_y := has_feed(y)
+	if not fed_x and not fed_y:
+		return {"ok": false, "reason": "Żaden z węzłów nie jest połączony z centralą."}
+	if fed_x != fed_y:
+		var src := x if fed_x else y
+		var dst := y if fed_x else x
+		if ports_free(src) < 1:
+			return {"ok": false, "reason": "%s nie ma wolnych portów." % B.KIND_NAME[int(nodes[src].kind)]}
+		return {"ok": true, "a": src, "b": dst, "standby": false}
+	# Oba wezly maja zasilanie: powstaje petla, wiec linia jest rezerwowa.
+	for pair in [[x, y], [y, x]]:
+		var s: int = pair[0]
+		var d: int = pair[1]
+		if ports_free(s) > 0 and nodes[d].kind != B.Kind.HUB and inputs_used(d) < 2:
+			return {"ok": true, "a": s, "b": d, "standby": true}
+	return {"ok": false, "reason": "Brak wolnego portu albo wejścia zapasowego."}
+
+
+## Czy wezel ma docelowe polaczenie z centrala (takze w budowie lub chwilowo przeciete).
+func has_feed(id: int) -> bool:
+	var seen := {id: true}
+	var stack := [id]
+	while not stack.is_empty():
+		var n: int = stack.pop_back()
+		if nodes[n].kind == B.Kind.HUB:
+			return true
+		for eid in adjacency[n]:
+			var e: Dictionary = edges[eid]
+			if e.standby:
+				continue
+			var o := other_end(e, n)
+			if not seen.has(o):
+				seen[o] = true
+				stack.append(o)
+	return false
+
+
+# --- optyka ---
+
+static func edge_loss_db(length_m: float) -> float:
+	return length_m / 1000.0 * B.FIBER_DB_PER_KM \
+		+ ceilf(length_m / B.SPLICE_EVERY_M) * B.SPLICE_DB + B.CONNECTOR_DB
+
+
+## Tlumienie dolozone przez przejscie sygnalu przez wezel.
+static func pass_loss_db(kind: int) -> float:
+	return B.SPLIT_LOSS.get(kind, 0.0)
+
+
+## Zapas mocy na koncu nowej linii poprowadzonej z wezla source.
+func predict_margin(source: int, length_m: float) -> float:
+	var n: Dictionary = nodes[source]
+	var base := 0.0 if n.kind in [B.Kind.HUB, B.Kind.POP] else float(n.loss) + pass_loss_db(n.kind)
+	return B.OPTICAL_BUDGET_DB - base - edge_loss_db(length_m)
+
+
+func is_passable(e: Dictionary) -> bool:
+	return e.state == EdgeState.OK and not e.parked and (not e.standby or e.activated)
+
+
+func _reset_signal(n: Dictionary) -> void:
+	n["online"] = false
+	n["loss"] = 0.0
+	n["margin"] = 0.0
+	n["feed"] = 0
+	n["load"] = 0.0
+	n["rerouted"] = false
+	n["clients"] = 0
+
+
+## Propagacja sygnalu od central (Dijkstra po tlumieniu), potem sumowanie ruchu od lisci w gore.
+func recompute() -> void:
+	for n in nodes.values():
+		_reset_signal(n)
+	_order.clear()
+	var heap: Array = []
+	for n in nodes.values():
+		if n.kind == B.Kind.HUB:
+			_heap_push(heap, [0.0, n.id, 0, false])
+	var done := {}
+	while not heap.is_empty():
+		var item: Array = _heap_pop(heap)
+		var id: int = item[1]
+		if done.has(id):
+			continue
+		done[id] = true
+		var n: Dictionary = nodes[id]
+		n.loss = item[0]
+		n.feed = item[2]
+		n.rerouted = item[3]
+		n.margin = B.OPTICAL_BUDGET_DB - n.loss
+		n.online = n.margin >= 0.0
+		_order.append(id)
+		if not n.online or n.kind == B.Kind.CLIENT:
+			continue
+		var base := 0.0 if n.kind in [B.Kind.HUB, B.Kind.POP] else float(n.loss) + pass_loss_db(n.kind)
+		for eid in adjacency[id]:
+			var e: Dictionary = edges[eid]
+			var o := other_end(e, id)
+			if done.has(o) or not is_passable(e):
+				continue
+			_heap_push(heap, [base + edge_loss_db(e.length), o, eid, n.rerouted or e.activated])
+	for e in edges.values():
+		e.load = 0.0
+	for i in range(_order.size() - 1, -1, -1):
+		var n: Dictionary = nodes[_order[i]]
+		if not n.online:
+			continue
+		if n.kind == B.Kind.CLIENT:
+			n.load = float(demand.get(n.id, 0.0)) / 1000.0
+			n.clients = 1
+		if n.feed != 0:
+			var e: Dictionary = edges[n.feed]
+			var up: Dictionary = nodes[other_end(e, n.id)]
+			e.load = n.load
+			e.flow = 1 if e.a == up.id else -1
+			up.load += n.load
+			up.clients += n.clients
+	for e in edges.values():
+		e.signal = _edge_signal(e)
+	topology_changed.emit()
+
+
+func _edge_signal(e: Dictionary) -> String:
+	if e.state == EdgeState.BUILDING:
+		return "building"
+	if e.state == EdgeState.CUT:
+		return "cut"
+	if e.parked or (e.standby and not e.activated):
+		return "standby"
+	for id in [e.a, e.b]:
+		var n: Dictionary = nodes[id]
+		if n.feed == e.id:
+			if not n.online:
+				return "bad"
+			if n.rerouted:
+				return "reroute"
+			return "weak" if n.margin < B.WEAK_MARGIN_DB else "ok"
+	return "dark"
+
+
+## Wezly zasilane przez podany wezel (razem z nim).
+func subtree(root: int) -> Dictionary:
+	var children := {}
+	for id in _order:
+		var n: Dictionary = nodes[id]
+		if n.feed != 0:
+			var up := other_end(edges[n.feed], id)
+			if not children.has(up):
+				children[up] = []
+			children[up].append(id)
+	var out := {root: true}
+	var stack := [root]
+	while not stack.is_empty():
+		for c in children.get(stack.pop_back(), []):
+			out[c] = true
+			stack.append(c)
+	return out
+
+
+func online_clients() -> int:
+	var c := 0
+	for n in nodes.values():
+		if n.kind == B.Kind.CLIENT and n.online:
+			c += 1
+	return c
+
+
+func total_length_km() -> float:
+	var s := 0.0
+	for e in edges.values():
+		if e.state != EdgeState.BUILDING:
+			s += e.length
+	return s / 1000.0
+
+
+# --- przekierowania ---
+
+## Najlepsza linia rezerwowa po przecieciu: ta, ktora przywraca najwiecej klientow.
+func best_backup_for_outage() -> Dictionary:
+	var before := online_clients()
+	var best := {"edge": 0, "gain": 0}
+	for e in edges.values():
+		if not e.standby or e.activated or e.state != EdgeState.OK:
+			continue
+		if nodes[e.a].online == nodes[e.b].online:
+			continue
+		e.activated = true
+		_silent_recompute()
+		var gain := online_clients() - before
+		e.activated = false
+		if gain > best.gain:
+			best = {"edge": e.id, "gain": gain}
+	_silent_recompute()
+	return best
+
+
+## Najlepsze odciazenie przeciazonego wezla: przelacza galaz na inna droge zasilania.
+func best_backup_for_overload(node_id: int) -> Dictionary:
+	var best := {"edge": 0, "park": 0, "gain": 0.0}
+	if not nodes.has(node_id):
+		return best
+	var before: float = nodes[node_id].load
+	var online := online_clients()
+	var below := subtree(node_id)
+	for e in edges.values():
+		if not e.standby or e.activated or e.state != EdgeState.OK:
+			continue
+		if below.has(e.a) == below.has(e.b):
+			continue
+		var inner: int = e.a if below.has(e.a) else e.b
+		if inner == node_id:
+			continue
+		var feed: int = nodes[inner].feed
+		if feed == 0:
+			continue
+		e.activated = true
+		edges[feed].parked = true
+		_silent_recompute()
+		var gain: float = before - nodes[node_id].load
+		if online_clients() < online:
+			gain = 0.0
+		e.activated = false
+		edges[feed].parked = false
+		_silent_recompute()
+		if gain > best.gain:
+			best = {"edge": e.id, "park": feed, "gain": gain}
+	return best
+
+
+func _silent_recompute() -> void:
+	set_block_signals(true)
+	recompute()
+	set_block_signals(false)
+
+
+# --- kopiec ---
+
+static func _heap_push(h: Array, item: Array) -> void:
+	h.append(item)
+	var i := h.size() - 1
+	while i > 0:
+		var p := (i - 1) >> 1
+		if h[p][0] <= h[i][0]:
+			break
+		var t = h[p]
+		h[p] = h[i]
+		h[i] = t
+		i = p
+
+
+static func _heap_pop(h: Array) -> Array:
+	var top: Array = h[0]
+	var last = h.pop_back()
+	if h.is_empty():
+		return top
+	h[0] = last
+	var i := 0
+	while true:
+		var l := i * 2 + 1
+		if l >= h.size():
+			break
+		if l + 1 < h.size() and h[l + 1][0] < h[l][0]:
+			l += 1
+		if h[i][0] <= h[l][0]:
+			break
+		var t = h[l]
+		h[l] = h[i]
+		h[i] = t
+		i = l
+	return top
+
+
+# --- zapis ---
+
+func to_dict() -> Dictionary:
+	var ns := []
+	for n in nodes.values():
+		ns.append([n.id, n.kind, snappedf(n.pos.x, 0.1), snappedf(n.pos.y, 0.1), n.level, n.ref, n.region, n.name])
+	var es := []
+	for e in edges.values():
+		var p := []
+		for v in e.path:
+			p.append(snappedf(v.x, 0.1))
+			p.append(snappedf(v.y, 0.1))
+		es.append([e.id, e.a, e.b, e.medium, e.state, int(e.standby), int(e.activated), int(e.parked),
+			e.poles, e.own_poles, snappedf(e.cut_at, 0.001), p])
+	return {"next": next_id, "nodes": ns, "edges": es}
+
+
+func from_dict(d: Dictionary) -> void:
+	nodes.clear()
+	edges.clear()
+	adjacency.clear()
+	demand.clear()
+	for a in d.nodes:
+		next_id = int(a[0])
+		add_node(int(a[1]), Vector2(a[2], a[3]),
+			{"level": int(a[4]), "ref": int(a[5]), "region": int(a[6]), "name": str(a[7])})
+	for a in d.edges:
+		var path := PackedVector2Array()
+		for i in range(0, a[11].size(), 2):
+			path.append(Vector2(a[11][i], a[11][i + 1]))
+		next_id = int(a[0])
+		add_edge(int(a[1]), int(a[2]), int(a[3]), path, {
+			"state": int(a[4]), "standby": bool(int(a[5])), "activated": bool(int(a[6])), "parked": bool(int(a[7])),
+			"poles": int(a[8]), "own_poles": int(a[9]), "cut_at": float(a[10]),
+		})
+	next_id = int(d.next)

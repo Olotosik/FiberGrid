@@ -1,0 +1,758 @@
+extends Node2D
+## Scena gry: laczy symulacje z mapa i interfejsem, obsluguje dotyk, narzedzia i zapis.
+
+const B := preload("res://core/balance.gd")
+const Simulation := preload("res://core/simulation.gd")
+const SaveSystem := preload("res://core/save_system.gd")
+const MapData := preload("res://world/map_data.gd")
+const Planner := preload("res://world/route_planner.gd")
+const MapView := preload("res://view/map_view.gd")
+const NetworkView := preload("res://view/network_view.gd")
+const Iso := preload("res://view/iso.gd")
+const S := preload("res://ui/style.gd")
+const Hud := preload("res://ui/hud.gd")
+const Dialogs := preload("res://ui/dialogs.gd")
+const Markers := preload("res://ui/markers.gd")
+
+const MIN_ZOOM := 0.42
+const MAX_ZOOM := 8.0
+const CONFIG_PATH := "user://settings.cfg"
+const KIND_OF_TOOL := {"hub": 0, "pop": 1, "split8": 2, "split16": 3}
+const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
+
+var config := {"fps": 60, "sound": true, "vibration": true}
+var sim := Simulation.new()
+var save := SaveSystem.new()
+var map: MapData
+var planner: Planner
+var view: MapView
+var net: NetworkView
+var hud: Hud
+var dialogs: Dialogs
+var markers: Markers
+var camera := Camera2D.new()
+var playing := false
+var speed := 1.0
+var tool := ""
+var _place := {}
+var _cable_from := 0
+var _touches: Dictionary = {}
+var _drag_dist := 0.0
+var _pinched := false
+var _velocity := Vector2.ZERO
+var _fly := {}
+var _save_t := 0.0
+var _coin_t := 0.0
+var _emergency := false
+var _weather_rect := ColorRect.new()
+var _sounds: Dictionary = {}
+var _rain := AudioStreamPlayer.new()
+
+
+func _ready() -> void:
+	_load_config()
+	map = MapData.new()
+	planner = Planner.new(map)
+	if not map.load_all() or not planner.load_all():
+		push_error("Brak danych mapy")
+		return
+	sim.world = map
+	sim.jobs.path_finder = planner.crew_path
+	RenderingServer.set_default_clear_color(Color("9cc26f"))
+	view = MapView.new()
+	add_child(view)
+	view.setup(map)
+	add_child(camera)
+	camera.make_current()
+	camera.position = Iso.at(map.regions[0].center)
+	camera.zoom = Vector2.ONE * 2.2
+	_build_audio()
+	_build_overlay()
+	hud.visible = false
+	markers.visible = false
+	dialogs.start(save.exists(), "%s · %s" % [version_text(), map.attribution])
+	get_tree().set_auto_accept_quit(false)
+	# Potwierdza, ze nowa paczka aktualizacji dziala (patrz boot.gd).
+	get_tree().create_timer(6.0).timeout.connect(func() -> void:
+		if FileAccess.file_exists("user://update/pending"):
+			DirAccess.remove_absolute("user://update/pending"))
+
+
+func _build_overlay() -> void:
+	var weather_layer := CanvasLayer.new()
+	weather_layer.layer = 1
+	add_child(weather_layer)
+	_weather_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_weather_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://view/weather.gdshader")
+	_weather_rect.material = m
+	_weather_rect.visible = false
+	weather_layer.add_child(_weather_rect)
+	var ui := CanvasLayer.new()
+	ui.layer = 5
+	add_child(ui)
+	var root := Control.new()
+	root.theme = S.theme()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(root)
+	markers = Markers.new()
+	hud = Hud.new()
+	dialogs = Dialogs.new()
+	for n in [markers, hud, dialogs]:
+		root.add_child(n)
+	var safe := _safe_insets()
+	hud.setup(sim, safe)
+	dialogs.setup(self, safe.z)
+	hud.tool_picked.connect(_on_tool)
+	hud.menu_picked.connect(_on_menu)
+	hud.speed_picked.connect(set_speed)
+	hud.incident_picked.connect(func(id: int) -> void: open_incident(id, true))
+	markers.map = map
+
+
+func _safe_insets() -> Vector4:
+	var win := Vector2(DisplayServer.window_get_size())
+	var r := Rect2(DisplayServer.get_display_safe_area())
+	if not OS.has_feature("mobile") or win.x <= 0.0 or r.size.x <= 0.0:
+		return Vector4.ZERO
+	var k := get_viewport().get_visible_rect().size.x / win.x
+	return Vector4(maxf(0.0, r.position.x), 0.0, maxf(0.0, win.x - r.end.x), 0.0) * k
+
+
+# --- start, zapis, wznowienie ---
+
+func begin(mode: int, company: String) -> void:
+	play("connect")
+	var report := {}
+	if mode < 0:
+		report = save.load_into(sim, Time.get_unix_time_from_system())
+		if report.is_empty():
+			mode = B.Mode.CALM
+			hud.toast("Zapis był uszkodzony. Zaczynamy od nowa.", "bad")
+	if mode >= 0:
+		save.erase()
+		sim.start_new(mode, company)
+	net = NetworkView.new()
+	add_child(net)
+	net.setup(sim, map)
+	markers.sim = sim
+	for i in map.regions.size():
+		if not i in sim.unlocked:
+			view.add_fog(i)
+	_connect_sim()
+	playing = true
+	hud.visible = true
+	markers.visible = true
+	hud.refresh()
+	set_speed(1.0)
+	dialogs.close()
+	_apply_season(0.01)
+	_apply_weather(sim.weather)
+	var hub: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == B.Kind.HUB)
+	fly_to(hub[0].pos if not hub.is_empty() else map.regions[0].center, 3.0)
+	if hub.is_empty():
+		hud.hint("Wybierz HUB na dole i wskaż miejsce przy drodze")
+	if report.get("counted", 0.0) >= 30.0:
+		dialogs.offline(report)
+	if sim.over:
+		dialogs.bankrupt()
+
+
+func _connect_sim() -> void:
+	sim.message.connect(func(t: String, tone: String) -> void:
+		hud.toast(t, tone)
+		if tone == "bad":
+			play("error"))
+	sim.client_connected.connect(func(id: int) -> void:
+		play("connect")
+		markers.float_text(map.clients[id].pos, "+%s / mies." % B.money_text(sim.price_of(sim.subscribers[id])), Color("8dff9f")))
+	sim.level_up.connect(func(l: int) -> void:
+		play("level")
+		hud.toast(_level_text(l), "good"))
+	sim.mission_done.connect(func(m: Dictionary) -> void:
+		play("level")
+		hud.toast("Zadanie wykonane: +%s" % B.money_text(m.reward), "good"))
+	sim.region_unlocked.connect(func(i: int) -> void:
+		view.clear_fog(i)
+		hud.toast("Nowy obszar: " + map.regions[i].name, "good"))
+	sim.game_over.connect(func() -> void: dialogs.bankrupt())
+	sim.season_changed.connect(func(_i: int) -> void: _apply_season(4.0))
+	sim.weather_changed.connect(_apply_weather)
+	sim.incidents.incident_started.connect(func(i: Dictionary) -> void:
+		play("alarm")
+		if config.vibration:
+			Input.vibrate_handheld(350)
+		if not dialogs.is_open() and tool == "" and _touches.is_empty():
+			open_incident(i.id, false))
+	sim.incidents.incident_resolved.connect(func(i: Dictionary) -> void:
+		play("fixed")
+		markers.float_text(i.pos, "Naprawione", Color("8dff9f")))
+
+
+func _level_text(l: int) -> String:
+	var news: Array = []
+	if l == B.BURIED_LEVEL:
+		news.append("przekopy")
+	for k in B.NODE_LEVEL:
+		if B.NODE_LEVEL[k] == l:
+			news.append(B.KIND_NAME[k])
+	for p in B.PLANS:
+		if p.level == l and l > 1:
+			news.append("pakiet " + p.name)
+	if l == B.DISPATCHER_LEVEL:
+		news.append("dyspozytor")
+	return "Poziom %d. %s" % [l, "Nowe: " + ", ".join(news) if not news.is_empty() else "Zgłoszenia przychodzą szybciej."]
+
+
+func new_game() -> void:
+	playing = false
+	save.erase()
+	get_tree().change_scene_to_file("res://game/game.tscn")
+
+
+func save_now() -> void:
+	if playing and not sim.over:
+		save.save(sim, Time.get_unix_time_from_system())
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
+			save_now()
+			if what == NOTIFICATION_WM_CLOSE_REQUEST:
+				get_tree().quit()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_resume()
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			if tool != "":
+				cancel_tool()
+			elif dialogs != null and dialogs.is_open() and not dialogs.kind in ["start", "over"]:
+				dialogs.close()
+			else:
+				save_now()
+				get_tree().quit()
+
+
+## Powrot z tla: dolicza czas od ostatniego zapisu, tak jak po zamknieciu gry.
+func _resume() -> void:
+	if not playing or sim.over:
+		return
+	var d := save.read()
+	if d.is_empty():
+		return
+	var rep := save.apply_offline(sim, Time.get_unix_time_from_system() - float(d.saved_at))
+	if rep.earned > 0.0 or not rep.incident.is_empty():
+		cancel_tool()
+		dialogs.offline(rep)
+	save_now()
+
+
+func _load_config() -> void:
+	var c := ConfigFile.new()
+	if c.load(CONFIG_PATH) == OK:
+		for k in config:
+			config[k] = c.get_value("game", k, config[k])
+	Engine.max_fps = config.fps
+
+
+func set_option(key: String, value: Variant) -> void:
+	config[key] = value
+	Engine.max_fps = config.fps
+	_rain.stream_paused = not config.sound
+	var c := ConfigFile.new()
+	for k in config:
+		c.set_value("game", k, config[k])
+	c.save(CONFIG_PATH)
+
+
+func version_text() -> String:
+	var build := 0
+	var f := FileAccess.get_file_as_string("res://data/version.json")
+	var d = JSON.parse_string(f)
+	if d != null:
+		build = int(d.build)
+	return "%s (%d)" % [ProjectSettings.get_setting("application/config/version"), build]
+
+
+# --- dzwiek i nastroj ---
+
+func _build_audio() -> void:
+	for n in ["tap", "build", "coin", "connect", "level", "alarm", "fixed", "error"]:
+		var p := AudioStreamPlayer.new()
+		p.stream = load("res://assets/sounds/%s.wav" % n)
+		p.volume_db = -4.0
+		add_child(p)
+		_sounds[n] = p
+	var r: AudioStreamWAV = load("res://assets/sounds/rain.wav").duplicate()
+	r.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	r.loop_end = int(r.get_length() * r.mix_rate)
+	_rain.stream = r
+	_rain.volume_db = -14.0
+	add_child(_rain)
+
+
+func play(n: String) -> void:
+	if config.sound:
+		_sounds[n].play()
+
+
+func _apply_season(time: float) -> void:
+	view.set_mood("snow", 1.0 if sim.season() == 3 else 0.0, time)
+	view.set_mood("autumn", 0.75 if sim.season() == 2 else 0.0, time)
+
+
+func _apply_weather(w: String) -> void:
+	_weather_rect.visible = w != "clear"
+	var m: ShaderMaterial = _weather_rect.material
+	m.set_shader_parameter("amount", {"rain": 0.45, "storm": 0.9, "snow": 0.4, "blizzard": 0.95}.get(w, 0.0))
+	m.set_shader_parameter("snow", 1.0 if w in ["snow", "blizzard"] else 0.0)
+	m.set_shader_parameter("wind", {"storm": 0.7, "blizzard": 1.1}.get(w, 0.18))
+	if w in ["rain", "storm"] and config.sound:
+		_rain.play()
+	else:
+		_rain.stop()
+
+
+func set_speed(v: float) -> void:
+	speed = v
+	hud.set_speed(v)
+
+
+# --- petla ---
+
+func _process(delta: float) -> void:
+	if view == null:
+		return
+	_move_camera(delta)
+	var size := get_viewport_rect().size / camera.zoom.x
+	view.update_view(Rect2(camera.position - size * 0.5, size), camera.zoom.x)
+	markers.cam_pos = camera.position
+	markers.zoom = camera.zoom.x
+	if not playing:
+		return
+	net.set_zoom(camera.zoom.x)
+	if dialogs.kind not in ["settings", "confirm", "offline"]:
+		sim.tick(minf(delta, 0.25) * speed)
+	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
+	if alarm != _emergency:
+		_emergency = alarm
+		view.set_mood("emergency", 1.0 if alarm else 0.0, 0.7)
+	_coin_t += delta * speed
+	if _coin_t > 2.5 and not sim.subscribers.is_empty() and camera.zoom.x > 1.4:
+		_coin_t = 0.0
+		var ids: Array = sim.subscribers.keys()
+		var id: int = ids[randi() % ids.size()]
+		if sim.graph.nodes[sim.subscribers[id].node].online:
+			markers.float_text(map.clients[id].pos, "+%s" % B.money_text(sim.price_of(sim.subscribers[id])), Color("c8ffd0"))
+	_save_t += delta
+	if _save_t > 15.0:
+		_save_t = 0.0
+		save_now()
+
+
+# --- kamera i dotyk ---
+
+func fly_to(world: Vector2, zoom := 0.0) -> void:
+	_velocity = Vector2.ZERO
+	_fly = {"pos": Iso.at(world), "zoom": zoom if zoom > 0.0 else camera.zoom.x}
+
+
+func _move_camera(delta: float) -> void:
+	if not _fly.is_empty():
+		var k := 1.0 - exp(-delta * 5.0)
+		camera.position = camera.position.lerp(_fly.pos, k)
+		camera.zoom = Vector2.ONE * lerpf(camera.zoom.x, _fly.zoom, k)
+		if camera.position.distance_to(_fly.pos) < 0.5 and absf(camera.zoom.x - _fly.zoom) < 0.02:
+			_fly = {}
+	elif _touches.is_empty() and _velocity.length() > 4.0:
+		camera.position += _velocity * delta
+		_velocity *= exp(-delta * 5.0)
+	_clamp_camera()
+
+
+func _clamp_camera() -> void:
+	var w := Iso.to_world(camera.position).clamp(Vector2.ZERO, map.size)
+	camera.position = Iso.at(w)
+
+
+func _zoom_at(screen: Vector2, factor: float) -> void:
+	var half := get_viewport_rect().size * 0.5
+	var before := camera.position + (screen - half) / camera.zoom.x
+	var z := clampf(camera.zoom.x * factor, MIN_ZOOM, MAX_ZOOM)
+	camera.zoom = Vector2.ONE * z
+	camera.position = before - (screen - half) / z
+	_fly = {}
+
+
+func screen_to_world(p: Vector2) -> Vector2:
+	return Iso.to_world(camera.position + (p - get_viewport_rect().size * 0.5) / camera.zoom.x)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not playing:
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if _touches.is_empty():
+				_drag_dist = 0.0
+				_pinched = false
+			_touches[event.index] = event.position
+			_velocity = Vector2.ZERO
+			_fly = {}
+			if _touches.size() > 1:
+				_pinched = true
+		elif _touches.has(event.index):
+			_touches.erase(event.index)
+			if _touches.is_empty() and not _pinched and _drag_dist < 18.0:
+				_velocity = Vector2.ZERO
+				_tap(event.position)
+	elif event is InputEventScreenDrag and _touches.has(event.index):
+		if _touches.size() == 2:
+			var ids := _touches.keys()
+			var other: Vector2 = _touches[ids[0] if ids[1] == event.index else ids[1]]
+			var old: Vector2 = _touches[event.index]
+			var d0 := maxf(old.distance_to(other), 10.0)
+			var d1 := maxf(event.position.distance_to(other), 10.0)
+			camera.position -= (event.position - old) * 0.5 / camera.zoom.x
+			_zoom_at((event.position + other) * 0.5, d1 / d0)
+		else:
+			_drag_dist += event.relative.length()
+			camera.position -= event.relative / camera.zoom.x
+			_velocity = -event.velocity / camera.zoom.x * 0.6
+		_touches[event.index] = event.position
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom_at(event.position, 1.15)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom_at(event.position, 1.0 / 1.15)
+
+
+func _pick_node(p: Vector2, radius := 46.0) -> int:
+	var best := 0
+	var bd := radius
+	for n in sim.graph.nodes.values():
+		if n.kind == B.Kind.CLIENT:
+			continue
+		for h in [0.0, 7.0, 14.0]:
+			var d := markers.to_screen(n.pos, h).distance_to(p)
+			if d < bd:
+				bd = d
+				best = n.id
+	return best
+
+
+func _tap(p: Vector2) -> void:
+	var world := screen_to_world(p)
+	if KIND_OF_TOOL.has(tool):
+		_aim(KIND_OF_TOOL[tool], world)
+		return
+	if tool == "cable":
+		_cable_tap(p)
+		return
+	for i in sim.incidents.active.values():
+		if markers.to_screen(i.pos).distance_to(p) < 50.0 or (markers.to_screen(i.pos, 18.0) - Vector2(0, 26)).distance_to(p) < 44.0:
+			open_incident(i.id, false)
+			return
+	var req := 0
+	var bd := 46.0
+	for id in sim.requests:
+		var d := (markers.to_screen(map.clients[id].pos, 12.0) - Vector2(0, 14)).distance_to(p)
+		d = minf(d, markers.to_screen(map.clients[id].pos, 3.0).distance_to(p) * 1.3)
+		if d < bd:
+			bd = d
+			req = id
+	var node := _pick_node(p)
+	if req != 0:
+		open_request(req)
+	elif node != 0:
+		play("tap")
+		markers.picked = node
+		dialogs.node(node)
+	else:
+		var c := map.nearest_client(world, 14.0)
+		if c != 0 and sim.subscribers.has(c):
+			play("tap")
+			dialogs.client(c)
+		else:
+			var r := map.region_at(world)
+			if r >= 0 and not r in sim.unlocked:
+				dialogs.regions()
+			else:
+				dialogs.close()
+				markers.picked = 0
+
+
+# --- narzedzia ---
+
+func _on_menu(m: String) -> void:
+	play("tap")
+	cancel_tool()
+	dialogs.call(m)
+
+
+func _on_tool(t: String) -> void:
+	play("tap")
+	if tool == t:
+		cancel_tool()
+		return
+	cancel_tool()
+	if KIND_OF_TOOL.has(t) and sim.level < B.NODE_LEVEL[KIND_OF_TOOL[t]]:
+		hud.toast("%s odblokujesz na poziomie %d." % [B.KIND_NAME[KIND_OF_TOOL[t]], B.NODE_LEVEL[KIND_OF_TOOL[t]]], "warn")
+		return
+	if t != "hub" and sim.count_nodes([B.Kind.HUB]) == 0:
+		hud.toast("Najpierw postaw centralę HUB.", "warn")
+		return
+	tool = t
+	hud.set_tool(t)
+	hud.hint("Dotknij pierwszy węzeł" if t == "cable" else "Wskaż miejsce przy drodze")
+
+
+func cancel_tool() -> void:
+	tool = ""
+	_place = {}
+	_cable_from = 0
+	markers.picked = 0
+	markers.preview = PackedVector2Array()
+	if net != null:
+		net.ghost = {}
+		net.refresh()
+	hud.set_tool("")
+	hud.hint("")
+	dialogs.close()
+
+
+func place_near(kind: int, pos: Vector2) -> void:
+	cancel_tool()
+	tool = "split8" if kind == B.Kind.SPLIT8 else "split16"
+	hud.set_tool(tool)
+	_aim(kind, pos)
+
+
+## Szuka miejsca przy najblizszej drodze, po stronie wskazanej palcem.
+func _aim(kind: int, world: Vector2) -> void:
+	var road := planner.nearest_road(world, 140.0, 4)
+	if road.is_empty():
+		hud.toast("Tu nie ma drogi. Wskaż miejsce bliżej drogi.", "warn")
+		return
+	var side: Vector2 = world - road.point
+	if side.length() < 0.5:
+		side = Vector2(1, 0.4)
+	side = side.normalized()
+	var clear := 13.0 if kind == B.Kind.HUB else (9.0 if kind == B.Kind.POP else 0.0)
+	var pos := Vector2.ZERO
+	var ok := false
+	for extra in [0.0, 5.0, 10.0]:
+		for dir in [side, -side]:
+			pos = road.point + dir * (PLACE_OFFSET[kind] + extra)
+			ok = clear == 0.0 or map.clients_near(pos, clear).is_empty()
+			for n in sim.graph.nodes.values():
+				if n.kind != B.Kind.CLIENT and n.pos.distance_to(pos) < 6.0 + clear:
+					ok = false
+			if ok:
+				break
+		if ok:
+			break
+	var reason := "Za mało miejsca. Wskaż inny punkt."
+	var region := map.region_at(road.point)
+	if not region in sim.unlocked:
+		ok = false
+		reason = "Ten obszar jest jeszcze zablokowany."
+	_place = {"kind": kind, "pos": pos, "region": region}
+	net.ghost = {"kind": kind, "pos": pos, "ok": ok}
+	net.refresh()
+	play("tap")
+	dialogs.placement(kind, ok, reason)
+
+
+func confirm_placement() -> void:
+	var p := _place
+	if net.ghost.is_empty() or not net.ghost.ok:
+		return
+	var id := sim.place_node(p.kind, p.pos, p.region)
+	if id == 0:
+		return
+	play("build")
+	cancel_tool()
+	if p.kind == B.Kind.HUB:
+		hud.toast("Centrala działa. Poczekaj na zgłoszenia i postaw przy nich splitter.", "good")
+		return
+	var src := _best_source(id)
+	if src == 0:
+		hud.toast("Teraz połącz go kablem z centralą lub innym węzłem.", "warn")
+		return
+	_open_cable(src, id)
+
+
+## Najblizszy zasilany wezel z wolnym portem i wystarczajacym zapasem mocy.
+func _best_source(id: int) -> int:
+	var pos: Vector2 = sim.graph.nodes[id].pos
+	var best := 0
+	var bd := INF
+	for n in sim.graph.nodes.values():
+		if n.id == id or n.kind == B.Kind.CLIENT or sim.graph.ports_free(n.id) < 1 or not sim.graph.has_feed(n.id):
+			continue
+		var d: float = n.pos.distance_to(pos)
+		var after: float = sim.graph.predict_margin(n.id, d * 1.3) - sim.graph.pass_loss_db(sim.graph.nodes[id].kind)
+		if after < 1.0:
+			continue
+		if n.kind in [B.Kind.SPLIT8, B.Kind.SPLIT16]:
+			d *= 1.6
+		if d < bd:
+			bd = d
+			best = n.id
+	return best
+
+
+func start_cable_from(id: int) -> void:
+	cancel_tool()
+	tool = "cable"
+	hud.set_tool(tool)
+	_cable_from = id
+	markers.picked = id
+	hud.hint("Dotknij drugi węzeł")
+
+
+func _cable_tap(p: Vector2) -> void:
+	var id := _pick_node(p, 60.0)
+	if id == 0:
+		hud.toast("Dotknij HUB, POP albo splitter.", "warn")
+		return
+	play("tap")
+	if _cable_from == 0 or _cable_from == id:
+		_cable_from = id
+		markers.picked = id
+		hud.hint("Dotknij drugi węzeł")
+		return
+	var check := sim.graph.link_plan(_cable_from, id)
+	if not check.ok:
+		hud.toast(check.reason, "bad")
+		play("error")
+		return
+	_open_cable(_cable_from, id)
+
+
+func _own_parcels(points: Array) -> Array:
+	var out: Array = []
+	for p in points:
+		var d := map.parcel_at(p)
+		if not d.is_empty():
+			out.append(d.id)
+	return out
+
+
+func _open_cable(x: int, y: int) -> void:
+	var plan := sim.graph.link_plan(x, y)
+	if not plan.ok:
+		hud.toast(plan.reason, "bad")
+		return
+	var a: Dictionary = sim.graph.nodes[plan.a]
+	var b: Dictionary = sim.graph.nodes[plan.b]
+	var own := _own_parcels([a.pos, b.pos])
+	var job := {"title": "Kabel %s → %s" % [a.name, b.name], "icon": "cable", "index": 0, "a": a.pos, "b": b.pos, "own": own,
+		"drop": false, "variants": _variants(a.pos, b.pos, false, own, []),
+		"margin": func(l: float) -> float: return sim.graph.predict_margin(plan.a, l) - sim.graph.pass_loss_db(b.kind),
+		"note": "To będzie linia zapasowa na wypadek awarii." if plan.standby else "",
+		"extra": [["Inny węzeł", func() -> void: start_cable_from(y)]],
+		"confirm": func(r: Dictionary) -> void:
+			if sim.build_edge(plan.a, plan.b, r) != 0:
+				play("build")
+				cancel_tool()}
+	if job.variants.is_empty():
+		hud.toast("Nie da się tu poprowadzić trasy.", "bad")
+		return
+	show_route(job)
+
+
+func _variants(a: Vector2, b: Vector2, drop: bool, own: Array, refused: Array) -> Array:
+	var out: Array = []
+	var media := [B.Medium.AERIAL]
+	if sim.level >= B.BURIED_LEVEL:
+		media.append(B.Medium.BURIED)
+	for m in media:
+		var r := planner.along_roads(a, b, m, drop, own, refused)
+		if not r.is_empty():
+			out.append(r)
+	if a.distance_to(b) < 900.0:
+		for m in media:
+			out.append(planner.direct(a, b, m, drop, own))
+	return out
+
+
+func show_route(job: Dictionary) -> void:
+	var r: Dictionary = job.variants[job.index]
+	markers.preview = r.path
+	markers.preview_ok = sim.consents.missing(r.parcels, r.medium).is_empty()
+	dialogs.route(job)
+
+
+func find_detour(job: Dictionary) -> void:
+	var medium: int = job.variants[job.index].medium
+	var refused: Array = []
+	for v in job.variants:
+		for p in v.parcels:
+			if sim.consents.is_refused(p, medium) and not p in refused:
+				refused.append(p)
+	job.variants = _variants(job.a, job.b, job.drop, job.own, refused)
+	var best := -1
+	for i in job.variants.size():
+		var v: Dictionary = job.variants[i]
+		if v.medium == medium and not v.parcels.any(func(p: String) -> bool: return p in refused):
+			if best < 0 or v.length < job.variants[best].length:
+				best = i
+	if best < 0:
+		hud.toast("Nie ma objazdu. Zostaje odszkodowanie, internet albo ponowna prośba.", "warn")
+		return
+	job.index = best
+	hud.toast("Znaleziono objazd: %d m." % int(job.variants[best].length), "good")
+	show_route(job)
+
+
+# --- zgloszenia i awarie ---
+
+func open_request(id: int) -> void:
+	play("tap")
+	cancel_tool()
+	var c: Dictionary = map.clients[id]
+	var best := {}
+	var near: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool:
+		return B.SPLIT_PORTS.has(int(n.kind)) and n.online and sim.graph.ports_free(n.id) > 0 \
+			and n.pos.distance_to(c.pos) <= B.MAX_DROP_M)
+	near.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.pos.distance_to(c.pos) < q.pos.distance_to(c.pos))
+	for n in near.slice(0, 4):
+		var own := _own_parcels([n.pos])
+		own.append(c.parcel)
+		var vs := _variants(n.pos, c.pos, true, own, []).filter(func(v: Dictionary) -> bool: return v.length <= B.MAX_DROP_M)
+		if vs.is_empty() or sim.graph.predict_margin(n.id, vs[0].length) < 0.0:
+			continue
+		if best.is_empty() or vs[0].length < best.vs[0].length:
+			best = {"node": n, "vs": vs, "own": own}
+	if best.is_empty():
+		dialogs.no_splitter(id)
+		markers.picked = 0
+		return
+	var node: Dictionary = best.node
+	var plan: Dictionary = B.PLANS[sim.requests[id].plan]
+	var fake := {"plan": sim.requests[id].plan, "units": maxi(1, int(roundf(c.units * 0.6))) if c.kind == 1 else 1, "kind": c.kind}
+	markers.picked = node.id
+	show_route({
+		"title": "Podłącz klienta", "icon": "wifi", "index": 0, "variants": best.vs, "own": best.own, "drop": true,
+		"a": node.pos, "b": c.pos,
+		"note": "Działka %s, pakiet %s, %s / mies.%s" % [str(c.parcel).get_slice(".", 2), plan.name,
+			B.money_text(sim.price_of(fake)), " Pierwsze %d mies. za darmo." % B.FREE_MONTHS if sim.requests[id].free else ""],
+		"margin": func(l: float) -> float: return sim.graph.predict_margin(node.id, l),
+		"confirm": func(r: Dictionary) -> void:
+			if sim.connect_client(id, node.id, r) != 0:
+				play("build")
+				cancel_tool(),
+	})
+
+
+func open_incident(id: int, fly: bool) -> void:
+	if not sim.incidents.active.has(id):
+		return
+	cancel_tool()
+	if fly:
+		fly_to(sim.incidents.active[id].pos, maxf(camera.zoom.x, 2.4))
+	dialogs.incident(id)

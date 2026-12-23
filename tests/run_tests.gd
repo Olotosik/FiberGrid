@@ -1,0 +1,356 @@
+extends SceneTree
+## Testy logiki na prawdziwej mapie: godot --headless --path . -s tests/run_tests.gd
+
+const B := preload("res://core/balance.gd")
+const Graph := preload("res://core/network_graph.gd")
+const Simulation := preload("res://core/simulation.gd")
+const SaveSystem := preload("res://core/save_system.gd")
+const MapData := preload("res://world/map_data.gd")
+const Planner := preload("res://world/route_planner.gd")
+
+var fails := 0
+var checks := 0
+var map: MapData
+var planner: Planner
+
+
+func ok(cond: bool, what: String) -> void:
+	checks += 1
+	if not cond:
+		fails += 1
+		printerr("BŁĄD: ", what)
+
+
+func near(a: float, b: float, what: String, eps := 0.01) -> void:
+	ok(absf(a - b) <= eps, "%s: %f zamiast %f" % [what, a, b])
+
+
+func _init() -> void:
+	test_graph_loss()
+	test_ports_and_roles()
+	test_outage_and_backup()
+	test_overload()
+	var t := Time.get_ticks_msec()
+	map = MapData.new()
+	ok(map.load_all(), "wczytanie mapy")
+	planner = Planner.new(map)
+	ok(planner.load_all(), "wczytanie dróg")
+	print("mapa wczytana w ", Time.get_ticks_msec() - t, " ms")
+	test_map()
+	test_routes()
+	test_consents()
+	test_gameplay()
+	test_modes()
+	test_save_and_offline()
+	print("%d sprawdzeń, %d błędów" % [checks, fails])
+	quit(1 if fails > 0 else 0)
+
+
+func line(len_m: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2.ZERO, Vector2(len_m, 0)])
+
+
+func link(g: Graph, x: int, y: int, len_m: float) -> int:
+	var p := g.link_plan(x, y)
+	ok(p.ok, "połączenie %d-%d: %s" % [x, y, p.get("reason", "")])
+	if not p.ok:
+		return 0
+	var id := g.add_edge(p.a, p.b, B.Medium.AERIAL, line(len_m), {"standby": p.standby, "state": Graph.EdgeState.OK})
+	g.recompute()
+	return id
+
+
+func test_graph_loss() -> void:
+	var g := Graph.new()
+	var hub := g.add_node(B.Kind.HUB, Vector2.ZERO)
+	var s8 := g.add_node(B.Kind.SPLIT8, Vector2.ZERO)
+	var s16 := g.add_node(B.Kind.SPLIT16, Vector2.ZERO)
+	var c := g.add_node(B.Kind.CLIENT, Vector2.ZERO)
+	g.recompute()
+	link(g, hub, s8, 1000)
+	near(g.nodes[s8].loss, 0.35 + 0.2 + 0.5, "1 km kabla, 2 spawy, złącze")
+	link(g, s8, s16, 500)
+	near(g.nodes[s16].loss, 1.05 + 10.5 + 0.175 + 0.1 + 0.5, "za splitterem 1:8")
+	link(g, s16, c, 100)
+	ok(g.nodes[c].online, "kaskada 8+16 mieści się w budżecie")
+	ok(g.nodes[c].margin < B.WEAK_MARGIN_DB, "kaskada 8+16 ma mały zapas")
+	var s8b := g.add_node(B.Kind.SPLIT8, Vector2.ZERO)
+	link(g, s16, s8b, 100)
+	var c2 := g.add_node(B.Kind.CLIENT, Vector2.ZERO)
+	link(g, s8b, c2, 50)
+	ok(not g.nodes[c2].online, "trzy splittery w kaskadzie przekraczają 28 dB")
+	var pop := g.add_node(B.Kind.POP, Vector2.ZERO)
+	link(g, hub, pop, 8000)
+	var s := g.add_node(B.Kind.SPLIT16, Vector2.ZERO)
+	link(g, pop, s, 1000)
+	near(g.nodes[s].loss, 1.05, "POP odnawia sygnał")
+
+
+func test_ports_and_roles() -> void:
+	var g := Graph.new()
+	var hub := g.add_node(B.Kind.HUB, Vector2.ZERO)
+	var s8 := g.add_node(B.Kind.SPLIT8, Vector2.ZERO)
+	g.recompute()
+	ok(not g.link_plan(hub, g.add_node(B.Kind.CLIENT, Vector2.ZERO)).ok, "dom nie łączy się wprost z HUB")
+	link(g, s8, hub, 100)
+	ok(g.edges.values()[0].a == hub, "kierunek od centrali niezależnie od kolejności dotknięć")
+	for i in 8:
+		link(g, s8, g.add_node(B.Kind.CLIENT, Vector2.ZERO), 30)
+	ok(g.ports_free(s8) == 0, "8 portów zajętych")
+	ok(not g.link_plan(s8, g.add_node(B.Kind.CLIENT, Vector2.ZERO)).ok, "dziewiąty dom odrzucony")
+	ok(g.online_clients() == 8, "8 klientów online")
+
+
+func test_outage_and_backup() -> void:
+	var g := Graph.new()
+	var hub := g.add_node(B.Kind.HUB, Vector2.ZERO)
+	var a := g.add_node(B.Kind.SPLIT8, Vector2.ZERO)
+	var b := g.add_node(B.Kind.SPLIT8, Vector2.ZERO)
+	g.recompute()
+	var ea := link(g, hub, a, 300)
+	link(g, hub, b, 300)
+	var backup := link(g, a, b, 200)
+	ok(g.edges[backup].standby, "druga droga zasilania jest rezerwowa")
+	ok(g.edges[backup].signal == "standby", "rezerwa nie świeci")
+	for i in 4:
+		link(g, a, g.add_node(B.Kind.CLIENT, Vector2.ZERO), 30)
+	g.edges[ea].state = Graph.EdgeState.CUT
+	g.recompute()
+	ok(g.online_clients() == 0, "przecięcie odcina klientów")
+	var best := g.best_backup_for_outage()
+	ok(best.edge == backup and best.gain == 4, "rezerwa przywraca 4 klientów")
+	g.edges[backup].activated = true
+	g.recompute()
+	ok(g.online_clients() == 4 and g.edges[backup].signal == "reroute", "ruch idzie rezerwą na bursztynowo")
+	ok(g.edges[ea].signal == "cut", "przecięta linia jest czerwona")
+
+
+func test_overload() -> void:
+	var g := Graph.new()
+	var hub := g.add_node(B.Kind.HUB, Vector2.ZERO, {"level": 3})
+	var p1 := g.add_node(B.Kind.POP, Vector2.ZERO)
+	var p2 := g.add_node(B.Kind.POP, Vector2.ZERO)
+	var s1 := g.add_node(B.Kind.SPLIT16, Vector2.ZERO)
+	var s2 := g.add_node(B.Kind.SPLIT16, Vector2.ZERO)
+	g.recompute()
+	link(g, hub, p1, 100)
+	link(g, hub, p2, 100)
+	link(g, p1, s1, 100)
+	link(g, p1, s2, 100)
+	var bk := link(g, p2, s2, 100)
+	for s in [s1, s2]:
+		for i in 3:
+			var c := g.add_node(B.Kind.CLIENT, Vector2.ZERO)
+			g.demand[c] = 2000.0
+			link(g, s, c, 20)
+	near(g.nodes[p1].load, 12.0, "obciążenie POP 1")
+	near(g.nodes[hub].load, 12.0, "ruch sumuje się w HUB")
+	var best := g.best_backup_for_overload(p1)
+	ok(best.edge == bk, "przeciążenie da się rozładować rezerwą")
+	near(best.gain, 6.0, "odciążenie o 6 Gbps")
+
+
+func test_map() -> void:
+	ok(map.regions.size() == 9, "9 obszarów")
+	ok(map.clients.size() > 11000, "ponad 11 tys. odbiorców")
+	ok(map.region_at(map.regions[0].center) == 0, "środek Skołyszyna leży w Skołyszynie")
+	ok(map.clients_near(map.regions[0].center, 300).size() > 10, "domy w centrum Skołyszyna")
+
+
+func test_routes() -> void:
+	var c := map.regions[0].center as Vector2
+	var a: Vector2 = planner.nearest_road(c, 200, 3).point
+	var b: Vector2 = planner.nearest_road(c + Vector2(500, 150), 300, 3).point
+	var r := planner.along_roads(a, b, B.Medium.AERIAL, false)
+	ok(not r.is_empty(), "trasa po drogach istnieje")
+	ok(r.length >= a.distance_to(b) - 0.1 and r.length < a.distance_to(b) * 4.0, "rozsądna długość trasy: %f" % r.length)
+	ok(r.path[0].is_equal_approx(a) and r.path[r.path.size() - 1].is_equal_approx(b), "trasa zaczyna i kończy się w węzłach")
+	for i in range(1, r.path.size()):
+		ok(r.path[i - 1].distance_to(r.path[i]) < 400.0, "ciągłość trasy")
+	var d := planner.direct(a, b, B.Medium.AERIAL, false)
+	ok(d.parcels.size() > r.parcels.size(), "skrót przecina więcej prywatnych działek (%d > %d)" % [d.parcels.size(), r.parcels.size()])
+	ok(planner.crew_path(a, map.regions[8].center).size() > 10, "ekipa dojedzie ze Skołyszyna do Jasła")
+	var t := Time.get_ticks_usec()
+	for i in 20:
+		planner.along_roads(a, b, B.Medium.AERIAL, false)
+	print("trasa: ", (Time.get_ticks_usec() - t) / 20000.0, " ms")
+
+
+func test_consents() -> void:
+	var s := Simulation.new()
+	s.world = map
+	s.start_new(B.Mode.CALM, "Test")
+	s.consents.rng.seed = 7
+	var yes := [0, 0]
+	for i in 400:
+		for m in 2:
+			if s.ask_consent("x.%d.%d" % [i, m], m):
+				yes[m] += 1
+	ok(yes[0] > yes[1] + 60, "na słupy zgadzają się częściej niż na przekop %s" % str(yes))
+	s.consents.records["p"] = {"s": "no", "m": 0, "until": 50.0, "tries": 1}
+	ok(not s.consents.can_ask("p", 0, 10.0) and s.consents.can_ask("p", 0, 51.0), "ponowna prośba po czasie")
+	ok(s.pay_compensation("p", 1) and s.consents.has_consent("p", 0), "odszkodowanie daje zgodę")
+	var parcel: String = map.clients.values()[0].parcel
+	ok(s.offer_free_internet(parcel, 0) and s.requests.size() == 1, "darmowy internet tworzy zgłoszenie")
+
+
+func new_sim(mode: int) -> Simulation:
+	var s := Simulation.new()
+	s.world = map
+	s.rng.seed = 11
+	s.incidents.rng.seed = 12
+	s.consents.rng.seed = 13
+	s.jobs.path_finder = planner.crew_path
+	s.start_new(mode, "Test")
+	return s
+
+
+## Gra prostym automatem: HUB, splittery przy zgloszeniach, przylacza.
+func autoplay(s: Simulation, seconds: float, repair := true) -> void:
+	var t := 0.0
+	while t < seconds:
+		s.tick(1.0)
+		t += 1.0
+		if repair:
+			for i in s.incidents.active.keys():
+				s.incidents.dispatch(i)
+		if int(t) % 5 != 0:
+			continue
+		for id in s.requests.keys():
+			var c: Dictionary = map.clients[id]
+			var best := 0
+			var bd := 200.0
+			for n in s.graph.nodes.values():
+				if B.SPLIT_PORTS.has(n.kind) and s.graph.ports_free(n.id) > 0 and n.online and n.pos.distance_to(c.pos) < bd:
+					bd = n.pos.distance_to(c.pos)
+					best = n.id
+			if best == 0:
+				var hub: Dictionary = s.graph.nodes.values()[0]
+				if s.money < 9000 or s.graph.ports_free(hub.id) < 1 or s.jobs.queue.size() > 1:
+					continue
+				var road := planner.nearest_road(c.pos, 100, 3)
+				if road.is_empty():
+					continue
+				var r := planner.along_roads(hub.pos, road.point, B.Medium.AERIAL, false)
+				if r.is_empty():
+					continue
+				for p in r.parcels:
+					s.consents.grant(p, 0)
+				var sp := s.place_node(B.Kind.SPLIT8, road.point, 0)
+				if sp != 0:
+					s.build_edge(hub.id, sp, r)
+			else:
+				var r := planner.along_roads(s.graph.nodes[best].pos, c.pos, B.Medium.AERIAL, true, [c.parcel])
+				if not r.is_empty() and r.length < B.MAX_DROP_M:
+					for p in r.parcels:
+						s.consents.grant(p, 0)
+					s.connect_client(id, best, r)
+		if s.graph.ports_free(s.graph.nodes.values()[0].id) == 0:
+			if s.upgrade_cost(s.graph.nodes.values()[0].id) + 3000 < s.money:
+				s.upgrade_node(s.graph.nodes.values()[0].id)
+
+
+func test_gameplay() -> void:
+	var s := new_sim(B.Mode.CALM)
+	var pos: Vector2 = planner.nearest_road(map.regions[0].center, 200, 3).point
+	ok(s.place_node(B.Kind.HUB, pos, 3) == 0, "nie można budować w zablokowanym obszarze")
+	var hub := s.place_node(B.Kind.HUB, pos, 0)
+	ok(hub != 0 and is_equal_approx(s.money, 52000.0), "HUB kosztuje 8000 zł")
+	var clock := Time.get_ticks_msec()
+	for minute in [5, 10, 20, 30]:
+		autoplay(s, minute * 60.0 - s.time_s)
+		print("  %2d min: klienci %d, konto %s, przychód %s/mies., utrzymanie %s, poziom %d, zadowolenie %d%%, awarie %d, km %.1f" % [
+			minute, s.subscribers.size(), B.money_text(s.money), B.money_text(s.income_month), B.money_text(s.upkeep_month),
+			s.level, s.satisfaction, s.stats.outages, s.graph.total_length_km()])
+	print("  30 min gry policzone w ", Time.get_ticks_msec() - clock, " ms")
+	ok(s.subscribers.size() > 25, "sieć rośnie")
+	ok(s.income_month > s.upkeep_month, "sieć zarabia")
+	ok(s.stats.outages > 0 and s.stats.repairs > 0, "były awarie i naprawy")
+	ok(s.mission_index >= 4, "zadania postępują")
+	var before := s.graph.online_clients()
+	var target := 0
+	for e in s.graph.edges.values():
+		if e.state == Graph.EdgeState.OK and s.graph.nodes[e.a].kind == B.Kind.HUB and s.graph.nodes[e.b].clients > 1:
+			target = e.id
+	for i in s.incidents.active.keys():
+		s.incidents.resolve(i)
+	var inc := s.incidents.start_cut(target, "excavator")
+	ok(inc.clients > 1 and s.graph.online_clients() < before + 1, "awaria odcina klientów")
+	var m := s.money
+	ok(s.incidents.dispatch(inc.id) and is_equal_approx(s.money, m - 1800), "wysłanie ekipy kosztuje")
+	ok(not s.incidents.dispatch(inc.id), "nie wysyła dwa razy")
+	for i in 100:
+		s.tick(1.0)
+	ok(not s.incidents.active.has(inc.id), "ekipa naprawiła kabel")
+	var seen := {}
+	for i in 300:
+		for k in s.incidents.active.keys():
+			s.incidents.resolve(k)
+		var x := s.incidents.spawn_random({"storm": false, "blizzard": i % 2 == 0, "frost": true})
+		seen[x.type] = seen.get(x.type, 0) + 1
+	ok(seen.has("snowstorm") and seen.has("marten"), "śnieżyca i kuna występują %s" % str(seen))
+	for k in s.incidents.active.keys():
+		s.incidents.resolve(k)
+
+
+func test_modes() -> void:
+	var s := new_sim(B.Mode.HARD)
+	near(s.money, 35000, "kwota startowa w trudnym")
+	s.money = -30000
+	for i in 200:
+		s.tick(1.0)
+	ok(s.over, "bankructwo po 3 miesiącach długu")
+	var c := new_sim(B.Mode.CALM)
+	c.money = -30000
+	for i in 400:
+		c.tick(1.0)
+	ok(not c.over, "tryb spokojny nie kończy gry")
+	c.place_node(B.Kind.HUB, planner.nearest_road(map.regions[0].center, 200, 3).point, 0)
+	c.money = 9000.0
+	c.place_node(B.Kind.HUB, planner.nearest_road(map.regions[0].center, 200, 3).point, 0)
+	c.money = -300.0
+	for i in 10:
+		c.tick(1.0)
+	ok(c.money > 8000.0, "gmina ratuje tryb spokojny")
+
+
+func test_save_and_offline() -> void:
+	var s := new_sim(B.Mode.CALM)
+	s.place_node(B.Kind.HUB, planner.nearest_road(map.regions[0].center, 200, 3).point, 0)
+	autoplay(s, 900)
+	var save := SaveSystem.new()
+	save.path = "user://test_save.json"
+	save.erase()
+	ok(save.save(s, 1000.0), "zapis")
+	var r := new_sim(B.Mode.HARD)
+	var rep := save.load_into(r, 1010.0)
+	ok(rep.earned == 0.0, "10 s przerwy nic nie dolicza")
+	ok(r.subscribers.size() == s.subscribers.size() and r.graph.edges.size() == s.graph.edges.size(), "stan wczytany")
+	near(r.money, s.money, "pieniądze", 1.0)
+	near(r.income_month, s.income_month, "przychód po wczytaniu", 1.0)
+	ok(r.graph.online_clients() == s.graph.online_clients(), "ta sama liczba klientów online")
+	var hits := 0
+	var cap := 0.0
+	for k in 40:
+		var q := new_sim(B.Mode.CALM)
+		q.rng.seed = k
+		var o := save.load_into(q, 1000.0 + 50.0 * 3600.0)
+		near(o.counted, 7200.0, "limit 2 godzin")
+		cap = maxf(cap, o.earned)
+		if not o.incident.is_empty():
+			hits += 1
+			ok(o.lost >= 0.0, "awaria nie zwiększa zarobku")
+	ok(hits > 5 and hits < 38, "awarie offline zdarzają się czasem (%d/40)" % hits)
+	ok(cap > 0.0, "jest przychód offline")
+	print("  offline maks.: ", B.money_text(cap))
+	ok(save.load_into(new_sim(0), 500.0).earned == 0.0, "cofnięty zegar nic nie daje")
+	var f := FileAccess.open(save.path, FileAccess.WRITE)
+	f.store_string("{uszkodzony")
+	f.close()
+	save.save(s, 2000.0)
+	save.save(s, 2001.0)
+	f = FileAccess.open(save.path, FileAccess.WRITE)
+	f.store_string("{uszkodzony")
+	f.close()
+	ok(not save.read().is_empty(), "uszkodzony zapis wraca z kopii")
+	save.erase()

@@ -1,0 +1,194 @@
+extends RefCounted
+## Ekipy i ich zlecenia: dojazd, praca, kolejka. Trzy specjalizacje: aerial, ground, service.
+
+const B := preload("res://core/balance.gd")
+
+signal job_finished(job: Dictionary)
+signal job_started(job: Dictionary)
+
+var crews: Array = []
+var queue: Array = []
+var next_id := 1
+var base_pos := Vector2.ZERO
+## Callable(from: Vector2, to: Vector2) -> PackedVector2Array; dostarcza planer tras.
+var path_finder := Callable()
+
+
+func hire(type: String) -> Dictionary:
+	var c := {"id": next_id, "type": type, "state": "idle", "pos": base_pos, "path": PackedVector2Array(),
+		"t": 0.0, "dur": 0.0, "job": {}}
+	next_id += 1
+	crews.append(c)
+	return c
+
+
+func count(type: String) -> int:
+	return crews.filter(func(c: Dictionary) -> bool: return c.type == type).size()
+
+
+func idle_count(type: String) -> int:
+	return crews.filter(func(c: Dictionary) -> bool: return c.type == type and c.job.is_empty()).size()
+
+
+## kind: "edge" (budowa linii) lub "incident" (naprawa); ref: id krawedzi lub awarii.
+func add_job(crew_type: String, kind: String, ref: int, pos: Vector2, work_s: float,
+		work_path := PackedVector2Array(), urgent := false) -> Dictionary:
+	var j := {"id": next_id, "crew": crew_type, "kind": kind, "ref": ref, "pos": pos, "work": work_s,
+		"path": work_path, "progress": 0.0, "eta": 0.0, "active": false, "urgent": urgent}
+	next_id += 1
+	if urgent:
+		# Linie glowne wyprzedzaja przylacza domow, bo bez nich splitter nie dziala.
+		var at := 0
+		while at < queue.size() and queue[at].urgent:
+			at += 1
+		queue.insert(at, j)
+	else:
+		queue.append(j)
+	_assign()
+	return j
+
+
+func cancel(kind: String, ref: int) -> void:
+	queue = queue.filter(func(j: Dictionary) -> bool: return not (j.kind == kind and j.ref == ref))
+	for c in crews:
+		if not c.job.is_empty() and c.job.kind == kind and c.job.ref == ref:
+			_free_crew(c)
+
+
+func find(kind: String, ref: int) -> Dictionary:
+	for c in crews:
+		if not c.job.is_empty() and c.job.kind == kind and c.job.ref == ref:
+			return c.job
+	for j in queue:
+		if j.kind == kind and j.ref == ref:
+			return j
+	return {}
+
+
+func _assign() -> void:
+	var left: Array = []
+	for j in queue:
+		var best := {}
+		var best_d := INF
+		for c in crews:
+			if c.type == j.crew and c.job.is_empty():
+				var d: float = c.pos.distance_squared_to(j.pos)
+				if d < best_d:
+					best_d = d
+					best = c
+		if best.is_empty():
+			left.append(j)
+			continue
+		_send(best, j)
+	queue = left
+
+
+func _travel_path(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var p := PackedVector2Array()
+	if path_finder.is_valid():
+		p = path_finder.call(from, to)
+	return p if p.size() >= 2 else PackedVector2Array([from, to])
+
+
+func _send(c: Dictionary, j: Dictionary) -> void:
+	c.job = j
+	c.state = "travel"
+	c.path = _travel_path(c.pos, j.pos)
+	c.t = 0.0
+	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, 1.5, 28.0)
+	j.active = true
+	j.eta = c.dur + j.work
+
+
+func _free_crew(c: Dictionary) -> void:
+	c.job = {}
+	c.path = _travel_path(c.pos, base_pos)
+	c.state = "return"
+	c.t = 0.0
+	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, 1.5, 28.0)
+
+
+func tick(dt: float) -> void:
+	var finished: Array = []
+	for c in crews:
+		if c.state == "idle":
+			continue
+		c.t += dt
+		var k: float = clampf(c.t / maxf(c.dur, 0.01), 0.0, 1.0)
+		match c.state:
+			"travel":
+				c.pos = point_at(c.path, k)
+				c.job.eta = maxf(0.0, c.dur - c.t) + c.job.work
+				if k >= 1.0:
+					c.state = "work"
+					c.t = 0.0
+					c.dur = c.job.work
+					job_started.emit(c.job)
+			"work":
+				c.job.progress = k
+				c.job.eta = maxf(0.0, c.dur - c.t)
+				if c.job.path.size() > 1:
+					c.pos = point_at(c.job.path, k)
+				if k >= 1.0:
+					finished.append(c.job)
+					_free_crew(c)
+			"return":
+				c.pos = point_at(c.path, k)
+				if k >= 1.0:
+					c.state = "idle"
+					c.path = PackedVector2Array()
+	for j in finished:
+		job_finished.emit(j)
+	if not queue.is_empty():
+		_assign()
+
+
+static func path_length(p: PackedVector2Array) -> float:
+	var s := 0.0
+	for i in range(1, p.size()):
+		s += p[i - 1].distance_to(p[i])
+	return s
+
+
+static func point_at(p: PackedVector2Array, k: float) -> Vector2:
+	if p.is_empty():
+		return Vector2.ZERO
+	var left := path_length(p) * k
+	for i in range(1, p.size()):
+		var d := p[i - 1].distance_to(p[i])
+		if left <= d and d > 0.0:
+			return p[i - 1].lerp(p[i], left / d)
+		left -= d
+	return p[p.size() - 1]
+
+
+func to_dict() -> Dictionary:
+	var cs := []
+	for c in crews:
+		cs.append(c.type)
+	var js := []
+	for c in crews:
+		if not c.job.is_empty():
+			js.append(_job_out(c.job, 1.0 - float(c.job.progress)))
+	for j in queue:
+		js.append(_job_out(j, 1.0))
+	return {"crews": cs, "jobs": js, "base": [base_pos.x, base_pos.y]}
+
+
+func _job_out(j: Dictionary, left: float) -> Array:
+	return [j.crew, j.kind, j.ref, j.pos.x, j.pos.y, maxf(1.0, j.work * left), int(j.urgent)]
+
+
+func from_dict(d: Dictionary, graph: RefCounted) -> void:
+	crews.clear()
+	queue.clear()
+	base_pos = Vector2(d.base[0], d.base[1])
+	for t in d.crews:
+		hire(str(t))
+	for a in d.jobs:
+		var path := PackedVector2Array()
+		if a[1] == "edge":
+			if not graph.edges.has(int(a[2])):
+				continue
+			path = graph.edges[int(a[2])].path
+		add_job(str(a[0]), str(a[1]), int(a[2]), Vector2(a[3], a[4]), float(a[5]), path, a.size() > 6 and bool(int(a[6])))

@@ -1,0 +1,123 @@
+extends RefCounted
+## Wszystkie liczby do strojenia rozgrywki w jednym miejscu.
+
+enum Kind { HUB, POP, SPLIT8, SPLIT16, CLIENT }
+enum Medium { AERIAL, BURIED }
+enum Mode { CALM, HARD }
+
+const KIND_NAME := {
+	Kind.HUB: "Centrala HUB", Kind.POP: "Stacja POP", Kind.SPLIT8: "Splitter 1:8",
+	Kind.SPLIT16: "Splitter 1:16", Kind.CLIENT: "Przyłącze",
+}
+const MEDIUM_NAME := { Medium.AERIAL: "po słupach", Medium.BURIED: "przekop" }
+
+# --- optyka (GPON klasy B+) ---
+const OPTICAL_BUDGET_DB := 28.0
+const FIBER_DB_PER_KM := 0.35
+const SPLICE_DB := 0.1
+const SPLICE_EVERY_M := 500.0
+const CONNECTOR_DB := 0.5
+const SPLIT_LOSS := { Kind.SPLIT8: 10.5, Kind.SPLIT16: 13.8 }
+const WEAK_MARGIN_DB := 2.0
+
+# --- wezly ---
+const SPLIT_PORTS := { Kind.SPLIT8: 8, Kind.SPLIT16: 16 }
+const HUB_PORTS := [4, 8, 16, 32, 64]
+const HUB_CAPACITY_GBPS := [2.5, 10.0, 40.0, 160.0, 1200.0]
+const HUB_UPGRADE_COST := [0, 15000, 60000, 250000, 900000]
+const POP_PORTS := [8, 16, 32, 64]
+const POP_CAPACITY_GBPS := [10.0, 40.0, 160.0, 600.0]
+const POP_UPGRADE_COST := [0, 30000, 120000, 450000]
+const NODE_COST := { Kind.HUB: 8000, Kind.POP: 25000, Kind.SPLIT8: 600, Kind.SPLIT16: 1100 }
+const NODE_UPKEEP := { Kind.HUB: 60.0, Kind.POP: 80.0, Kind.SPLIT8: 1.0, Kind.SPLIT16: 2.0 }
+const NODE_LEVEL := { Kind.HUB: 1, Kind.SPLIT8: 1, Kind.SPLIT16: 2, Kind.POP: 4 }
+
+# --- trasy ---
+const CABLE_COST_M := { Medium.AERIAL: 6.0, Medium.BURIED: 22.0 }
+const DROP_COST_M := { Medium.AERIAL: 2.0, Medium.BURIED: 9.0 }
+const OWN_POLE_COST := 350
+const POLE_SPACING_M := 40.0
+const POLE_RENT_MONTH := 0.5
+const MAX_DROP_M := 260.0
+const BURIED_LEVEL := 2
+
+# --- klienci ---
+const MONTH_S := 60.0
+const PLANS := [
+	{"name": "100 Mb/s", "down": 100, "up": 50, "price": 49, "level": 1},
+	{"name": "300 Mb/s", "down": 300, "up": 100, "price": 59, "level": 2},
+	{"name": "600 Mb/s", "down": 600, "up": 200, "price": 69, "level": 4},
+	{"name": "1000 Mb/s", "down": 1000, "up": 300, "price": 99, "level": 6},
+]
+const ACTIVATION_FEE := 50
+const BUSINESS_FACTOR := { 0: 1.0, 1: 0.85, 2: 2.5, 3: 4.0, 4: 2.5, 5: 1.0 }
+const PEAK_USAGE := 0.09
+const REQUEST_RANGE_M := 420.0
+const REQUEST_EVERY_S := 9.0
+const REQUEST_LIFETIME_S := 300.0
+const MAX_REQUESTS := 10
+const CHURN_BELOW := 22.0
+
+# --- ekipy ---
+const CREW_NAME := { "aerial": "Ekipa słupowa", "ground": "Ekipa ziemna", "service": "Ekipa serwisowa" }
+const CREW_HIRE_COST := { "aerial": 6000, "ground": 9000, "service": 7000 }
+const CREW_WAGE_MONTH := 40.0
+const CREW_SPEED_MPS := 32.0
+const CREW_MAX := 6
+const DISPATCHER_LEVEL := 5
+const DISPATCHER_COST := 40000
+
+# --- awarie ---
+const INCIDENT_GRACE_S := 150.0
+const INCIDENT_BASE_RATE := 0.0012
+const INCIDENT_RATE_PER_KM := 0.00055
+const INCIDENT_MAX_RATE := 0.016
+const STORM_LINE_FACTOR := 7.0
+const MARTEN_WEIGHT := 16.0
+const MAX_ACTIVE_INCIDENTS := 4
+const REPAIR_COST := { "excavator": 1800, "line_break": 900, "snowstorm": 1100, "marten": 600, "overload": 1200 }
+const REROUTE_COST := 400
+
+# --- zgody wlascicieli ---
+const CONSENT_CHANCE := { Medium.AERIAL: 0.74, Medium.BURIED: 0.45 }
+const CONSENT_RETRY_S := 90.0
+const FREE_MONTHS := 6
+
+# --- tryby i czas offline ---
+const START_MONEY := { Mode.CALM: 60000.0, Mode.HARD: 35000.0 }
+## Tryb spokojny: gdy firma stoi bez pieniedzy i bez zysku, gmina doplaca do rozwoju internetu.
+const GRANT := 9000.0
+const GRANT_BELOW := 1500.0
+const GRANT_COOLDOWN_S := 180.0
+const BANKRUPT_LIMIT := -20000.0
+const BANKRUPT_MONTHS := 3.0
+const OFFLINE_CAP_S := 7200.0
+const OFFLINE_EFFICIENCY := 0.25
+const OFFLINE_INCIDENT_CHANCE_PER_H := 0.35
+
+const CAMPAIGN_COST := 800
+const CAMPAIGN_S := 90.0
+const SEASONS := ["Wiosna", "Lato", "Jesień", "Zima"]
+const SEASON_MONTHS := 3
+
+
+static func xp_for_level(level: int) -> int:
+	return int(60.0 * pow(level, 1.7))
+
+
+static func money_text(v: float) -> String:
+	var n := int(roundf(absf(v)))
+	var s := str(n)
+	var out := ""
+	while s.length() > 3:
+		out = "\u00a0" + s.right(3) + out
+		s = s.left(s.length() - 3)
+	return ("-" if v < -0.5 else "") + s + out + "\u00a0zł"
+
+
+static func bandwidth_text(gbps: float) -> String:
+	if gbps >= 1000.0:
+		return "%.2f Tbps" % (gbps / 1000.0)
+	if gbps >= 1.0:
+		return "%.1f Gbps" % gbps
+	return "%d Mbps" % int(gbps * 1000.0)

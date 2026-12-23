@@ -1,0 +1,267 @@
+extends SceneTree
+## Test calej gry przez dotyk, ze zrzutami ekranu.
+## xvfb-run godot --path . --rendering-driver opengl3 --resolution 1560x720 -s tests/ui_play.gd -- /katalog/na/zrzuty
+
+const B := preload("res://core/balance.gd")
+var g: Node
+var out := "/tmp"
+var fails := 0
+
+
+func shot(n: String) -> void:
+	await wait(3)
+	root.get_texture().get_image().save_png("%s/%s.png" % [out, n])
+
+
+func wait(frames: int) -> void:
+	for i in frames:
+		await process_frame
+
+
+func ok(c: bool, what: String) -> void:
+	print("  ok   " if c else "  BŁĄD ", what)
+	fails += int(not c)
+	if fails > 5:
+		print("Przerywam po 5 błędach")
+		quit(1)
+
+
+func tap(p: Vector2) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = p
+		e.global_position = p
+		Input.parse_input_event(e)
+		await wait(2)
+	await wait(4)
+
+
+func find_button(text: String, n: Node = null) -> Button:
+	n = root if n == null else n
+	if n is Button and n.is_visible_in_tree() and not n.is_queued_for_deletion():
+		if text in n.text:
+			return n
+		for l in n.find_children("*", "Label", true, false):
+			if text in l.text:
+				return n
+	for c in n.get_children():
+		var r := find_button(text, c)
+		if r != null:
+			return r
+	return null
+
+
+func press(text: String) -> bool:
+	var b := find_button(text)
+	if b == null:
+		ok(false, "brak przycisku: " + text)
+		return false
+	ok(not b.disabled, "przycisk aktywny: " + text)
+	await tap(b.get_global_rect().get_center())
+	return true
+
+
+func settle() -> void:
+	for i in 400:
+		await process_frame
+		if i > 20 and g.view.pending == 0 and g.view._tasks.is_empty() and g._fly.is_empty():
+			return
+
+
+func sim_run(seconds: float) -> void:
+	for i in int(seconds * 2):
+		g.sim.tick(0.5)
+	await wait(2)
+
+
+func _initialize() -> void:
+	var a := OS.get_cmdline_user_args()
+	if a.size() > 0:
+		out = a[0]
+	DirAccess.remove_absolute("user://save.json")
+	DirAccess.remove_absolute("user://save.json.bak")
+	change_scene_to_file("res://boot/boot.tscn")
+	for i in 200:
+		await process_frame
+		if current_scene != null and current_scene.name == "Game":
+			break
+	g = current_scene
+	await settle()
+	await shot("01_start")
+	await press("Tryb spokojny")
+	ok(g.playing, "gra ruszyła")
+	g.sim.rng.seed = 5
+	g.sim.incidents.rng.seed = 6
+	g.sim.consents.rng.seed = 9
+	await settle()
+	await shot("02_mapa")
+	await press("HUB")
+	ok(g.tool == "hub", "narzędzie HUB")
+	await tap(Vector2(700, 330))
+	await shot("03_hub")
+	await press("Postaw")
+	ok(g.sim.count_nodes([0]) == 1, "HUB stoi")
+	await sim_run(40)
+	ok(g.sim.requests.size() > 0, "są zgłoszenia: %d" % g.sim.requests.size())
+	await shot("04_zgloszenia")
+	var id: int = g.sim.requests.keys()[0]
+	g.fly_to(g.map.clients[id].pos, 3.4)
+	await settle()
+	await tap(g.markers.to_screen(g.map.clients[id].pos, 12.0) - Vector2(0, 14))
+	ok(g.dialogs.kind == "request", "okno zgłoszenia bez splittera")
+	await shot("05_zgloszenie")
+	await press("Postaw splitter")
+	await press("Postaw")
+	ok(g.dialogs.kind == "route", "wybór trasy")
+	await shot("06_trasa")
+	await consents_and_build()
+	ok(g.sim.graph.edges.size() == 1, "kabel zlecony")
+	await sim_run(18)
+	await settle()
+	await shot("07_budowa")
+	await sim_run(120)
+	g.sim.money = 90000.0
+	for k in 14:
+		for r in g.sim.requests.keys():
+			g.open_request(r)
+			if g.dialogs.kind == "route":
+				await consents_and_build()
+			else:
+				g.dialogs.close()
+				if g.sim.money > 12000 and g.sim.graph.ports_free(1) > 0:
+					g.place_near(2, g.map.clients[r].pos)
+					g.confirm_placement()
+					if g.dialogs.kind == "route":
+						await consents_and_build()
+		for t in 6:
+			await sim_run(5)
+			for x in g.sim.incidents.active.keys():
+				g.sim.incidents.dispatch(x)
+	ok(g.sim.subscribers.size() >= 8, "klienci: %d" % g.sim.subscribers.size())
+	ok(g.sim.graph.edges.values().any(func(e: Dictionary) -> bool: return e.signal == "ok"), "światłowody działają")
+	g.cancel_tool()
+	g.fly_to(g.sim.graph.nodes[1].pos, 2.0)
+	await settle()
+	await shot("08_siec")
+	g.sim.requests.clear()
+	await tap(g.markers.to_screen(g.sim.graph.nodes[1].pos, 6.0))
+	ok(g.dialogs.kind == "node", "panel węzła")
+	await shot("09_wezel")
+	for m in [["Ekipy", "crews"], ["Reklama", "ads"], ["Obszary", "regions"], ["Statystyki", "stats"]]:
+		await press(m[0])
+		ok(g.dialogs.kind == m[1], "menu " + m[0])
+		await shot("10_" + m[1])
+	g.dialogs.close()
+	var splits: Array = g.sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == 2 and n.online)
+	var pair := []
+	g.sim.money = 90000.0
+	g.sim.upgrade_node(1)
+	g.sim.hire("aerial")
+	g.sim.hire("aerial")
+	for off in [Vector2(60, 40), Vector2(-60, 40), Vector2(90, -70), Vector2(-90, -60), Vector2(0, 110)]:
+		g._aim(2, splits[0].pos + off)
+		if g.net.ghost.ok:
+			break
+	g.confirm_placement()
+	if g.dialogs.kind == "route":
+		await consents_and_build(true)
+	var fresh: int = g.sim.graph.nodes.keys().max()
+	ok(not g.sim.graph.adjacency[fresh].is_empty(), "nowy splitter ma kabel (okno: %s)" % g.dialogs.kind)
+	for t in 60:
+		await sim_run(5)
+		for x in g.sim.incidents.active.keys():
+			g.sim.incidents.dispatch(x)
+	splits = g.sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == 2 and n.online)
+	for p in splits:
+		for q in splits:
+			var lp: Dictionary = g.sim.graph.link_plan(p.id, q.id)
+			if pair.is_empty() and p.clients > 0 and lp.ok and lp.standby:
+				pair = [p, q]
+	ok(not pair.is_empty(), "są splittery do pętli")
+	if pair.is_empty():
+		for p in splits:
+			print(p.name, " porty ", g.sim.graph.ports_free(p.id), " wej ", g.sim.graph.inputs_used(p.id), " kl ", p.clients)
+		for j in g.sim.jobs.queue:
+			print(j.crew, " ", j.kind, " ", j.work)
+		for n in g.sim.graph.nodes.values():
+			if n.kind == 2 and not n.online: print("off ", n.name, " krawędzie ", g.sim.graph.adjacency[n.id].map(func(e: int) -> String: return g.sim.graph.edges[e].signal))
+	if not pair.is_empty():
+		splits = pair
+		g._open_cable(pair[0].id, pair[1].id)
+		await consents_and_build(true)
+		await sim_run(400)
+		ok(g.sim.graph.edges.values().any(func(e: Dictionary) -> bool: return e.standby and e.state == 1), "pętla zapasowa")
+	for k in g.sim.incidents.active.keys():
+		g.sim.incidents.resolve(k)
+	var target := 0
+	for e in g.sim.graph.edges.values():
+		if e.state == 1 and g.sim.graph.nodes[e.a].kind == 0 and g.sim.graph.nodes[e.b].clients > 0 and e.b == splits[0].id:
+			target = e.id
+	g.dialogs.close()
+	var inc: Dictionary = g.sim.incidents.start_cut(target, "excavator")
+	ok(g.dialogs.kind == "incident", "okno awarii otwarte samo")
+	g.open_incident(inc.id, true)
+	await settle()
+	await wait(50)
+	await shot("11_awaria")
+	if find_button("Przekieruj ruch") != null:
+		await press("Przekieruj ruch")
+		await wait(5)
+		await shot("12_przekierowanie")
+		ok(g.sim.graph.edges.values().any(func(e: Dictionary) -> bool: return e.signal == "reroute"), "bursztynowa trasa")
+	await press("Wyślij ekipę")
+	await sim_run(9)
+	await wait(45)
+	await shot("13_ekipa")
+	await sim_run(90)
+	ok(not g.sim.incidents.active.has(inc.id), "naprawione")
+	for k in g.sim.incidents.active.keys():
+		g.sim.incidents.resolve(k)
+	g.dialogs.close()
+	g.sim.time_s = 60.0 * 9 + 5
+	g.sim.weather = "blizzard"
+	g.sim.weather_until = g.sim.time_s + 60
+	g._apply_weather("blizzard")
+	g._apply_season(0.01)
+	var drop: Dictionary = g.sim.graph.edges.values().filter(func(e: Dictionary) -> bool: return e.state == 1 and g.sim.graph.nodes[e.b].kind == 4)[0]
+	var marten: Dictionary = g.sim.incidents.start_cut(drop.id, "marten")
+	g.fly_to(marten.pos, 6.0)
+	await settle()
+	await wait(40)
+	await shot("14_kuna_zima")
+	g.dialogs.close()
+	await tap(Vector2(1520, 37))
+	ok(g.dialogs.kind == "settings", "ustawienia")
+	await press("30 kl./s")
+	ok(Engine.max_fps == 30, "30 kl./s działa")
+	await shot("15_ustawienia")
+	await press("60 kl./s")
+	g.dialogs.close()
+	g.save_now()
+	ok(g.save.exists(), "zapis istnieje")
+	g.fly_to(g.map.regions[1].center, 0.6)
+	await settle()
+	await shot("16_oddalenie")
+	print("UI: %d błędów" % fails)
+	quit(1 if fails > 0 else 0)
+
+
+func consents_and_build(pay := false) -> void:
+	for i in 25:
+		await wait(5)
+		var b := find_button("Buduj za")
+		if b != null:
+			await tap(b.get_global_rect().get_center())
+			return
+		var q := find_button("Zapytaj wszystkich")
+		if q == null:
+			q = find_button("Zapytaj")
+		if q == null:
+			q = find_button("Odszkodowanie" if pay else "Darmowy internet")
+		if q == null:
+			break
+		q.pressed.emit()
+		await wait(3)
+	g.cancel_tool()

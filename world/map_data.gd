@@ -1,0 +1,190 @@
+extends RefCounted
+## Dostep do danych mapy: odbiorcy, regiony, dzialki i kafle. Jednostka: metr.
+
+const DIR := "res://data/map/"
+const CELL := 256.0
+
+var size := Vector2.ZERO
+var chunk_m := 512.0
+var grid_size := Vector2i.ZERO
+var regions: Array = []
+var places: Array = []
+var attribution := ""
+var clients: Dictionary = {}
+var _cells: Dictionary = {}
+var _by_parcel: Dictionary = {}
+var _parcel_cache: Dictionary = {}
+var _pole_cache: Dictionary = {}
+
+
+static func read_file(name: String) -> Variant:
+	var raw := FileAccess.get_file_as_bytes(DIR + name)
+	if raw.is_empty():
+		return null
+	return JSON.parse_string(raw.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
+
+
+static func to_points(a: Array) -> PackedVector2Array:
+	var p := PackedVector2Array()
+	p.resize(a.size() >> 1)
+	for i in p.size():
+		p[i] = Vector2(a[i * 2], a[i * 2 + 1]) * 0.1
+	return p
+
+
+static func bounds(p: PackedVector2Array) -> Rect2:
+	var r := Rect2(p[0], Vector2.ZERO)
+	for v in p:
+		r = r.expand(v)
+	return r
+
+
+func load_all() -> bool:
+	var w = read_file("world.bin")
+	var cl = read_file("clients.bin")
+	if w == null or cl == null:
+		return false
+	size = Vector2(w.size[0], w.size[1]) * 0.1
+	chunk_m = w.chunk * 0.1
+	grid_size = Vector2i(int(w.nx), int(w.ny))
+	attribution = w.attribution
+	for p in w.places:
+		places.append({"name": p[0], "pos": Vector2(p[1], p[2]) * 0.1, "type": p[3]})
+	for r in w.regions:
+		var polys := []
+		for q in r.polys:
+			var pts := to_points(q)
+			polys.append({"points": pts, "rect": bounds(pts)})
+		regions.append({"id": r.id, "name": r.name, "cost": int(r.cost), "units": int(r.units),
+			"center": Vector2(r.center[0], r.center[1]) * 0.1, "polys": polys})
+	for c in cl:
+		var d := {"id": int(c[0]), "pos": Vector2(c[1], c[2]) * 0.1, "kind": int(c[3]),
+			"units": int(c[4]), "region": int(c[5]), "parcel": str(c[6])}
+		clients[d.id] = d
+		var key := Vector2i(d.pos / CELL)
+		if not _cells.has(key):
+			_cells[key] = []
+		_cells[key].append(d.id)
+		if d.parcel != "" and not _by_parcel.has(d.parcel):
+			_by_parcel[d.parcel] = d.id
+	return true
+
+
+func clients_near(pos: Vector2, radius: float) -> Array:
+	var out: Array = []
+	var a := Vector2i((pos - Vector2(radius, radius)) / CELL)
+	var b := Vector2i((pos + Vector2(radius, radius)) / CELL)
+	for x in range(a.x, b.x + 1):
+		for y in range(a.y, b.y + 1):
+			for id in _cells.get(Vector2i(x, y), []):
+				if clients[id].pos.distance_squared_to(pos) <= radius * radius:
+					out.append(id)
+	return out
+
+
+func nearest_client(pos: Vector2, radius: float) -> int:
+	var best := 0
+	var bd := radius * radius
+	for id in clients_near(pos, radius):
+		var d: float = clients[id].pos.distance_squared_to(pos)
+		if d <= bd:
+			bd = d
+			best = id
+	return best
+
+
+func client_on_parcel(parcel: String) -> int:
+	return _by_parcel.get(parcel, 0)
+
+
+func region_at(pos: Vector2) -> int:
+	for i in regions.size():
+		for q in regions[i].polys:
+			if q.rect.has_point(pos) and Geometry2D.is_point_in_polygon(pos, q.points):
+				return i
+	return -1
+
+
+## Dzialki kafla: Array slownikow {id, public, points, rect}.
+func parcels_in_chunk(c: Vector2i) -> Array:
+	if _parcel_cache.has(c):
+		return _parcel_cache[c]
+	var out: Array = []
+	var poles := PackedVector2Array()
+	if c.x >= 0 and c.y >= 0 and c.x < grid_size.x and c.y < grid_size.y:
+		var d = read_file("chunks/%d_%d.bin" % [c.x, c.y])
+		if d != null:
+			for p in d.p:
+				var pts := to_points(p[3])
+				out.append({"id": str(p[0]), "public": (int(p[1]) & 2) != 0, "points": pts, "rect": bounds(pts)})
+			for i in range(0, d.s.size(), 3):
+				poles.append(Vector2(d.s[i], d.s[i + 1]) * 0.1)
+	if _parcel_cache.size() > 40:
+		var oldest: Vector2i = _parcel_cache.keys()[0]
+		_parcel_cache.erase(oldest)
+		_pole_cache.erase(oldest)
+	_pole_cache[c] = poles
+	_parcel_cache[c] = out
+	return out
+
+
+func parcel_at(pos: Vector2) -> Dictionary:
+	for p in parcels_in_chunk(Vector2i(pos / chunk_m)):
+		if p.rect.has_point(pos) and Geometry2D.is_point_in_polygon(pos, p.points):
+			return p
+	return {}
+
+
+## Prywatne dzialki przeciete lamana (przynajmniej 1 m wewnatrz dzialki).
+func private_parcels_crossed(path: PackedVector2Array) -> Array:
+	var inside: Dictionary = {}
+	for i in range(1, path.size()):
+		var a := path[i - 1]
+		var b := path[i]
+		var r := Rect2(a, Vector2.ZERO).expand(b).grow(0.1)
+		var c0 := Vector2i(r.position / chunk_m)
+		var c1 := Vector2i(r.end / chunk_m)
+		var seen := {}
+		for x in range(c0.x, c1.x + 1):
+			for y in range(c0.y, c1.y + 1):
+				for p in parcels_in_chunk(Vector2i(x, y)):
+					if p.public or seen.has(p.id) or not p.rect.intersects(r):
+						continue
+					seen[p.id] = true
+					var len_in := 0.0
+					for part in Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([a, b]), p.points):
+						for k in range(1, part.size()):
+							len_in += part[k - 1].distance_to(part[k])
+					if len_in > 0.0:
+						inside[p.id] = inside.get(p.id, 0.0) + len_in
+	var out: Array = []
+	for id in inside:
+		if inside[id] >= 1.0:
+			out.append(id)
+	return out
+
+
+## Istniejace slupy przy trasie, uporzadkowane wzdluz niej: Array [odleglosc, pozycja].
+func poles_near_path(path: PackedVector2Array, max_dist: float) -> Array:
+	var out: Array = []
+	var seen := {}
+	var acc := 0.0
+	for i in range(1, path.size()):
+		var a := path[i - 1]
+		var b := path[i]
+		var r := Rect2(a, Vector2.ZERO).expand(b).grow(max_dist)
+		var c0 := Vector2i(r.position / chunk_m)
+		var c1 := Vector2i(r.end / chunk_m)
+		for x in range(c0.x, c1.x + 1):
+			for y in range(c0.y, c1.y + 1):
+				parcels_in_chunk(Vector2i(x, y))
+				for p in _pole_cache.get(Vector2i(x, y), PackedVector2Array()):
+					if seen.has(p) or not r.has_point(p):
+						continue
+					var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+					if q.distance_to(p) <= max_dist:
+						seen[p] = true
+						out.append([acc + a.distance_to(q), p])
+		acc += a.distance_to(b)
+	out.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
+	return out

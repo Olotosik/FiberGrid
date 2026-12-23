@@ -1,0 +1,353 @@
+extends RefCounted
+## Zamienia dane kafla na dwie siatki trojkatow (teren i obiekty). Dziala w watku roboczym.
+
+const Iso := preload("res://view/iso.gd")
+const MapData := preload("res://world/map_data.gd")
+
+const AREA_COLOR := [Color("e2dc9c"), Color("b9d38a"), Color("a9cd7c"), Color("c9c9c6"), Color("7fb069"),
+	Color("5fb3dc"), Color("9ed07a")]
+const AREA_SNOW := [0.95, 0.9, 0.9, 0.7, 0.8, 0.35, 0.9]
+const AREA_AUTUMN := [0.35, 0.3, 0.12, 0.0, 0.45, 0.0, 0.15]
+const GRASS := Color("a4ca78")
+const ROAD_W := [9.0, 8.0, 7.0, 5.6, 3.6, 2.6, 3.2]
+const ROAD_COLOR := [Color("5b626b"), Color("626971"), Color("6a7078"), Color("747a82"), Color("a39d90"),
+	Color("c3ab7f"), Color("5d5650")]
+const WALLS := [Color("f3e6c8"), Color("efe9dd"), Color("e8d3a4"), Color("d9c7ae"), Color("c98a6b"), Color("f0dcc0")]
+const ROOFS := [Color("b5533c"), Color("a3452f"), Color("55606b"), Color("414b57"), Color("8a5a3c"), Color("6d3f33")]
+const GLASS := Color("4b6b86")
+
+var verts := PackedVector2Array()
+var cols := PackedColorArray()
+var uvs := PackedVector2Array()
+var _origin := Vector2.ZERO
+
+
+func build(c: Vector2i, chunk_m: float) -> Dictionary:
+	var d = MapData.read_file("chunks/%d_%d.bin" % [c.x, c.y])
+	if d == null:
+		return {}
+	_origin = Iso.at(Vector2(c) * chunk_m)
+	_ground(d, c, chunk_m)
+	var ground := _take()
+	_objects(d)
+	return {"ground": ground, "objects": _take()}
+
+
+func _take() -> Array:
+	if verts.is_empty():
+		return []
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = verts
+	a[Mesh.ARRAY_COLOR] = cols
+	a[Mesh.ARRAY_TEX_UV] = uvs
+	verts = PackedVector2Array()
+	cols = PackedColorArray()
+	uvs = PackedVector2Array()
+	return a
+
+
+func tri(a: Vector2, b: Vector2, c: Vector2, col: Color, uv := Vector2.ZERO) -> void:
+	verts.append(a - _origin)
+	verts.append(b - _origin)
+	verts.append(c - _origin)
+	for i in 3:
+		cols.append(col)
+		uvs.append(uv)
+
+
+func quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color, uv := Vector2.ZERO) -> void:
+	tri(a, b, c, col, uv)
+	tri(a, c, d, col, uv)
+
+
+func poly(p: PackedVector2Array, col: Color, uv := Vector2.ZERO) -> void:
+	var idx := Geometry2D.triangulate_polygon(p)
+	for i in range(0, idx.size(), 3):
+		tri(p[idx[i]], p[idx[i + 1]], p[idx[i + 2]], col, uv)
+
+
+func strip(p: PackedVector2Array, half: float, col: Color, uv := Vector2.ZERO, extend := 0.0) -> void:
+	var n := p.size()
+	if n < 2:
+		return
+	var la := Vector2.ZERO
+	var ra := Vector2.ZERO
+	for i in n:
+		var d0 := (p[i] - p[i - 1]).normalized() if i > 0 else Vector2.ZERO
+		var d1 := (p[i + 1] - p[i]).normalized() if i < n - 1 else Vector2.ZERO
+		var dir := d0 + d1
+		if dir.length_squared() < 0.01:
+			dir = d1 if i < n - 1 else d0
+		dir = dir.normalized()
+		var nn := Vector2(-dir.y, dir.x)
+		var ref := d1 if i < n - 1 else d0
+		var m := half / maxf(0.55, absf(nn.dot(Vector2(-ref.y, ref.x))))
+		var q := p[i]
+		if i == 0:
+			q -= dir * extend
+		elif i == n - 1:
+			q += dir * extend
+		var l := Iso.at(q + nn * m)
+		var r := Iso.at(q - nn * m)
+		if i > 0:
+			quad(la, l, r, ra, col, uv)
+		la = l
+		ra = r
+
+
+func _ground(d: Dictionary, c: Vector2i, cm: float) -> void:
+	var o := Vector2(c) * cm
+	quad(Iso.at(o), Iso.at(o + Vector2(cm, 0)), Iso.at(o + Vector2(cm, cm)), Iso.at(o + Vector2(0, cm)), GRASS, Vector2(0.9, 0.15))
+	var water: Array = []
+	for a in d.a:
+		if int(a[0]) in [0, 2]:
+			poly(Iso.path(MapData.to_points(a[1])), AREA_COLOR[int(a[0])], Vector2(AREA_SNOW[int(a[0])], AREA_AUTUMN[int(a[0])]))
+	for p in d.p:
+		if int(p[1]) == 1:
+			_field(str(p[0]), MapData.to_points(p[3]))
+	for a in d.a:
+		var k := int(a[0])
+		if k in [0, 2]:
+			continue
+		if k == 5:
+			water.append(a)
+			continue
+		poly(Iso.path(MapData.to_points(a[1])), AREA_COLOR[k], Vector2(AREA_SNOW[k], AREA_AUTUMN[k]))
+	for p in d.p:
+		if int(p[1]) & 1 == 0:
+			continue
+		var pts := MapData.to_points(p[3])
+		pts.append(pts[0])
+		strip(pts, 0.16, Color(0.42, 0.4, 0.26, 0.5), Vector2(0.3, 0.0))
+	for w in d.w:
+		strip(MapData.to_points(w[1]), w[0] * 0.05 + 0.8, Color("8fae6a"), Vector2(0.8, 0.1), 0.5)
+	for a in water:
+		poly(Iso.path(MapData.to_points(a[1])), AREA_COLOR[5], Vector2(0.35, 0))
+	for w in d.w:
+		strip(MapData.to_points(w[1]), w[0] * 0.05, AREA_COLOR[5], Vector2(0.3, 0), 0.5)
+	var roads: Array = []
+	for r in d.r:
+		roads.append([int(r[0]), MapData.to_points(r[1])])
+	for r in roads:
+		if r[0] <= 3:
+			strip(r[1], ROAD_W[r[0]] * 0.5 + 1.0, Color("d8d4c6"), Vector2(0.6, 0), 1.0)
+	for k in [5, 4, 3, 2, 1, 0, 6]:
+		for r in roads:
+			if r[0] == k:
+				strip(r[1], ROAD_W[k] * 0.5, ROAD_COLOR[k], Vector2(0.35 if k > 3 else 0.12, 0), ROAD_W[k] * 0.35)
+	for r in roads:
+		if r[0] <= 2:
+			_dashes(r[1], Color(0.95, 0.95, 0.9), 0.16, 4.0, 6.0)
+		elif r[0] == 6:
+			_dashes(r[1], Color("a89f92"), 1.2, 0.5, 1.6)
+	for b in d.b:
+		var pts := MapData.to_points(b[4])
+		var h := 2.0 + minf(float(b[2]), 6.0)
+		var sh := PackedVector2Array()
+		for v in pts:
+			sh.append(Iso.at(v + Vector2(h * 0.55, -h * 0.2)))
+		poly(sh, Color(0.1, 0.18, 0.1, 0.22))
+
+
+## Kazda dzialka dostaje lekko inny odcien, a duze pola wygladaja jak uprawy.
+func _field(id: String, pts: PackedVector2Array) -> void:
+	var h := absi(hash(id))
+	var area := 0.0
+	for i in pts.size():
+		area += pts[i].cross(pts[(i + 1) % pts.size()])
+	area = absf(area) * 0.5
+	var col: Color
+	if area > 2600.0:
+		col = [Color(0.93, 0.83, 0.45, 0.62), Color(0.55, 0.74, 0.33, 0.5), Color(0.74, 0.8, 0.42, 0.55),
+			Color(0.66, 0.53, 0.36, 0.42), Color(0.5, 0.7, 0.38, 0.45), Color(0.86, 0.84, 0.55, 0.5)][h % 6]
+	else:
+		col = [Color(0.6, 0.79, 0.4, 0.4), Color(0.7, 0.84, 0.5, 0.4), Color(0.52, 0.72, 0.36, 0.35)][h % 3]
+	poly(Iso.path(pts), col, Vector2(0.9, 0.2))
+
+
+func _dashes(p: PackedVector2Array, col: Color, half: float, on: float, off: float) -> void:
+	var t := 0.0
+	for i in range(1, p.size()):
+		var a := p[i - 1]
+		var l := a.distance_to(p[i])
+		if l < 0.01:
+			continue
+		var dir := (p[i] - a) / l
+		var n := Vector2(-dir.y, dir.x) * half
+		var s := -fposmod(t, on + off)
+		while s < l:
+			var u := maxf(s, 0.0)
+			var v := minf(s + on, l)
+			if v > u:
+				quad(Iso.at(a + dir * u + n), Iso.at(a + dir * v + n), Iso.at(a + dir * v - n), Iso.at(a + dir * u - n), col)
+			s += on + off
+		t += l
+
+
+func _objects(d: Dictionary) -> void:
+	var items: Array = []
+	for b in d.b:
+		var pts := MapData.to_points(b[4])
+		var c := Vector2.ZERO
+		for v in pts:
+			c += v
+		c /= pts.size()
+		items.append([c.x + c.y, 0, b, pts, c])
+	for i in range(0, d.t.size(), 3):
+		items.append([(d.t[i] + d.t[i + 1]) * 0.1, 1, Vector2(d.t[i], d.t[i + 1]) * 0.1, int(d.t[i + 2])])
+	for i in range(0, d.s.size(), 3):
+		items.append([(d.s[i] + d.s[i + 1]) * 0.1, 2, Vector2(d.s[i], d.s[i + 1]) * 0.1])
+	items.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for it in items:
+		match it[1]:
+			0:
+				_building(it[2], it[3])
+			1:
+				_tree(it[2], it[3])
+			2:
+				_pole(it[2])
+
+
+static func shade(c: Color, n: Vector2) -> Color:
+	# Swiatlo z lewej strony ekranu, czyli od poludniowego zachodu mapy.
+	return c.darkened(clampf(0.17 + 0.2 * (n.x - n.y) * 0.7071, 0.0, 0.42))
+
+
+func _building(b: Array, pts: PackedVector2Array) -> void:
+	var id := int(b[0])
+	var kind := int(b[1])
+	var lv := int(b[2])
+	var wall: Color = WALLS[id % WALLS.size()]
+	var roof: Color = ROOFS[(id / 7) % ROOFS.size()]
+	var hw := 3.1 * lv + (0.6 if kind >= 0 else -0.5)
+	if kind == 3:
+		wall = Color("c4ccd2")
+		hw = 6.5
+	elif kind == 5:
+		wall = Color("f4ecd8")
+		hw = 8.0
+	elif kind == -1:
+		wall = wall.darkened(0.12)
+	var gable: bool = b[3].size() == 8
+	var base := MapData.to_points(b[3]) if gable else pts
+	var area := 0.0
+	for i in base.size():
+		area += base[i].cross(base[(i + 1) % base.size()])
+	if area < 0.0:
+		base.reverse()
+	for i in base.size():
+		var p := base[i]
+		var q := base[(i + 1) % base.size()]
+		var e := q - p
+		var l := e.length()
+		if l < 0.3:
+			continue
+		var n := Vector2(e.y, -e.x) / l
+		if n.x + n.y <= 0.02:
+			continue
+		quad(Iso.at(p), Iso.at(q), Iso.at(q, hw), Iso.at(p, hw), shade(wall, n))
+		if kind != -1 and l > 3.0:
+			_windows(p, q, l, hw, lv if kind != 3 else 1, shade(GLASS, n), kind)
+	if gable:
+		_gable(base, hw, wall, roof, kind)
+	else:
+		var top := Iso.path(base, hw)
+		var rc := Color("8d9298") if kind in [1, 2, 4] else (Color("a7b0b6") if kind == 3 else roof.lightened(0.05))
+		poly(top, rc, Vector2(0.9, 0))
+		for i in top.size():
+			var a := top[i]
+			var e := top[(i + 1) % top.size()]
+			var side := (e - a).orthogonal().normalized() * 0.22
+			quad(a - side, e - side, e + side, a + side, rc.lightened(0.25), Vector2(0.9, 0))
+
+
+func _windows(p: Vector2, q: Vector2, l: float, hw: float, lv: int, col: Color, kind: int) -> void:
+	var n := clampi(int(l / (3.4 if kind != 3 else 6.0)), 1, 9)
+	var w := 0.62 if kind != 3 else 1.6
+	var fh := hw / lv
+	var d := (q - p) / l
+	for f in lv:
+		for i in n:
+			var c := p + d * (l * (i + 0.5) / n)
+			var a := Iso.at(c - d * w)
+			var b := Iso.at(c + d * w)
+			var lo := Vector2(0, -(f * fh + fh * 0.36))
+			var hi := Vector2(0, -(f * fh + fh * 0.78))
+			quad(a + lo, b + lo, b + hi, a + hi, col)
+
+
+func _gable(r: PackedVector2Array, hw: float, wall: Color, roof: Color, kind: int) -> void:
+	if r[0].distance_to(r[1]) < r[1].distance_to(r[2]):
+		r = PackedVector2Array([r[1], r[2], r[3], r[0]])
+	var wid := r[1].distance_to(r[2])
+	var hr := clampf(wid * 0.42, 1.2, 5.5) * (1.6 if kind == 5 else 1.0)
+	var along := (r[1] - r[0]).normalized()
+	var m0 := (r[3] + r[0]) * 0.5
+	var m1 := (r[1] + r[2]) * 0.5
+	for g in [[r[1], r[2], m1, along], [r[3], r[0], m0, -along]]:
+		if g[3].x + g[3].y > 0.02:
+			tri(Iso.at(g[0], hw), Iso.at(g[1], hw), Iso.at(g[2], hw + hr), shade(wall, g[3]))
+	var out := (r[1] - r[2]).normalized()
+	var o := along * 0.5
+	var s := out * 0.5
+	var slopes := [
+		[r[0] - o + s, r[1] + o + s, out], [r[3] - o - s, r[2] + o - s, -out],
+	]
+	if out.x + out.y > 0.0:
+		slopes.reverse()
+	for k in slopes:
+		var c := shade(roof, k[2]).lightened(0.06)
+		quad(Iso.at(k[0], hw - 0.3), Iso.at(k[1], hw - 0.3), Iso.at(m1 + o, hw + hr), Iso.at(m0 - o, hw + hr), c, Vector2(0.95, 0))
+	if kind == 0:
+		var ch := m0.lerp(m1, 0.28)
+		var y := hw + hr
+		var a := Iso.at(ch, y - 0.6)
+		quad(a + Vector2(-0.55, 0), a + Vector2(0, 0.3), a + Vector2(0, -1.5), a + Vector2(-0.55, -1.8), Color("9c5a45"))
+		quad(a + Vector2(0, 0.3), a + Vector2(0.55, 0), a + Vector2(0.55, -1.8), a + Vector2(0, -1.5), Color("7f4636"))
+	elif kind == 5:
+		var t := Iso.at(m1, hw)
+		quad(t + Vector2(-1.6, 0), t + Vector2(1.6, 0), t + Vector2(1.6, -9), t + Vector2(-1.6, -9), Color("e6dcc4"))
+		tri(t + Vector2(-2.1, -9), t + Vector2(2.1, -9), t + Vector2(0, -19), Color("4a5560"), Vector2(0.6, 0))
+
+
+func _blob(c: Vector2, r: float, col: Color, uv: Vector2) -> void:
+	var prev := c + Vector2(r, 0)
+	for i in range(1, 8):
+		var a := TAU * i / 7.0
+		var p := c + Vector2(cos(a), sin(a) * 0.92) * r
+		tri(c, prev, p, col, uv)
+		prev = p
+
+
+func _tree(p: Vector2, type: int) -> void:
+	var c := Iso.at(p)
+	var h := fposmod(p.x * 7.13 + p.y * 3.7, 1.0)
+	var s := 0.8 + 0.5 * h
+	var sh := Color(0.1, 0.2, 0.08, 0.2)
+	quad(c + Vector2(-2.2, 0) * s, c + Vector2(0.6, -1.1) * s, c + Vector2(3.4, 0) * s, c + Vector2(0.6, 1.1) * s, sh)
+	if type == 1:
+		var g := Color("3f7f55").lerp(Color("2f6b4c"), h)
+		quad(c + Vector2(-0.35, 0), c + Vector2(0.35, 0), c + Vector2(0.35, -1.6), c + Vector2(-0.35, -1.6), Color("6f4e37"))
+		for i in 3:
+			var y := -1.2 - i * 2.5 * s
+			var w := (2.7 - i * 0.7) * s
+			tri(c + Vector2(-w, y), c + Vector2(0, y + 0.5), c + Vector2(0, y - 4.0 * s), g.lightened(0.1 + 0.04 * i), Vector2(0.75, 0))
+			tri(c + Vector2(0, y + 0.5), c + Vector2(w, y), c + Vector2(0, y - 4.0 * s), g.darkened(0.1), Vector2(0.5, 0))
+		return
+	if type == 2:
+		s *= 0.62
+	var g := Color("6fa845").lerp(Color("4f9147"), h)
+	quad(c + Vector2(-0.4, 0) * s, c + Vector2(0.4, 0) * s, c + Vector2(0.35, -3.4) * s, c + Vector2(-0.35, -3.4) * s, Color("7a573c"))
+	_blob(c + Vector2(0.5, -4.8) * s, 3.0 * s, g.darkened(0.16), Vector2(0.45, 1))
+	_blob(c + Vector2(-0.6, -5.7) * s, 2.5 * s, g, Vector2(0.6, 1))
+	_blob(c + Vector2(-1.0, -6.6) * s, 1.4 * s, g.lightened(0.13), Vector2(0.8, 1))
+
+
+func _pole(p: Vector2) -> void:
+	pole_shape(self, Iso.at(p))
+
+
+static func pole_shape(t: RefCounted, c: Vector2) -> void:
+	t.quad(c + Vector2(-0.3, 0), c + Vector2(0.3, 0), c + Vector2(0.2, -8.4), c + Vector2(-0.2, -8.4), Color("70543d"), Vector2.ZERO)
+	t.quad(c + Vector2(-1.3, -7.2), c + Vector2(1.3, -7.9), c + Vector2(1.3, -7.6), c + Vector2(-1.3, -6.9), Color("5d4431"), Vector2(0.5, 0))

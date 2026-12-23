@@ -1,0 +1,566 @@
+extends Control
+## Karty z prawej strony i okna na srodku ekranu. Wywoluja metody gry, same nie licza ekonomii.
+
+const S := preload("res://ui/style.gd")
+const B := preload("res://core/balance.gd")
+const Simulation := preload("res://core/simulation.gd")
+const Incidents := preload("res://core/incident_manager.gd")
+const Consent := preload("res://core/consent_service.gd")
+
+signal closed
+
+var game: Node
+var sim: RefCounted
+var kind := ""
+var _panel: PanelContainer
+var _body: VBoxContainer
+var _live := Callable()
+var _acc := 0.0
+var _right := 14.0
+
+
+func setup(g: Node, right_inset: float) -> void:
+	game = g
+	sim = g.sim
+	_right = right_inset + 14.0
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func close() -> void:
+	_live = Callable()
+	kind = ""
+	if _panel != null:
+		_panel.queue_free()
+		_panel = null
+		closed.emit()
+
+
+func is_open() -> bool:
+	return _panel != null
+
+
+func _process(delta: float) -> void:
+	_acc += delta
+	if _acc > 0.3 and _live.is_valid():
+		_acc = 0.0
+		_live.call()
+
+
+## Buduje pusta karte. center = okno na srodku, inaczej karta po prawej.
+func _open(id: String, title: String, icon: String, center := false, width := 500.0, closable := true) -> VBoxContainer:
+	var keep := 0
+	if _panel != null and kind == id:
+		keep = _panel.get_meta("scroll").scroll_vertical
+	if _panel != null:
+		_panel.queue_free()
+		_panel = null
+	_live = Callable()
+	kind = id
+	_panel = PanelContainer.new()
+	add_child(_panel)
+	var outer := VBoxContainer.new()
+	_panel.add_child(outer)
+	var head := S.row([S.icon(icon, 30, S.CYAN), S.label(title, 25, S.TEXT, S.F_BOLD), S.spacer()], 10)
+	if closable:
+		var x := S.button("", close, 50)
+		x.custom_minimum_size.x = 54
+		var xi := S.icon("close", 24)
+		xi.position = Vector2(15, 13)
+		xi.size = Vector2(24, 24)
+		x.add_child(xi)
+		head.add_child(x)
+	outer.add_child(head)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(scroll)
+	_panel.set_meta("scroll", scroll)
+	_panel.set_meta("outer", outer)
+	_body = VBoxContainer.new()
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body.add_theme_constant_override("separation", 9)
+	scroll.add_child(_body)
+	_body.minimum_size_changed.connect(_fit.bind(_panel, scroll, _body, center, width))
+	_fit.call_deferred(_panel, scroll, _body, center, width)
+	if keep > 0:
+		(func() -> void:
+			if is_instance_valid(scroll):
+				scroll.scroll_vertical = keep).call_deferred()
+	return _body
+
+
+func _fit(p: PanelContainer, scroll: ScrollContainer, body: VBoxContainer, center: bool, width: float) -> void:
+	if not is_instance_valid(p) or p.is_queued_for_deletion():
+		return
+	var view := size
+	var room := view.y - (90.0 if center else 88.0 + 128.0)
+	var foot := 0.0
+	var outer: VBoxContainer = p.get_meta("outer")
+	for c in outer.get_children():
+		if c != scroll:
+			foot += c.get_combined_minimum_size().y + 8.0
+	var want := minf(body.get_combined_minimum_size().y + 2.0, room - foot - 28.0)
+	scroll.custom_minimum_size = Vector2(width - 32.0, maxf(want, 40.0))
+	p.size = Vector2(width, 0)
+	p.reset_size()
+	var h := foot + maxf(want, 40.0) + 28.0
+	p.position = Vector2((view.x - width) * 0.5, (view.y - h) * 0.5) if center else Vector2(view.x - width - _right, 88.0)
+
+
+## Przyciski pod przewijana trescia, zawsze widoczne.
+func _footer(items: Array) -> void:
+	var r := S.row(items, 10)
+	for i in items:
+		i.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel.get_meta("outer").add_child(r)
+
+
+func _line(label: String, value: String, color := S.TEXT) -> Label:
+	var v := S.label(value, 22, color, S.F_SEMI)
+	_body.add_child(S.row([S.label(label, 21, S.MUTED), S.spacer(), v]))
+	return v
+
+
+func _primary(text: String, cb: Callable, enabled := true) -> Button:
+	var b := S.button(text, cb, 68)
+	if enabled:
+		S.tint_button(b, Color("e7a21f"), Color("1b1404"))
+	b.disabled = not enabled
+	return b
+
+
+# --- umieszczanie urzadzen ---
+
+func placement(node_kind: int, ok: bool, reason: String) -> void:
+	_open("place", B.KIND_NAME[node_kind], ["hub", "pop", "splitter", "splitter"][node_kind])
+	var info: String = {
+		B.Kind.HUB: "Serce sieci. Stąd wychodzą kable do splitterów i stacji POP. Najlepiej przy skrzyżowaniu, blisko domów.",
+		B.Kind.POP: "Odnawia sygnał i dodaje porty. Postaw ją tam, gdzie z centrali jest już za daleko.",
+		B.Kind.SPLIT8: "Dzieli światło na 8 domów i zabiera 10,5 dB.",
+		B.Kind.SPLIT16: "Dzieli światło na 16 domów i zabiera 13,8 dB.",
+	}[node_kind]
+	_body.add_child(S.wrap(info))
+	_line("Koszt", B.money_text(sim.node_cost(node_kind)))
+	_body.add_child(S.wrap(reason if not ok else "Dotknij mapy, żeby zmienić miejsce.", 20, S.RED if not ok else S.MUTED))
+	_footer([S.button("Anuluj", game.cancel_tool), _primary("Postaw", game.confirm_placement, ok and sim.money >= sim.node_cost(node_kind))])
+
+
+# --- trasa kabla i zgody ---
+
+## job: {title, icon, variants, index, confirm: Callable, note, extra: Array[Button]}
+func route(job: Dictionary) -> void:
+	var r: Dictionary = job.variants[job.index]
+	_open("route", job.title, job.icon)
+	if job.get("note", "") != "":
+		_body.add_child(S.wrap(job.note, 20, S.TEXT))
+	for i in job.variants.size():
+		var v: Dictionary = job.variants[i]
+		var idx: int = i
+		var b := S.button("", func() -> void:
+			job.index = idx
+			game.show_route(job), 74)
+		if i == job.index:
+			S.tint_button(b, Color("1b5f74"))
+		var need: int = sim.consents.missing(v.parcels, v.medium).size()
+		var top := "%s, %s" % [v.label, B.MEDIUM_NAME[v.medium]]
+		var sub := "%d m · %s · %s" % [int(v.length), B.money_text(Simulation.route_cost(v)), S.time_text(Simulation.build_time(v))]
+		if need > 0:
+			sub += " · zgody: %d" % need
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", -2)
+		box.alignment = BoxContainer.ALIGNMENT_CENTER
+		box.add_child(S.label(top, 21, S.TEXT, S.F_SEMI))
+		box.add_child(S.label(sub, 19, S.AMBER if need > 0 else S.MUTED))
+		var row := S.row([S.icon("pole" if v.medium == B.Medium.AERIAL else "shovel", 32, S.CYAN), box], 11)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 13
+		for n in [row, box]:
+			n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(row)
+		_body.add_child(b)
+	if job.has("margin"):
+		var m: float = job.margin.call(r.length)
+		_line("Zapas sygnału", "%.1f dB" % m, S.GREEN if m >= 5.0 else (S.AMBER if m >= 0.0 else S.RED))
+		if m < 0.0:
+			_body.add_child(S.wrap("Za duże tłumienie: klienci nie dostaną sygnału. Skróć trasę albo użyj stacji POP.", 20, S.RED))
+	if r.own_poles > 0:
+		_line("Nowe słupy", str(r.own_poles))
+	var missing: Array = sim.consents.missing(r.parcels, r.medium)
+	if not r.parcels.is_empty():
+		_consents(job, r, missing)
+	var cost := Simulation.route_cost(r)
+	var ok: bool = missing.is_empty() and sim.money >= cost
+	var buttons: Array = job.get("extra", []).map(func(e: Array) -> Button: return S.button(e[0], e[1], 68))
+	buttons.append(_primary("Buduj za %s" % B.money_text(cost) if missing.is_empty() else "Brakuje zgód: %d" % missing.size(),
+		func() -> void: job.confirm.call(r), ok))
+	_footer(buttons)
+
+
+func _consents(job: Dictionary, r: Dictionary, missing: Array) -> void:
+	var askable := missing.filter(func(p: String) -> bool: return sim.consents.can_ask(p, r.medium, sim.time_s))
+	_body.add_child(S.label("Zgody właścicieli działek", 21, S.CYAN, S.F_BOLD))
+	if missing.is_empty():
+		_body.add_child(S.wrap("Wszyscy właściciele się zgodzili.", 20, S.GREEN))
+		return
+	if askable.size() > 1:
+		_body.add_child(S.button("Zapytaj wszystkich (%d)" % askable.size(), func() -> void:
+			for p in askable:
+				sim.ask_consent(p, r.medium)
+			game.play("tap")
+			game.show_route(job), 58))
+	var refused := 0
+	for p in missing.slice(0, 12):
+		var parcel: String = p
+		var no: bool = sim.consents.is_refused(p, r.medium)
+		refused += int(no)
+		var who := VBoxContainer.new()
+		who.add_theme_constant_override("separation", -3)
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		who.add_child(S.label("Działka %s" % p.get_slice(".", 2), 20, S.TEXT, S.F_SEMI))
+		who.add_child(S.label(Consent.owner_name(p) + (" odmawia" if no else ""), 18, Color("ff9d97") if no else S.MUTED))
+		if sim.consents.can_ask(p, r.medium, sim.time_s):
+			_body.add_child(S.row([who, S.button("Zapytaj ponownie" if no else "Zapytaj", func() -> void:
+				var ok: bool = sim.ask_consent(parcel, r.medium)
+				game.play("coin" if ok else "error")
+				game.show_route(job), 54)]))
+		else:
+			var left: float = sim.consents.records[p].until - sim.time_s
+			_body.add_child(S.row([who, S.label("znów za " + S.time_text(left), 18, S.MUTED)]))
+		if no:
+			var pay := S.button("Odszkodowanie %s" % B.money_text(Consent.compensation(p, r.medium)), func() -> void:
+				if sim.pay_compensation(parcel, r.medium):
+					game.play("coin")
+				game.show_route(job), 54)
+			pay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var opts: Array = [pay]
+			if sim.world.client_on_parcel(p) != 0:
+				var free := S.button("Darmowy internet", func() -> void:
+					if sim.offer_free_internet(parcel, r.medium):
+						game.play("coin")
+					game.show_route(job), 54)
+				free.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				opts.append(free)
+			_body.add_child(S.row(opts))
+	if missing.size() > 12:
+		_body.add_child(S.wrap("…i jeszcze %d działek." % (missing.size() - 12)))
+	if refused > 0:
+		_body.add_child(S.button("Znajdź obejście", func() -> void: game.find_detour(job), 58))
+
+
+# --- wezel i klient ---
+
+func node(id: int) -> void:
+	var n: Dictionary = sim.graph.nodes[id]
+	_open("node", n.name + "  " + B.KIND_NAME[int(n.kind)], ["hub", "pop", "splitter", "splitter"][n.kind])
+	var sig := _line("Sygnał", "")
+	var ports := _line("Porty", "")
+	var cl := _line("Klienci", "")
+	var load: Label = null
+	var bar: ProgressBar = null
+	if n.kind in [B.Kind.HUB, B.Kind.POP]:
+		load = _line("Obciążenie", "")
+		bar = S.bar(0.0, S.CYAN, 12)
+		_body.add_child(bar)
+	_live = func() -> void:
+		if not sim.graph.nodes.has(id):
+			close()
+			return
+		var c: Dictionary = sim.graph.nodes[id]
+		if c.kind == B.Kind.HUB:
+			sig.text = "źródło"
+		else:
+			sig.text = "%.1f dB zapasu" % c.margin if c.online else "brak"
+		sig.add_theme_color_override("font_color", S.GREEN if c.online else S.RED)
+		ports.text = "%d z %d" % [sim.graph.ports_used(id), sim.graph.ports_total(c)]
+		cl.text = str(c.clients)
+		if load != null:
+			var cap: float = sim.graph.capacity_gbps(c)
+			load.text = "%s z %s" % [B.bandwidth_text(c.load), B.bandwidth_text(cap)]
+			bar.value = c.load / cap
+	_live.call()
+	var foot: Array = [S.button("Poprowadź kabel", func() -> void: game.start_cable_from(id), 68)]
+	var cost: int = sim.upgrade_cost(id)
+	if cost > 0:
+		var hub: bool = n.kind == B.Kind.HUB
+		var p: Array = B.HUB_PORTS if hub else B.POP_PORTS
+		var c: Array = B.HUB_CAPACITY_GBPS if hub else B.POP_CAPACITY_GBPS
+		_body.add_child(S.wrap("Rozbudowa do poziomu %d: %d portów, %s." % [n.level + 1, p[n.level], B.bandwidth_text(c[n.level])]))
+		foot.append(_primary("Rozbuduj %s" % B.money_text(cost), func() -> void:
+			if sim.upgrade_node(id):
+				game.play("level")
+			node(id), sim.money >= cost))
+	elif n.kind in [B.Kind.HUB, B.Kind.POP]:
+		_body.add_child(S.wrap("Najwyższy poziom rozbudowy.", 20, S.GREEN))
+	if sim.graph.adjacency[id].is_empty() and n.kind != B.Kind.HUB:
+		foot.append(S.button("Usuń (+%s)" % B.money_text(B.NODE_COST[int(n.kind)] / 2), func() -> void:
+			sim.remove_unused_node(id)
+			game.play("tap")
+			game.cancel_tool(), 68))
+	_footer(foot)
+
+
+func client(id: int) -> void:
+	var c: Dictionary = sim.world.clients[id]
+	var s: Dictionary = sim.subscribers[id]
+	var names := ["Dom", "Blok", "Firma", "Zakład", "Instytucja", "Parafia"]
+	_open("client", names[c.kind] + ", działka " + str(c.parcel).get_slice(".", 2), "wifi")
+	_line("Pakiet", B.PLANS[s.plan].name)
+	if s.units > 1:
+		_line("Lokale", str(s.units))
+	_line("Płaci", "darmowy okres" if sim.time_s < s.free_until else B.money_text(sim.price_of(s)) + " / mies.")
+	var sat := _line("Zadowolenie", "")
+	var sig := _line("Sygnał", "")
+	_live = func() -> void:
+		if not sim.subscribers.has(id):
+			close()
+			return
+		var n: Dictionary = sim.graph.nodes[sim.subscribers[id].node]
+		sat.text = "%d%%" % int(sim.subscribers[id].sat)
+		sig.text = "%.1f dB zapasu" % n.margin if n.online else "brak"
+		sig.add_theme_color_override("font_color", S.GREEN if n.online else S.RED)
+	_live.call()
+
+
+func no_splitter(id: int) -> void:
+	var c: Dictionary = sim.world.clients[id]
+	_open("request", "Nowe zgłoszenie", "wifi")
+	_line("Działka", str(c.parcel).get_slice(".", 2))
+	_line("Pakiet", B.PLANS[sim.requests[id].plan].name)
+	_body.add_child(S.wrap("W zasięgu %d m nie ma splittera z wolnym portem i sygnałem. Postaw go przy drodze obok tego domu." % int(B.MAX_DROP_M)))
+	_footer([_primary("Postaw splitter 1:8", func() -> void: game.place_near(B.Kind.SPLIT8, c.pos))])
+
+
+# --- awaria ---
+
+func incident(id: int) -> void:
+	if not sim.incidents.active.has(id):
+		return
+	var i: Dictionary = sim.incidents.active[id]
+	_open("incident", Incidents.TITLE[i.type], "alert")
+	_panel.add_theme_stylebox_override("panel", S.box(Color("1d1a26"), 14, S.RED, 14))
+	_body.add_child(S.wrap({
+		"excavator": "Koparka na budowie przecięła kabel w ziemi.", "line_break": "Wiatr zerwał kabel wiszący na słupach.",
+		"snowstorm": "Mokry śnieg oblepił linię i zerwał kabel na słupach.",
+		"marten": "Kuna urządziła sobie legowisko w szafce i przegryzła światłowód.",
+		"overload": "Węzeł obsługuje więcej ruchu, niż potrafi. Klienci narzekają na wolny internet.",
+	}[i.type], 21, S.TEXT))
+	if i.type == "overload":
+		var n: Dictionary = sim.graph.nodes[i.node]
+		_line("Obciążenie", "%s z %s" % [B.bandwidth_text(n.load * i.surge), B.bandwidth_text(sim.graph.capacity_gbps(n))], S.RED)
+	else:
+		_line("Strata sygnału", "-%.1f dB" % i.loss_db, S.RED)
+	var off := _line("Klienci bez sygnału" if i.type != "overload" else "Dotknięci klienci", str(i.clients), S.RED)
+	var status := S.wrap("", 21, S.AMBER)
+	_body.add_child(status)
+	_live = func() -> void:
+		if not sim.incidents.active.has(id):
+			close()
+			return
+		var c: Dictionary = sim.incidents.active[id]
+		if c.dispatched:
+			var j: Dictionary = sim.jobs.find("incident", id)
+			status.text = "Ekipa serwisowa: koniec za %s." % S.time_text(j.eta) if j.get("active", false) else "Wszystkie ekipy zajęte. Naprawa czeka w kolejce."
+		if c.type != "overload":
+			var down := 0
+			for s in sim.subscribers.values():
+				down += int(not sim.graph.nodes[s.node].online)
+			off.text = str(down)
+	_live.call()
+	if not i.dispatched:
+		var cost: int = sim.incidents.repair_cost(i)
+		_body.add_child(_primary("Wyślij ekipę  %s" % B.money_text(cost), func() -> void:
+			if sim.incidents.dispatch(id):
+				game.play("tap")
+			incident(id), sim.money >= cost))
+	var opt: Dictionary = sim.incidents.reroute_option(id)
+	if opt.edge != 0:
+		var gain := "%d klientów wraca" % opt.gain if i.type != "overload" else "ulga " + B.bandwidth_text(opt.gain)
+		var b := S.button("Przekieruj ruch  %s, %s" % [B.money_text(B.REROUTE_COST), gain], func() -> void:
+			if sim.incidents.reroute(id):
+				game.play("connect")
+			incident(id), 64)
+		_body.add_child(b)
+	elif not i.rerouted.is_empty():
+		_body.add_child(S.wrap("Ruch idzie trasą zapasową.", 20, S.AMBER))
+	elif i.type == "overload":
+		_body.add_child(S.wrap("Pomoże też rozbudowa węzła albo linia zapasowa do innej stacji.", 20))
+	else:
+		_body.add_child(S.wrap("Brak trasy zapasowej. Połącz kablem dwa działające splittery (jeden musi mieć wolny port), a powstanie pętla.", 20))
+
+
+# --- menu ---
+
+func crews() -> void:
+	_open("crews", "Ekipy techniczne", "crew")
+	var text := {"aerial": "wiesza kable po słupach", "ground": "kopie i układa kable w ziemi", "service": "usuwa awarie"}
+	for t in ["aerial", "ground", "service"]:
+		var type: String = t
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", -2)
+		v.add_child(S.label("%s ×%d" % [B.CREW_NAME[t], sim.jobs.count(t)], 22, S.TEXT, S.F_SEMI))
+		v.add_child(S.label("%s, wolne: %d" % [text[t], sim.jobs.idle_count(t)], 18, S.MUTED))
+		var full: bool = sim.jobs.count(t) >= B.CREW_MAX
+		var b := _primary("Maks." if full else "Zatrudnij %s" % B.money_text(sim.hire_cost(t)), func() -> void:
+			if sim.hire(type):
+				game.play("coin")
+			crews(), not full and sim.money >= sim.hire_cost(t))
+		_body.add_child(S.row([v, b]))
+	_line("Zlecenia w kolejce", str(sim.jobs.queue.size()))
+	_body.add_child(S.label("Dyspozytor", 22, S.CYAN, S.F_BOLD))
+	if sim.dispatcher:
+		_body.add_child(S.wrap("Pracuje. Sam wysyła ekipy serwisowe do awarii.", 20, S.GREEN))
+	else:
+		_body.add_child(S.wrap("Automatycznie wysyła ekipy serwisowe do awarii."))
+		var open: bool = sim.level >= B.DISPATCHER_LEVEL
+		_body.add_child(_primary("Zatrudnij %s" % B.money_text(B.DISPATCHER_COST) if open else "Od poziomu %d" % B.DISPATCHER_LEVEL,
+			func() -> void:
+				if sim.buy_dispatcher():
+					game.play("level")
+				crews(), open and sim.money >= B.DISPATCHER_COST))
+
+
+func ads() -> void:
+	_open("ads", "Reklama", "ads")
+	var cost: int = B.CAMPAIGN_COST * sim.level
+	_body.add_child(S.wrap("Ulotki i banery w okolicy. Przez %d sekund zgłoszenia przychodzą ponad 2 razy szybciej." % int(B.CAMPAIGN_S)))
+	if sim.time_s < sim.campaign_until:
+		var l := S.wrap("", 22, S.GREEN)
+		_body.add_child(l)
+		_live = func() -> void:
+			l.text = "Kampania trwa jeszcze %s." % S.time_text(sim.campaign_until - sim.time_s)
+			if sim.time_s >= sim.campaign_until:
+				ads()
+		_live.call()
+	else:
+		_footer([_primary("Uruchom za %s" % B.money_text(cost), func() -> void:
+			if sim.start_campaign():
+				game.play("coin")
+			ads(), sim.money >= cost)])
+
+
+func regions() -> void:
+	_open("regions", "Obszary", "map")
+	for i in sim.world.regions.size():
+		var r: Dictionary = sim.world.regions[i]
+		var index: int = i
+		var own: bool = i in sim.unlocked
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", -2)
+		v.add_child(S.label(r.name, 21, S.TEXT, S.F_SEMI))
+		v.add_child(S.label("%d lokali" % r.units, 18, S.MUTED))
+		var go := S.button("Pokaż", func() -> void: game.fly_to(r.center, 1.1), 56)
+		if own:
+			_body.add_child(S.row([S.icon("check", 26, S.GREEN), v, go]))
+		else:
+			_body.add_child(S.row([S.icon("lock", 26, S.AMBER), v, go, _primary(B.money_text(r.cost), func() -> void:
+				if sim.unlock_region(index):
+					game.play("level")
+					game.fly_to(r.center, 1.4)
+				regions(), sim.money >= r.cost)]))
+
+
+func stats() -> void:
+	_open("stats", "Statystyki", "stats")
+	var g: RefCounted = sim.graph
+	var km := [0.0, 0.0]
+	for e in g.edges.values():
+		km[e.medium] += e.length / 1000.0
+	var plans := [0, 0, 0, 0]
+	for s in sim.subscribers.values():
+		plans[s.plan] += s.units
+	_line("Przychód", B.money_text(sim.income_month) + " / mies.", S.GREEN)
+	_line("Utrzymanie", B.money_text(sim.upkeep_month) + " / mies.")
+	_line("Zarobiono łącznie", B.money_text(sim.stats.earned))
+	_line("Linie na słupach", "%.2f km" % km[0])
+	_line("Linie w ziemi", "%.2f km" % km[1])
+	_line("Splittery / POP", "%d / %d" % [sim.count_nodes([2, 3]), sim.count_nodes([1])])
+	for i in 4:
+		if plans[i] > 0:
+			_line("Pakiet " + B.PLANS[i].name, str(plans[i]))
+	_line("Awarie / naprawy", "%d / %d" % [sim.stats.outages, sim.stats.repairs])
+	_line("Utraceni klienci", str(sim.stats.lost))
+
+
+func settings() -> void:
+	_open("settings", "Ustawienia", "gear", true, 640)
+	var c: Dictionary = game.config
+	_toggle("Płynność", ["60 kl./s", "30 kl./s (oszczędza baterię)"], 0 if c.fps == 60 else 1, func(i: int) -> void: game.set_option("fps", [60, 30][i]))
+	_toggle("Dźwięk", ["Włączony", "Wyłączony"], 0 if c.sound else 1, func(i: int) -> void: game.set_option("sound", i == 0))
+	_toggle("Wibracja przy awarii", ["Włączona", "Wyłączona"], 0 if c.vibration else 1, func(i: int) -> void: game.set_option("vibration", i == 0))
+	_line("Wersja gry", game.version_text())
+	_body.add_child(S.wrap("Mapa: %s. Dane uproszczone. Właściciele działek, decyzje i firmy w grze są zmyślone." % sim.world.attribution, 18))
+	_footer([S.button("Nowa gra", confirm_new, 64), _primary("Gotowe", close)])
+
+
+func _toggle(title: String, names: Array, now: int, cb: Callable) -> void:
+	var items: Array = [S.label(title, 22), S.spacer()]
+	for i in names.size():
+		var idx: int = i
+		var b := S.button(names[i], func() -> void:
+			cb.call(idx)
+			settings(), 56)
+		if i == now:
+			S.tint_button(b, Color("1f7f97"))
+		items.append(b)
+	_body.add_child(S.row(items))
+
+
+func confirm_new() -> void:
+	_open("confirm", "Zacząć od nowa?", "alert", true, 560)
+	_body.add_child(S.wrap("Obecna sieć i zapis zostaną usunięte. Tego nie da się cofnąć.", 22, S.TEXT))
+	_footer([S.button("Wróć do gry", close, 68), S.tint_button(S.button("Usuń i zacznij od nowa", game.new_game, 68), Color("a5302f"))])
+
+
+func offline(rep: Dictionary) -> void:
+	_open("offline", "Witaj z powrotem", "money", true, 560)
+	_line("Nie było Cię", _duration(rep.seconds))
+	if rep.seconds > rep.counted + 60.0:
+		_line("Liczy się najwyżej", _duration(rep.counted))
+	_line("Zarobiono", B.money_text(rep.earned), S.GREEN)
+	if not rep.incident.is_empty():
+		_body.add_child(S.wrap("W tym czasie: %s. Awaria zabrała %s i nadal czeka na naprawę." % [
+			Incidents.TITLE[rep.incident.type].to_lower(), B.money_text(rep.lost)], 21, S.AMBER))
+	_footer([_primary("Do pracy", close)])
+
+
+func _duration(s: float) -> String:
+	var m := int(s / 60.0)
+	return "%d godz. %d min" % [m / 60, m % 60] if m >= 60 else "%d min" % m
+
+
+func bankrupt() -> void:
+	_open("over", "Bankructwo", "alert", true, 560, false)
+	_body.add_child(S.wrap("Bank zamknął firmę po trzech miesiącach długu. Twoja sieć obsługiwała %d klientów przez %d miesięcy." % [sim.client_units, sim.month()], 22, S.TEXT))
+	_footer([_primary("Zacznij od nowa", game.new_game)])
+
+
+func start(has_save: bool, note: String) -> void:
+	_open("start", "FiberGrid", "cable", true, 700, false)
+	_body.add_child(S.wrap("Zbuduj sieć światłowodową od Skołyszyna aż po Jasło.", 23, S.TEXT))
+	if has_save:
+		_body.add_child(_primary("Kontynuuj", func() -> void: game.begin(-1, "")))
+		_body.add_child(S.label("Albo nowa gra (kasuje obecny zapis)", 19, S.MUTED))
+	var name_edit := LineEdit.new()
+	name_edit.placeholder_text = "Nazwa Twojej firmy"
+	name_edit.max_length = 18
+	name_edit.custom_minimum_size.y = 58
+	_body.add_child(name_edit)
+	var modes: Array = []
+	for m in [[B.Mode.CALM, "Tryb spokojny", "60 000 zł na start, bez przegranej"], [B.Mode.HARD, "Tryb trudny", "35 000 zł na start, bankructwo możliwe"]]:
+		var mode: int = m[0]
+		var b := S.button("", func() -> void: game.begin(mode, name_edit.text), 92)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var v := VBoxContainer.new()
+		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for l in [S.label(m[1], 24, S.TEXT, S.F_BOLD), S.label(m[2], 18, S.MUTED)]:
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			v.add_child(l)
+		b.add_child(v)
+		modes.append(b)
+	_body.add_child(S.row(modes))
+	_body.add_child(S.wrap(note, 17))

@@ -1,0 +1,191 @@
+extends Control
+## Znaczniki nad mapa: zgloszenia, stan domow, podpisy urzadzen, awarie, nazwy miejscowosci, postep prac.
+
+const S := preload("res://ui/style.gd")
+const Icon := preload("res://ui/icon.gd")
+const Iso := preload("res://view/iso.gd")
+const B := preload("res://core/balance.gd")
+
+var sim: RefCounted
+var map: RefCounted
+var cam_pos := Vector2.ZERO
+var zoom := 1.0
+var preview := PackedVector2Array()
+var preview_ok := true
+var picked := 0
+var _t := 0.0
+var _floats: Array = []
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func to_screen(world: Vector2, h := 0.0) -> Vector2:
+	return (Iso.at(world, h) - cam_pos) * zoom + size * 0.5
+
+
+func float_text(world: Vector2, text: String, color: Color) -> void:
+	if _floats.size() < 24:
+		_floats.append({"pos": world, "text": text, "color": color, "t": 0.0})
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	for f in _floats:
+		f.t += delta
+	_floats = _floats.filter(func(f: Dictionary) -> bool: return f.t < 1.8)
+	queue_redraw()
+
+
+func text(p: Vector2, s: String, fs: int, col: Color, font: Font = S.F_BOLD) -> void:
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var q := p + Vector2(-w * 0.5, fs * 0.36)
+	draw_string_outline(font, q, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 7, Color(0.05, 0.1, 0.15, 0.85))
+	draw_string(font, q, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func plate(p: Vector2, s: String, fs: int, bg: Color, col: Color, border := S.LINE) -> void:
+	var w := S.F_SEMI.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var r := Rect2(p - Vector2(w * 0.5 + 9, fs * 0.72), Vector2(w + 18, fs * 1.44))
+	draw_style_box(S.box(bg, 6, border, 0), r)
+	draw_string(S.F_SEMI, p + Vector2(-w * 0.5, fs * 0.36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func badge(p: Vector2, icon: String, r: float, bg: Color, fg: Color) -> void:
+	draw_circle(p, r + 2.5, Color(1, 1, 1, 0.9), true, -1.0, true)
+	draw_circle(p, r, bg, true, -1.0, true)
+	Icon.paint(self, icon, p - Vector2(r, r) * 0.68, r * 1.36 / 24.0, fg)
+
+
+func _draw() -> void:
+	if sim == null:
+		return
+	var screen := Rect2(Vector2.ZERO, size).grow(40.0)
+	if preview.size() > 1:
+		var pts := PackedVector2Array()
+		for v in preview:
+			pts.append(to_screen(v))
+		draw_polyline(pts, Color(0, 0, 0, 0.4), 9.0, true)
+		draw_polyline(pts, Color(S.CYAN if preview_ok else S.RED, 0.95), 4.5, true)
+	_draw_places(screen)
+	if zoom > 1.0:
+		_draw_clients(screen)
+	_draw_devices(screen)
+	_draw_work(screen)
+	_draw_requests(screen)
+	_draw_incidents(screen)
+	for f in _floats:
+		var p := to_screen(f.pos, 10.0) - Vector2(0, 30.0 * f.t)
+		if screen.has_point(p):
+			text(p, f.text, 22, Color(f.color, clampf(2.4 - f.t * 1.4, 0.0, 1.0)))
+
+
+func _draw_places(screen: Rect2) -> void:
+	if zoom < 1.7:
+		for pl in map.places:
+			var p := to_screen(pl.pos)
+			if screen.has_point(p):
+				text(p, pl.name, 30 if pl.type != "village" else 23, Color(1, 1, 1, 0.95))
+	for i in map.regions.size():
+		if i in sim.unlocked:
+			continue
+		var p := to_screen(map.regions[i].center) + Vector2(0, 46)
+		if screen.has_point(p):
+			badge(p + Vector2(0, -2), "lock", 19, S.NAVY2, S.AMBER)
+			plate(p + Vector2(0, 40), "%s · %s" % [map.regions[i].name, B.money_text(map.regions[i].cost)], 20, Color(S.NAVY, 0.92), S.TEXT)
+
+
+func _draw_clients(screen: Rect2) -> void:
+	var r := clampf(zoom * 3.0, 6.0, 13.0)
+	for id in sim.subscribers:
+		var c: Dictionary = map.clients[id]
+		var p := to_screen(c.pos, 11.0)
+		if not screen.has_point(p):
+			continue
+		var s: Dictionary = sim.subscribers[id]
+		var n: Dictionary = sim.graph.nodes[s.node]
+		var col := S.GREEN
+		if not n.online:
+			col = S.RED
+		elif n.rerouted or n.margin < B.WEAK_MARGIN_DB or s.sat < 45.0:
+			col = Color("e09a1e")
+		if r < 8.0:
+			draw_circle(p, r * 0.7, col, true, -1.0, true)
+		else:
+			badge(p, "wifi" if n.online else "close", r, col, Color.WHITE)
+
+
+func _draw_devices(screen: Rect2) -> void:
+	for n in sim.graph.nodes.values():
+		if n.kind == B.Kind.CLIENT:
+			continue
+		var tall: float = {B.Kind.HUB: 25.0, B.Kind.POP: 19.0}.get(n.kind, 14.0)
+		var p := to_screen(n.pos, tall)
+		if not screen.has_point(p):
+			continue
+		var big: bool = n.kind in [B.Kind.HUB, B.Kind.POP]
+		if zoom < 0.9 and not big:
+			draw_circle(to_screen(n.pos), 4.0, S.CYAN if n.online else S.RED, true, -1.0, true)
+			continue
+		var total: int = sim.graph.ports_total(n)
+		var used: int = sim.graph.ports_used(n.id)
+		var label: String = n.name if big else "1:%d   %d/%d" % [total, used, total]
+		var border := S.LINE
+		if not n.online:
+			border = S.RED
+		elif picked == n.id:
+			border = S.CYAN
+		elif used >= total:
+			border = S.AMBER
+		plate(p, label, 20 if big else 17, Color(S.NAVY, 0.92), S.TEXT if n.online else Color("ff9d97"), border)
+
+
+func _draw_work(screen: Rect2) -> void:
+	for c in sim.jobs.crews:
+		if c.state != "work" or c.job.kind != "edge":
+			continue
+		var p := to_screen(c.pos, 12.0) - Vector2(0, 14)
+		if not screen.has_point(p):
+			continue
+		var label := "Wieszanie kabla" if c.type == "aerial" else "Przekop"
+		var r := Rect2(p - Vector2(80, 24), Vector2(160, 46))
+		draw_style_box(S.box(Color(S.NAVY, 0.94), 8, S.LINE, 0), r)
+		draw_string(S.F_SEMI, r.position + Vector2(10, 21), "%s  %d%%" % [label, int(c.job.progress * 100)], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, S.TEXT)
+		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140, 7)), Color(0, 0, 0, 0.4))
+		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140 * c.job.progress, 7)), S.AMBER)
+
+
+func _draw_requests(screen: Rect2) -> void:
+	for id in sim.requests:
+		var c: Dictionary = map.clients[id]
+		var p := to_screen(c.pos, 12.0) - Vector2(0, 12 + absf(sin(_t * 3.0 + id % 7)) * 6.0)
+		if not screen.has_point(p):
+			continue
+		var left: float = clampf((sim.requests[id].expires - sim.time_s) / B.REQUEST_LIFETIME_S, 0.0, 1.0)
+		var r := 17.0 if zoom > 0.9 else 12.0
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-7, r - 3), p + Vector2(7, r - 3), p + Vector2(0, r + 11)]), Color.WHITE)
+		badge(p, "wifi", r, S.AMBER if left > 0.25 else Color("f07b3a"), S.NAVY)
+		draw_arc(p, r + 1.0, -PI / 2, -PI / 2 + TAU * left, 28, S.NAVY, 3.0, true)
+		if zoom > 2.2:
+			plate(p + Vector2(0, -r - 16), B.PLANS[sim.requests[id].plan].name, 16, Color(S.NAVY, 0.92), S.TEXT)
+	for id in sim.pending:
+		var p := to_screen(map.clients[id].pos, 12.0)
+		if screen.has_point(p):
+			badge(p, "crew", 11.0, Color("6f8798"), Color.WHITE)
+
+
+func _draw_incidents(screen: Rect2) -> void:
+	for i in sim.incidents.active.values():
+		var p := to_screen(i.pos, 18.0) - Vector2(0, 26)
+		if not screen.has_point(p):
+			var m := size * 0.5
+			var d := p - m
+			var k := minf((m.x - 60.0) / maxf(absf(d.x), 1.0), (m.y - 130.0) / maxf(absf(d.y), 1.0))
+			p = m + d * k
+		badge(p, "alert", 20.0 + sin(_t * 6.0) * 2.0, S.RED, Color.WHITE)
+		if i.dispatched:
+			var j: Dictionary = sim.jobs.find("incident", i.id)
+			if not j.is_empty():
+				plate(p + Vector2(0, 38), "Ekipa " + (S.time_text(j.eta) if j.active else "czeka"), 17, Color(S.NAVY, 0.94), S.AMBER)
