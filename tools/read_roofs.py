@@ -333,6 +333,36 @@ def raster(U, V, Z, q):
             "poly": [[round(a, 2), round(b, 2)] for a, b in q.simplify(0.3).exterior.coords[:-1]]}, sorted(ch, key=lambda t: -t[3])[:3]
 
 
+class Cut:
+    """Skrocony plik z przegladarki (tools/laz_cut.js): tylko punkty przy budynkach. Kolumny bajtow: x, y, z, klasa."""
+
+    def __init__(self, raw):
+        n = int.from_bytes(raw[:4], "little")
+        h = json.loads(raw[4:4 + n])
+        k = h["n"]
+        self.name, self.size = h.get("name", ""), 4 + n + 7 * k
+        o = np.frombuffer(raw, np.uint8, 7 * k, 4 + n).reshape(7, k)
+        v = lambda i: (o[2 * i].astype(np.int32) + o[2 * i + 1].astype(np.int32) * 256)
+        self.x, self.y, self.z = v(0) / h["u"] + h["x0"], v(1) / h["u"] + h["y0"], v(2) / 100 + h["z0"]
+        self.classification = o[6]
+        self.header = type("H", (), {"mins": (h["x0"], h["y0"], 0), "maxs": (h["x1"], h["y1"], 0)})
+
+
+def clouds(files):
+    """Pliki LAZ wprost albo paczki .bin z wieloma skroconymi arkuszami (kazdy osobno spakowany gzipem)."""
+    import zlib
+    for f in files:
+        if f.endswith(".laz"):
+            yield os.path.basename(f), laspy.read(f)
+            continue
+        data = open(f, "rb").read()
+        while data:
+            d = zlib.decompressobj(31)
+            c = Cut(d.decompress(data))
+            data = d.unused_data
+            yield c.name, c
+
+
 def main():
     src, files = sys.argv[1], sys.argv[2:]
     F = footprints()
@@ -342,12 +372,11 @@ def main():
     fwd = Transformer.from_crs(4326, 2180, always_xy=True)
     pts = {i: [] for i in ids}
     gnd = {i: [] for i in ids}
-    for f in files:
-        l = laspy.read(f)
+    for f, l in clouds(files):
         c = np.asarray(l.classification)
         x, y, z = np.asarray(l.x), np.asarray(l.y), np.asarray(l.z)
         h = l.header
-        print(os.path.basename(f), len(x), "klasy", dict(zip(*[a.tolist() for a in np.unique(c, return_counts=True)])), flush=True)
+        print(f, len(x), "klasy", dict(zip(*[a.tolist() for a in np.unique(c, return_counts=True)])), flush=True)
         lon, lat = inv.transform([h.mins[0], h.maxs[0], h.mins[0], h.maxs[0]], [h.mins[1], h.maxs[1], h.maxs[1], h.mins[1]])
         gx, gy = (np.array(lon) - LON0) * KX, (LAT0 - np.array(lat)) * KY
         near = tree.query(box(gx.min(), gy.min(), gx.max(), gy.max()))
@@ -461,7 +490,7 @@ def main():
             out[str(i)] = {"o": [round(o.x, 2), round(o.y, 2)], "a": round(a, 4), "kind": F[i][1], "floors": F[i][2], "h": round(float(np.percentile(Z, 98)), 2), "n": len(B), "parts": parts, "extra": extra}
             if grid:
                 out[str(i)]["grid"] = grid
-    json.dump(out, open(os.path.join(src, "roofs3d.json"), "w"), separators=(",", ":"))
+    json.dump(out, open(os.path.join(src, os.environ.get("WYNIK", "roofs3d.json")), "w"), separators=(",", ":"))
     e = [q[6] for b in out.values() for q in b["parts"]]
     print("budynki", len(out), "bez danych", bad, "dachy", kinds, "blad mediana %.2f, 90%% %.2f" % (np.median(e), np.percentile(e, 90)))
 
