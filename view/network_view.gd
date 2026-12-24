@@ -49,14 +49,18 @@ func setup(simulation: RefCounted, map_data: RefCounted) -> void:
 	for n in [_trenches, _glow, _poles, _cables, _devices, _actors]:
 		add_child(n)
 	_devices.draw.connect(_draw_devices)
-	var g := ShaderMaterial.new()
-	g.shader = preload("res://view/glow.gdshader")
-	g.set_shader_parameter("mask", Sprites.MASK)
-	_glow.material = g
+	Sprites.load_table()
+	for i in Sprites.pages.size():
+		var g := ShaderMaterial.new()
+		g.shader = preload("res://view/glow.gdshader")
+		g.set_shader_parameter("mask", Sprites.pages[i][1])
+		var n := Node2D.new()
+		n.material = g
+		n.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		n.draw.connect(_draw_glow.bind(i))
+		_glow.add_child(n)
 	# Kafle z domami maja z_index rosnacy z numerem, okna musza byc nad nimi.
 	_glow.z_index = 200
-	_glow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_glow.draw.connect(_draw_glow)
 	_actors.draw.connect(_draw_actors)
 	sim.graph.topology_changed.connect(refresh)
 	sim.edge_added.connect(func(_id: int) -> void: refresh())
@@ -68,7 +72,8 @@ func setup(simulation: RefCounted, map_data: RefCounted) -> void:
 func set_night(v: float) -> void:
 	night = v
 	_glow.visible = v > 0.02
-	_glow.material.set_shader_parameter("night", v)
+	for n in _glow.get_children():
+		n.material.set_shader_parameter("night", v)
 	var dim := Color.WHITE.lerp(Color(0.62, 0.7, 0.9), v)
 	_devices.modulate = dim
 	_actors.modulate = Color.WHITE.lerp(Color(0.8, 0.85, 0.96), v)
@@ -78,13 +83,14 @@ func mark_glow() -> void:
 	_glow_dirty = true
 
 
-func _draw_glow() -> void:
+func _draw_glow(page: int) -> void:
+	var ci: Node2D = _glow.get_child(page)
 	for id in sim.subscribers:
-		if not models.has(id):
+		if not models.has(id) or Sprites.table[models[id][0]][3] != page:
 			continue
 		var n: Dictionary = sim.graph.nodes[sim.subscribers[id].node]
 		if n.online:
-			Sprites.draw(_glow, models[id][0], models[id][1], models[id][2], TINT.ok)
+			Sprites.draw(ci, models[id][0], models[id][1], models[id][2], TINT.ok)
 
 
 func _drop_edge(id: int) -> void:
@@ -260,7 +266,8 @@ func _process(delta: float) -> void:
 	_actors.queue_redraw()
 	if _glow_dirty and night > 0.02:
 		_glow_dirty = false
-		_glow.queue_redraw()
+		for n in _glow.get_children():
+			n.queue_redraw()
 	if not ghost.is_empty():
 		_devices.queue_redraw()
 

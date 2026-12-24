@@ -12,7 +12,10 @@ const SHED_W := 5.0
 const ANGLES := 16
 
 static var table: Dictionary = {}
-static var size := Vector2.ONE
+## Strony atlasu: [tekstura, maska, rozmiar]. Zerowa to modele wspolne, dalsze to prawdziwe domy.
+static var pages: Array = []
+## Numer budynku -> [nazwa w tabeli, srodek podstawy w metrach].
+static var real: Dictionary = {}
 
 
 ## Wywolac raz z watku glownego, zanim ruszy budowanie kafli.
@@ -20,20 +23,36 @@ static func load_table() -> void:
 	if not table.is_empty():
 		return
 	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/art/atlas.json"))
-	size = Vector2(d.size[0], d.size[1])
+	pages = [[ATLAS, MASK, Vector2(d.size[0], d.size[1])]]
 	var t := {}
 	for k in d.s:
 		var v: Array = d.s[k]
 		# Wycinek w pikselach, przesuniecie i rozmiar w metrach gry.
-		t[k] = [Rect2(v[0], v[1], v[2], v[3]), Vector2(v[4], v[5]), Vector2(v[2], v[3]) / float(v[6])]
+		t[k] = [Rect2(v[0], v[1], v[2], v[3]), Vector2(v[4], v[5]), Vector2(v[2], v[3]) / float(v[6]), 0]
+	_load_real(t)
 	table = t
+
+
+## Domy zbudowane z pomiarow laserowych (tools/read_roofs.py, tools/art/domy.py).
+static func _load_real(t: Dictionary) -> void:
+	if not FileAccess.file_exists("res://data/art/domy.json"):
+		return
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/art/domy.json"))
+	for i in d.sizes.size():
+		pages.append([load("res://data/art/domy%d.png" % (i + 1)), load("res://data/art/domy%d_m.png" % (i + 1)),
+			Vector2(d.sizes[i][0], d.sizes[i][1])])
+	for k in d.s:
+		var v: Array = d.s[k]
+		var n := "B" + str(k)
+		t[n] = [Rect2(v[1], v[2], v[3], v[4]), Vector2(v[5], v[6]), Vector2(v[3], v[4]) / float(v[7]), int(v[0]) + 1]
+		real[int(k)] = [n, Vector2(v[8], v[9])]
 
 
 static func draw(ci: CanvasItem, name: String, at: Vector2, scale := 1.0, tint := Color.WHITE) -> void:
 	load_table()
 	var s: Array = table[name]
 	ci.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	ci.draw_texture_rect_region(ATLAS, Rect2(at + s[1] * scale, s[2] * scale), s[0], tint)
+	ci.draw_texture_rect_region(pages[s[3]][0], Rect2(at + s[1] * scale, s[2] * scale), s[0], tint)
 
 
 ## Dobiera model do prostokata budynku: [nazwa, skala] albo [] gdy zaden nie pasuje.

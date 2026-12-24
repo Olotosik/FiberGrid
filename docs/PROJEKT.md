@@ -11,6 +11,7 @@
 - **Firmy i zakłady:** zwykły cennik plus 23% VAT.
 - **Słupy:** OpenStreetMap, BDOT10k (linie średniego napięcia, transformatory) i słupy znalezione po cieniach na ortofotomapie, zebrane w `tools/data/slupy.json` (skopiować do katalogu źródłowego przed `build_map.py`). Reszta przy drogach jest przybliżona.
 - **Dachy i drzewa:** `tools/read_photos.py` czyta je z arkuszy ortofotomapy.
+- **Prawdziwe domy (Skołyszyn):** `tools/read_roofs.py` czyta z chmury punktów GUGiK (LAZ, 2023) wysokości i połacie dachów, `tools/art/domy.py` buduje z nich modele i renderuje je w Blenderze (działa też na komputerze z kartą graficzną), a `tools/art/pack_domy.py` składa strony `data/art/domy*.png`. Budynki bez pomiaru dostają zwykły model.
 - **Grafika:** `tools/art/atlas.py` renderuje modele w Blenderze (`pip install bpy`), `tools/art/pack.py` składa je w `data/art/atlas.png`. Gra dobiera model do prostokąta budynku w `view/sprites.gd`, a kolor dachu i ścian nakłada `view/map.gdshader`.
 - **Budynki:** funkcje z ewidencji (EGiB), usługi z OpenStreetMap, poprawki potwierdzone przez mieszkańca w `tools/build_map.py`.
 - **Trasy:** po słupach (tanie, wrażliwe na wiatr i śnieg) albo w ziemi (drogie, wrażliwe na koparki). Wzdłuż dróg publicznych bez pytania. Przez prywatną działkę potrzebna jest zgoda.
@@ -29,3 +30,7 @@
 Paczka ma sprawdzaną sumę SHA-256 i pochodzi tylko z tego repozytorium. Jeśli gra po aktualizacji nie wystartuje, następny start wraca do poprzedniej wersji i pomija tę paczkę.
 
 Zmiana w `boot/`, `project.godot`, uprawnieniach lub wersji silnika wymaga nowego APK. Trzeba wtedy podnieść `min_apk` w `release.json` do numeru nowego wydania.
+
+## Praca przy ciężkich zadaniach
+
+Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie dużych map) proponować jego komputer: Windows, i5-11600K, 32 GB RAM, RTX 5060 Ti, zainstalowany Blender. Sprawdzony sposób: paczka zip z plikiem `START.bat` (wzór w `tools/art/START.bat`), rozpakowana w Pobranych, a wynik wraca jako `wynik.zip` w tym samym folderze. Skrypt pokazuje procenty i czas do końca. Przy małych obrazkach warto uruchomić kilka procesów Blendera naraz, bo wąskim gardłem jest procesor.

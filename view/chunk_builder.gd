@@ -65,8 +65,11 @@ func sprite(name: String, at: Vector2, scale: float, tint: Color, wall := 0) -> 
 	var p: Vector2 = at + s[1] * scale - _origin
 	var e: Vector2 = p + s[2] * scale
 	var r: Rect2 = s[0]
-	var u := Vector2(2, 0) + r.position / Sprites.size
-	var v := Vector2(2, 0) + r.end / Sprites.size
+	# UV.x mowi tez, z ktorej strony atlasu czytac.
+	var page := Vector2(2 + 2 * int(s[3]), 0)
+	var size: Vector2 = Sprites.pages[s[3]][2]
+	var u := page + r.position / size
+	var v := page + r.end / size
 	verts.append_array([p, Vector2(e.x, p.y), e, p, e, Vector2(p.x, e.y)])
 	uvs.append_array([u, Vector2(v.x, u.y), v, u, v, Vector2(u.x, v.y)])
 	tint.a = wall / 7.0
@@ -263,6 +266,12 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 	var photo := int(b[5]) if b.size() > 5 else -1
 	if photo >= 0:
 		roof = Color8(photo >> 16, (photo >> 8) & 255, photo & 255)
+	if Sprites.real.has(id):
+		var own: Array = Sprites.real[id]
+		sprite(own[0], Iso.at(own[1]), 1.0, roof, (id / 3) % 8)
+		if kind in [0, 1, 4, 5]:
+			models[id] = [own[0], Iso.at(own[1]), 1.0]
+		return
 	var gable: bool = b[3].size() == 8
 	var base := MapData.to_points(b[3]) if gable else pts
 	if gable:

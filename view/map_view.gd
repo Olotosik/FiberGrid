@@ -38,8 +38,9 @@ func setup(m: MapData) -> void:
 	map = m
 	material_map.shader = preload("res://view/map.gdshader")
 	Sprites.load_table()
-	material_map.set_shader_parameter("atlas", Sprites.ATLAS)
-	material_map.set_shader_parameter("mask", Sprites.MASK)
+	for i in Sprites.pages.size():
+		material_map.set_shader_parameter("atlas" + (str(i) if i > 0 else ""), Sprites.pages[i][0])
+		material_map.set_shader_parameter("mask" + (str(i) if i > 0 else ""), Sprites.pages[i][1])
 	for n in [_ground, _consent, _objects, _fog]:
 		add_child(n)
 	_consent.draw.connect(_draw_consents)

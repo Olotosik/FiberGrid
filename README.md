@@ -28,7 +28,7 @@ Więcej: [uruchomienie i scena testowa](docs/URUCHOMIENIE.md), [klucz podpisu](d
 
 ## Dane mapy
 
-© autorzy [OpenStreetMap](https://www.openstreetmap.org/copyright), licencja ODbL. Działki: GUGiK, Ewidencja Gruntów i Budynków. Linie energetyczne i transformatory: GUGiK, BDOT10k. Kolory dachów, drzewa i część słupów odczytane z ortofotomapy GUGiK (zdjęcia nie są częścią gry).
+© autorzy [OpenStreetMap](https://www.openstreetmap.org/copyright), licencja ODbL. Działki: GUGiK, Ewidencja Gruntów i Budynków. Linie energetyczne i transformatory: GUGiK, BDOT10k. Kolory dachów, drzewa i część słupów odczytane z ortofotomapy GUGiK (zdjęcia nie są częścią gry). Bryły domów w Skołyszynie: pomiary LIDAR GUGiK.
 Dane są uproszczone, a część słupów uzupełniona wzdłuż dróg. Właściciele działek, ich decyzje i firmy w grze są zmyślone.
 
 Czcionka Barlow Semi Condensed: licencja SIL OFL (`assets/fonts/OFL.txt`).

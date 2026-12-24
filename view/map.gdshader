@@ -7,6 +7,13 @@ uniform float emergency = 0.0;
 uniform float night = 0.0;
 uniform sampler2D atlas : source_color, filter_linear_mipmap;
 uniform sampler2D mask : filter_linear_mipmap;
+// Prawdziwe domy: UV.x od 4 to strona 1, od 6 strona 2, od 8 strona 3.
+uniform sampler2D atlas1 : source_color, filter_linear_mipmap;
+uniform sampler2D mask1 : filter_linear_mipmap;
+uniform sampler2D atlas2 : source_color, filter_linear_mipmap;
+uniform sampler2D mask2 : filter_linear_mipmap;
+uniform sampler2D atlas3 : source_color, filter_linear_mipmap;
+uniform sampler2D mask3 : filter_linear_mipmap;
 varying vec4 data;
 
 const vec3 WALLS[8] = vec3[8](
@@ -32,12 +39,30 @@ void fragment() {
 		take_autumn = 0.0;
 	}
 	if (UV.x > 1.5) {
-		vec2 uv = vec2(UV.x - 2.0, UV.y);
-		vec4 t = texture(atlas, uv);
-		vec4 mm = texture(mask, uv);
+		float page = floor(UV.x * 0.5) - 1.0;
+		vec2 uv = vec2(UV.x - 2.0 - 2.0 * page, UV.y);
+		vec4 t;
+		vec4 mm;
+		if (page < 0.5) {
+			t = texture(atlas, uv);
+			mm = texture(mask, uv);
+		} else if (page < 1.5) {
+			t = texture(atlas1, uv);
+			mm = texture(mask1, uv);
+		} else if (page < 2.5) {
+			t = texture(atlas2, uv);
+			mm = texture(mask2, uv);
+		} else {
+			t = texture(atlas3, uv);
+			mm = texture(mask3, uv);
+		}
 		vec3 m = mm.rgb;
 		window = 1.0 - mm.a;
 		lit = fract(dot(data, vec4(41.3, 17.7, 73.1, 5.3)));
+		if (page > 0.5) {
+			vec2 cell = floor(uv * vec2(178.0, 150.0));
+			lit = fract(lit + fract(sin(dot(cell, vec2(12.99, 78.23))) * 4375.5) * 0.6);
+		}
 		c = t.rgb;
 		c = mix(c, c * data.rgb * 1.22, m.r);
 		c = mix(c, c * WALLS[int(data.a * 7.0 + 0.5)] * 1.06, m.g);
