@@ -182,7 +182,9 @@ def build(b,kind,floors,seed):
             if z-zb>.9:
                 e=(c[0]+side[0]*dep,c[1]+side[1]*dep);w=min(1.3,2*hw-.5);quad(e,t,side,w+.2,min(1.3,z-zb-.15)+.15,.05,zb+.1,fr);quad(e,t,side,w,min(1.3,z-zb-.15),.09,zb+.17,gl)
         elif d[0]=='k' and kind!=5:
-            _,x,y,z=d;nk+=1;quad((x,y),(1,0),(0,1),.75,max(1.2,z-rf(x,y)+1),.65,rf(x,y)-1+.0,br);quad((x,y),(1,0),(0,1),.95,.14,.78,z,pl)
+            _,x,y,z=d
+            if z-rf(x,y)>3:continue
+            nk+=1;quad((x,y),(1,0),(0,1),.75,max(1.2,z-rf(x,y)+1),.65,rf(x,y)-1+.0,br);quad((x,y),(1,0),(0,1),.95,.14,.78,z,pl)
     if house_ and nk==0 and not gr:
         q=max(P,key=lambda q:q[2]*q[3])
         if q[4]!='flat':
