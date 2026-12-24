@@ -1,5 +1,5 @@
 extends RefCounted
-## Zapis stanu gry do pliku i rozliczenie czasu, gdy gra byla wylaczona.
+## Zapis stanu gry do pliku.
 
 const B := preload("res://core/balance.gd")
 const VERSION := 1
@@ -102,49 +102,10 @@ func erase() -> void:
 			DirAccess.remove_absolute(p)
 
 
-## Wczytuje gre i dolicza czas offline. Zwraca raport (pusty, gdy nie ma zapisu).
-func load_into(sim: RefCounted, now_unix: float) -> Dictionary:
+## Wczytuje gre dokladnie w chwili zapisu. Czas poza gra nic nie zmienia.
+func load_into(sim: RefCounted) -> bool:
 	var d := read()
 	if d.is_empty():
-		return {}
+		return false
 	sim.from_dict(d.sim)
-	return apply_offline(sim, now_unix - float(d.saved_at))
-
-
-## Przychod do 2 godzin, z nizsza wydajnoscia. W tym czasie moze wydarzyc sie jedna awaria.
-func apply_offline(sim: RefCounted, elapsed: float) -> Dictionary:
-	var report := {"seconds": maxf(elapsed, 0.0), "counted": clampf(elapsed, 0.0, B.OFFLINE_CAP_S),
-		"earned": 0.0, "incident": {}, "lost": 0.0}
-	if report.counted < 30.0 or sim.over:
-		return report
-	var t := 0.0
-	while t < minf(report.counted, 900.0) and _has_builds(sim):
-		sim.jobs.tick(1.0)
-		t += 1.0
-	sim.refresh_economy()
-	var net: float = maxf(0.0, sim.income_month - sim.upkeep_month)
-	var hours: float = report.counted / 3600.0
-	var hit := 1.0
-	var after := net
-	if sim.subscribers.size() >= 6 and sim.incidents.active.is_empty() \
-			and sim.rng.randf() < 1.0 - exp(-B.OFFLINE_INCIDENT_CHANCE_PER_H * hours * 1.5):
-		hit = sim.rng.randf_range(0.2, 0.95)
-		report.incident = sim.incidents.spawn_random({"storm": sim.weather == "storm",
-			"blizzard": sim.weather == "blizzard", "frost": sim.season() == 3})
-		sim.refresh_economy()
-		after = maxf(0.0, sim.income_month - sim.upkeep_month)
-	var months: float = report.counted / B.MONTH_S * B.OFFLINE_EFFICIENCY
-	var full := net * months
-	report.earned = net * months * hit + after * months * (1.0 - hit)
-	report.lost = full - report.earned
-	sim.requests.clear()
-	if report.earned > 0.0:
-		sim.earn(report.earned, "Przychód offline")
-	return report
-
-
-func _has_builds(sim: RefCounted) -> bool:
-	for c in sim.jobs.crews:
-		if not c.job.is_empty():
-			return true
-	return not sim.jobs.queue.is_empty()
+	return true

@@ -15,6 +15,11 @@ var preview := PackedVector2Array()
 var preview_ok := true
 var picked := 0
 var picked_cable := 0
+## Wezly wyroznione razem z kablami; pusty slownik: bez wyroznienia.
+var focus_nodes := {}
+var focus_on := false
+var preview_to := ""
+var _taken: Array = []
 var hidden_incident := 0
 var _t := 0.0
 var _floats: Array = []
@@ -78,14 +83,19 @@ func _draw() -> void:
 		var pts := PackedVector2Array()
 		for v in preview:
 			pts.append(to_screen(v))
-		draw_polyline(pts, Color(0, 0, 0, 0.4), 9.0, true)
-		draw_polyline(pts, Color(S.CYAN if preview_ok else S.RED, 0.95), 4.5, true)
+		draw_polyline(pts, Color(0.03, 0.07, 0.12, 0.75), 11.0, true)
+		_dashes(pts, Color.WHITE if preview_ok else Color("ffd34d"))
+		var end := pts[pts.size() - 1]
+		for r in [15.0 + sin(_t * 4.0) * 2.0, 7.0]:
+			draw_arc(end, r, 0.0, TAU, 32, Color.WHITE, 3.5, true)
+			draw_arc(pts[0], r, 0.0, TAU, 32, Color.WHITE, 3.5, true)
 	if picked_cable != 0 and sim.graph.edges.has(picked_cable):
 		var e: Dictionary = sim.graph.edges[picked_cable]
 		var line := PackedVector2Array()
 		for v in e.path:
 			line.append(to_screen(v, 6.5 if e.medium == B.Medium.AERIAL else 0.0))
 		draw_polyline(line, Color(1, 1, 1, 0.35 + 0.2 * sin(_t * 4.0)), 13.0, true)
+	_taken.clear()
 	_draw_places(screen)
 	_draw_pois(screen)
 	if zoom > 1.0:
@@ -123,8 +133,9 @@ func _draw_pois(screen: Rect2) -> void:
 		if zoom < [99.0, 4.2, 2.3, 1.5][p.weight]:
 			continue
 		var q := to_screen(p.pos, 13.0)
-		if screen.has_point(q):
-			plate(q, p.name, 16, Color("f7f3e8"), Color("2b3a48"), Color(0.17, 0.23, 0.28, 0.35))
+		# Pod znacznikami klientow i ofert, zeby nazwa byla czytelna.
+		if screen.has_point(q) and not sim.contracts.offers.keys().any(func(id: int) -> bool: return offer_point(id).distance_to(q) < 70.0):
+			plate(q + Vector2(0, 30), p.name, 16, Color("f7f3e8"), Color("2b3a48"), Color(0.17, 0.23, 0.28, 0.35))
 
 
 func _draw_clients(screen: Rect2) -> void:
@@ -141,6 +152,9 @@ func _draw_clients(screen: Rect2) -> void:
 			col = S.RED
 		elif n.rerouted or n.margin < B.WEAK_MARGIN_DB or s.sat < 45.0:
 			col = Color("e09a1e")
+		if focus_on and not focus_nodes.has(n.id):
+			draw_circle(p, 4.0, Color(col, 0.45), true, -1.0, true)
+			continue
 		if s.has("big"):
 			badge(p, "contract" if n.online else "close", maxf(r, 10.0) + 3.0, Color("7a4fc0") if n.online else S.RED, Color.WHITE)
 		elif r < 8.0:
@@ -151,13 +165,15 @@ func _draw_clients(screen: Rect2) -> void:
 			var info := "%d/%d mieszkań" % [s.units, s.total]
 			if not s.wait.is_empty():
 				info += " · czeka %d" % s.wait.size()
+			var iw := S.F_SEMI.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 22.0
+			_taken.append(Rect2(p + Vector2(-iw * 0.5, -r - 27), Vector2(iw, 27)))
 			plate(p + Vector2(0, -r - 14), info, 17, Color(S.NAVY, 0.94), S.AMBER if not s.wait.is_empty() else S.TEXT)
 
 
 func _draw_devices(screen: Rect2) -> void:
-	for n in sim.graph.nodes.values():
-		if n.kind == B.Kind.CLIENT:
-			continue
+	var list: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT)
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.kind < b.kind)
+	for n in list:
 		var tall: float = {B.Kind.HUB: 25.0, B.Kind.POP: 19.0}.get(n.kind, 14.0)
 		var p := to_screen(n.pos, tall)
 		if not screen.has_point(p):
@@ -168,15 +184,28 @@ func _draw_devices(screen: Rect2) -> void:
 			continue
 		var total: int = sim.graph.ports_total(n)
 		var used: int = sim.graph.ports_used(n.id)
-		var label: String = n.name if big else "1:%d   %d/%d" % [total, used, total]
+		var label: String = n.name if big else "%s   %d/%d" % [n.name, used, total]
 		var border := S.LINE
-		if not n.online:
+		var boosts: bool = n.kind == B.Kind.POP and not n.down and not sim.graph.boosted_by(n.id).is_empty()
+		if not n.online and not boosts:
 			border = S.RED
 		elif picked == n.id:
 			border = S.CYAN
 		elif used >= total:
 			border = S.AMBER
-		plate(p, label, 20 if big else 17, Color(S.NAVY, 0.92), S.TEXT if n.online else Color("ff9d97"), border)
+		var fs := 20 if big else 17
+		var w := S.F_SEMI.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 22.0
+		for up in 4:
+			var r := Rect2(p - Vector2(w * 0.5, fs * 0.8), Vector2(w, fs * 1.6))
+			if not _taken.any(func(o: Rect2) -> bool: return o.intersects(r)):
+				break
+			p.y -= 30.0
+		_taken.append(Rect2(p - Vector2(w * 0.5, fs * 0.8), Vector2(w, fs * 1.6)))
+		var faded: bool = focus_on and not focus_nodes.has(n.id) and picked != n.id
+		if faded and not big:
+			plate(p, label, fs, Color(S.NAVY, 0.45), Color(S.TEXT, 0.45), Color(border, 0.4))
+		else:
+			plate(p, label, fs, Color(S.NAVY, 0.92), S.TEXT if n.online or boosts else Color("ff9d97"), border)
 
 
 func _draw_work(screen: Rect2) -> void:
@@ -260,3 +289,22 @@ func _draw_offers() -> void:
 		var total := B.BIG_OFFER_S if o.state == "new" else B.BIG_BUILD_S
 		draw_arc(p, 23.0, -PI / 2, -PI / 2 + TAU * clampf((o.until - sim.time_s) / total, 0.0, 1.0), 30, S.AMBER, 3.5, true)
 		plate(p + Vector2(0, 38), o.name + (" · umowa" if o.state == "new" else " · podłącz"), 17, Color(S.NAVY, 0.94), Color("e2d0ff"))
+
+
+## Przerywana linia plynaca od mufy do domu.
+func _dashes(pts: PackedVector2Array, col: Color) -> void:
+	const ON := 16.0
+	const ALL := 27.0
+	var at := -fmod(_t * 30.0, ALL)
+	for i in range(1, pts.size()):
+		var a := pts[i - 1]
+		var l := a.distance_to(pts[i])
+		if l < 0.01:
+			continue
+		var d := (pts[i] - a) / l
+		var x := at
+		while x < l:
+			if x + ON > 0.0:
+				draw_line(a + d * maxf(x, 0.0), a + d * minf(x + ON, l), col, 5.0, true)
+			x += ALL
+		at = x - l - (ALL if x - ALL + ON > l else 0.0)

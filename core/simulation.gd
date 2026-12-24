@@ -422,7 +422,7 @@ func _tick_requests(dt: float) -> void:
 	_request_t -= dt * (2.2 if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3)
 	if _request_t > 0.0:
 		return
-	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.08 + client_units / 120.0)
+	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.06 + client_units / 200.0)
 	if requests.size() < max_requests():
 		spawn_request()
 
@@ -499,7 +499,7 @@ func sync_demand(s: Dictionary) -> void:
 
 
 func max_requests() -> int:
-	return mini(B.MAX_REQUESTS + level + client_units / B.REQUESTS_PER_CLIENTS, B.REQUESTS_CAP)
+	return mini(B.MAX_REQUESTS + level / 2 + client_units / B.REQUESTS_PER_CLIENTS, B.REQUESTS_CAP)
 
 
 func spawn_request() -> int:
@@ -509,9 +509,12 @@ func spawn_request() -> int:
 			sources.append(n)
 	if sources.is_empty() or world == null:
 		return 0
-	for attempt in 4:
-		var src: Dictionary = sources[rng.randi() % sources.size()]
-		var near: Array = world.clients_near(src.pos, B.REQUEST_RANGE_M * (0.45 if attempt < 2 else 1.0))
+	var ready: Array = sources.filter(func(n: Dictionary) -> bool: return B.SPLIT_PORTS.has(int(n.kind)) and graph.ports_free(n.id) > 0)
+	var close := not ready.is_empty() and rng.randf() < B.REQUEST_NEAR_SHARE
+	for attempt in 7:
+		var local := close and attempt < 3
+		var src: Dictionary = ready[rng.randi() % ready.size()] if local else sources[rng.randi() % sources.size()]
+		var near: Array = world.clients_near(src.pos, B.REQUEST_NEAR_M if local else B.REQUEST_RANGE_M * (0.45 if attempt < 5 else 1.0))
 		var free := near.filter(func(id: int) -> bool:
 			return not subscribers.has(id) and not requests.has(id) and not pending.has(id) and not contracts.offers.has(id) \
 				and world.clients[id].region in unlocked)

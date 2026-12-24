@@ -80,7 +80,7 @@ func _build_top(safe: Vector4) -> void:
 		name_box, _stat("money", "money", S.GREEN, ""), _stat("clients", "people", S.CYAN, "klienci"),
 		_stat("load", "speed", S.CYAN, "obciążenie"), _stat("sat", "smile", S.AMBER, "zadowolenie"), S.spacer(),
 		_stat("date", "sun", S.AMBER, ""),
-	], 20)
+	], 14)
 	m.add_child(h)
 	var speeds := S.row([], 6)
 	for s in [["pause", 0.0], ["play", 1.0], ["fast", 2.0]]:
@@ -295,7 +295,7 @@ func refresh() -> void:
 		if n.kind == B.Kind.HUB:
 			used += n.load
 			cap += sim.graph.capacity_gbps(n)
-	_w.load.text = "%s / %s" % [B.bandwidth_text(used), B.bandwidth_text(cap)] if cap > 0.0 else "brak HUB"
+	_w.load.text = _load_text(used, cap) if cap > 0.0 else "brak HUB"
 	_w.sat.text = "%d%%" % int(sim.satisfaction)
 	_w.date.text = "%s, mies. %d" % [B.SEASONS[sim.season()], sim.month()]
 	var minutes := int(sim.hour() * 60.0) / 10 * 10
@@ -361,3 +361,12 @@ func _refresh_alerts() -> void:
 
 func set_playing(on: bool) -> void:
 	visible = on
+
+
+## Krotko: "6.3 / 10 Gbps", zeby pasek miescil sie na telefonie.
+func _load_text(used: float, cap: float) -> String:
+	if used < 1.0:
+		return "%s / %s" % [B.bandwidth_text(used).replace(" ", "\u00a0"), B.bandwidth_text(cap).replace(".0", "")]
+	if cap >= 1000.0:
+		return "%s / %s" % [B.bandwidth_text(used), B.bandwidth_text(cap)]
+	return "%.1f / %s" % [used, B.bandwidth_text(cap).replace(".0", "")]

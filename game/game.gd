@@ -168,10 +168,8 @@ func _safe_insets() -> Vector4:
 
 func begin(mode: int, company: String) -> void:
 	play("connect")
-	var report := {}
 	if mode < 0:
-		report = save.load_into(sim, Time.get_unix_time_from_system())
-		if report.is_empty():
+		if not save.load_into(sim):
 			mode = B.Mode.CALM
 			hud.toast("Zapis był uszkodzony. Zaczynamy od nowa.", "bad")
 	if mode >= 0:
@@ -202,8 +200,6 @@ func begin(mode: int, company: String) -> void:
 	fly_to(hub[0].pos if not hub.is_empty() else map.regions[0].center, 3.0)
 	if hub.is_empty():
 		hud.hint("Wybierz HUB na dole i wskaż miejsce przy drodze")
-	if report.get("counted", 0.0) >= 30.0:
-		dialogs.offline(report)
 	if sim.map_refund > 0.0:
 		hud.toast("Poprawiliśmy mapę: część budynków to stodoły. Zwrot %s." % B.money_text(sim.map_refund), "good")
 		sim.map_refund = 0.0
@@ -224,7 +220,8 @@ func _connect_sim() -> void:
 			play("error"))
 	sim.client_connected.connect(func(id: int) -> void:
 		play("connect")
-		markers.float_text(map.clients[id].pos, "+%s / mies." % B.money_text(sim.price_of(sim.subscribers[id])), Color("8dff9f")))
+		if sim.price_of(sim.subscribers[id]) > 0.0:
+			markers.float_text(map.clients[id].pos, "+%s / mies." % B.money_text(sim.price_of(sim.subscribers[id])), Color("8dff9f")))
 	sim.flats_changed.connect(func(_id: int) -> void: hud.refresh())
 	sim.level_up.connect(func(l: int) -> void:
 		play("level")
@@ -340,8 +337,6 @@ func _notification(what: int) -> void:
 			save_now()
 			if what == NOTIFICATION_WM_CLOSE_REQUEST:
 				get_tree().quit()
-		NOTIFICATION_APPLICATION_RESUMED:
-			_resume()
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			if tool != "":
 				cancel_tool()
@@ -353,19 +348,6 @@ func _notification(what: int) -> void:
 
 
 ## Powrot z tla: dolicza czas od ostatniego zapisu, tak jak po zamknieciu gry.
-func _resume() -> void:
-	if not playing or sim.over:
-		return
-	var d := save.read()
-	if d.is_empty():
-		return
-	var rep := save.apply_offline(sim, Time.get_unix_time_from_system() - float(d.saved_at))
-	if rep.earned > 0.0 or not rep.incident.is_empty():
-		cancel_tool()
-		dialogs.offline(rep)
-	save_now()
-
-
 func _load_config() -> void:
 	var c := ConfigFile.new()
 	if c.load(CONFIG_PATH) == OK:
@@ -455,7 +437,8 @@ func _process(delta: float) -> void:
 		_night = night
 		view.set_night(night)
 		net.set_night(night)
-	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news", "transfer", "repair", "summary"]:
+	_update_focus()
+	if dialogs.kind not in ["settings", "confirm", "guide", "news", "transfer", "repair", "summary"]:
 		sim.tick(minf(delta, 0.25) * speed * B.TIME_SCALE)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:
@@ -604,7 +587,7 @@ func _tap(p: Vector2) -> void:
 		dialogs.node(node)
 	else:
 		var c := map.nearest_client(world, 14.0)
-		var line := _pick_cable(p)
+		var line := _pick_cable(p) if not view.show_consents else 0
 		var own: bool = c != 0 and sim.subscribers.has(c)
 		if line != 0 and (not own or _cable_distance(line, p) < markers.to_screen(map.clients[c].pos, 3.0).distance_to(p) * 0.6):
 			open_cable_card(line)
@@ -735,21 +718,32 @@ func _aim(kind: int, world: Vector2) -> void:
 	if B.SPLIT_PORTS.has(kind):
 		_aim_mufa(kind, world)
 		return
-	var road := planner.nearest_road(world, 140.0, 4)
-	if road.is_empty():
+	var spot := _road_spot(kind, world)
+	if spot.is_empty():
 		hud.toast("Tu nie ma drogi. Wskaż miejsce bliżej drogi.", "warn")
 		return
+	_place = {"kind": kind, "pos": spot.pos, "region": spot.region}
+	net.ghost = {"kind": kind, "pos": spot.pos, "ok": spot.ok}
+	net.refresh()
+	play("tap")
+	dialogs.placement(kind, spot.ok, spot.reason)
+
+
+func _road_spot(kind: int, world: Vector2) -> Dictionary:
+	var road := planner.nearest_road(world, 140.0, 4)
+	if road.is_empty():
+		return {}
 	var side: Vector2 = world - road.point
 	if side.length() < 0.5:
 		side = Vector2(1, 0.4)
 	side = side.normalized()
-	var clear := 13.0 if kind == B.Kind.HUB else (9.0 if kind == B.Kind.POP else 0.0)
+	var clear := 13.0 if kind == B.Kind.HUB else 9.0
 	var pos := Vector2.ZERO
 	var ok := false
 	for extra in [0.0, 5.0, 10.0]:
 		for dir in [side, -side]:
 			pos = road.point + dir * (PLACE_OFFSET[kind] + extra)
-			ok = clear == 0.0 or map.clients_near(pos, clear).is_empty()
+			ok = map.clients_near(pos, clear).is_empty()
 			for n in sim.graph.nodes.values():
 				if n.kind != B.Kind.CLIENT and n.pos.distance_to(pos) < 6.0 + clear:
 					ok = false
@@ -762,11 +756,27 @@ func _aim(kind: int, world: Vector2) -> void:
 	if not region in sim.unlocked:
 		ok = false
 		reason = "Ten obszar jest jeszcze zablokowany."
-	_place = {"kind": kind, "pos": pos, "region": region}
-	net.ghost = {"kind": kind, "pos": pos, "ok": ok}
-	net.refresh()
-	play("tap")
-	dialogs.placement(kind, ok, reason)
+	return {"pos": pos, "ok": ok, "reason": reason, "region": region}
+
+
+## Ustawia podglad stacji POP w wolnym miejscu przy mufie, tak zeby na pewno ja wzmocnila.
+func place_pop_near(mufa: int) -> void:
+	var at: Vector2 = sim.graph.nodes[mufa].pos
+	cancel_tool()
+	tool = "pop"
+	hud.set_tool(tool)
+	hud.hint("POP wzmocni mufy w kole. Dotknij mapy, żeby zmienić miejsce")
+	for r in [15.0, 30.0, 50.0, 70.0, 90.0]:
+		for i in 8:
+			var spot := _road_spot(B.Kind.POP, at + Vector2.from_angle(i * TAU / 8.0) * r)
+			if not spot.is_empty() and spot.ok and spot.pos.distance_to(at) < B.POP_RANGE_M - 5.0:
+				_place = {"kind": B.Kind.POP, "pos": spot.pos, "region": spot.region}
+				net.ghost = {"kind": B.Kind.POP, "pos": spot.pos, "ok": true}
+				net.refresh()
+				fly_to(spot.pos, minf(camera.zoom.x, 2.4))
+				dialogs.placement(B.Kind.POP, true, "")
+				return
+	_aim(B.Kind.POP, at)
 
 
 func confirm_placement() -> void:
@@ -781,9 +791,15 @@ func confirm_placement() -> void:
 	if p.kind == B.Kind.HUB:
 		hud.toast("Centrala działa. Poczekaj na zgłoszenia i zawieś przy nich mufę na słupie.", "good")
 		return
+	var helped: Array = sim.graph.boosted_by(id) if p.kind == B.Kind.POP else []
+	if not helped.is_empty():
+		hud.toast("POP działa i wzmacnia: %s. Kabel nie jest potrzebny." % dialogs.names_of(helped), "good")
+		markers.picked = id
+		dialogs.node(id)
+		return
 	var src := _best_source(id)
 	if src == 0:
-		hud.toast("Teraz połącz mufę kablem." if free_source_exists() else "HUB nie ma wolnych portów. Dotknij go i rozbuduj.", "warn")
+		hud.toast("Teraz połącz %s kablem." % sim.graph.nodes[id].name if free_source_exists() else "HUB nie ma wolnych portów. Dotknij go i rozbuduj.", "warn")
 		return
 	_open_cable(src, id)
 
@@ -803,8 +819,8 @@ func _best_source(id: int) -> int:
 		if n.id == id or n.kind == B.Kind.CLIENT or sim.graph.ports_free(n.id) < 1 or not sim.graph.has_feed(n.id):
 			continue
 		var d: float = n.pos.distance_to(pos)
-		var after: float = sim.graph.predict_margin(n.id, d * 1.3) - sim.graph.pass_loss_db(sim.graph.nodes[id].kind)
-		if after < 1.0:
+		var after: float = sim.graph.margin_after(n.id, d * 1.3, id)
+		if after < 1.0 and sim.graph.nodes[id].kind != B.Kind.POP or after < 0.0:
 			continue
 		if n.kind in [B.Kind.SPLIT8, B.Kind.SPLIT16]:
 			d *= 1.6
@@ -864,7 +880,7 @@ func _open_cable(x: int, y: int) -> void:
 	var own := _own_parcels([a.pos, b.pos])
 	var job := {"title": "Kabel %s → %s" % [a.name, ("blok" if b.block else "duży klient") if b.kind == B.Kind.CLIENT else b.name], "icon": "cable", "index": 0, "a": a.pos, "b": b.pos, "own": own,
 		"drop": false, "variants": _variants(a.pos, b.pos, false, own, []),
-		"margin": func(l: float) -> float: return sim.graph.predict_margin(plan.a, l) - sim.graph.pass_loss_db(b.kind),
+		"margin": func(l: float) -> float: return sim.graph.margin_after(plan.a, l, plan.b),
 		"note": "To będzie linia zapasowa na wypadek awarii." if plan.standby else "",
 		"extra": [["Inny węzeł", func() -> void: start_cable_from(y)]],
 		"confirm": func(r: Dictionary) -> void:
@@ -938,38 +954,82 @@ func find_detour(job: Dictionary) -> void:
 
 # --- zgloszenia i awarie ---
 
-func open_request(id: int) -> void:
+## Mufy, z ktorych da sie podlaczyc ten budynek, od najlepszej, oraz blizsze pominiete z powodem.
+func _mufa_options(id: int) -> Dictionary:
+	var c: Dictionary = map.clients[id]
+	var near: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool:
+		return (B.SPLIT_PORTS.has(int(n.kind)) or c.kind == 1 and n.kind != B.Kind.CLIENT) and n.pos.distance_to(c.pos) <= B.MAX_DROP_M)
+	near.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.pos.distance_to(c.pos) < q.pos.distance_to(c.pos))
+	var list: Array = []
+	var skipped: Array = []
+	for n in near:
+		var d: float = n.pos.distance_to(c.pos)
+		var why := ""
+		if not n.online:
+			why = "nie ma sygnału"
+		elif sim.graph.ports_free(n.id) < 1:
+			why = "ma zajęte wszystkie porty"
+		elif sim.graph.predict_margin(n.id, d) < 0.0:
+			why = "ma za słaby sygnał"
+		if why != "":
+			skipped.append({"node": n, "why": why, "d": d})
+			continue
+		var own := _own_parcels([n.pos])
+		own.append(c.parcel)
+		var vs := _variants(n.pos, c.pos, true, own, []).filter(func(v: Dictionary) -> bool:
+			return v.length <= B.MAX_DROP_M and sim.graph.predict_margin(n.id, v.length) >= 0.0)
+		if vs.is_empty():
+			continue
+		var score := INF
+		for v in vs:
+			score = minf(score, v.length + 15.0 * sim.consents.missing(v.parcels, v.medium).size())
+		if sim.graph.predict_margin(n.id, d) < B.WEAK_MARGIN_DB:
+			score += 60.0
+		list.append({"node": n, "vs": vs, "own": own, "score": score, "d": d})
+		if list.size() == 5:
+			break
+	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.score < q.score)
+	if not list.is_empty():
+		var chosen: float = list[0].d
+		skipped = skipped.filter(func(s: Dictionary) -> bool: return s.d < chosen - 5.0)
+	return {"list": list, "skipped": skipped}
+
+
+## Najtanszy wariant, liczac kazda brakujaca zgode jak dodatkowy koszt.
+func _cheapest(vs: Array) -> int:
+	var best := 0
+	var low := INF
+	for i in vs.size():
+		var cost: float = Simulation.route_cost(vs[i]) + 250.0 * sim.consents.missing(vs[i].parcels, vs[i].medium).size()
+		if cost < low:
+			low = cost
+			best = i
+	return best
+
+
+func open_request(id: int, turn := 0) -> void:
 	play("tap")
 	cancel_tool()
 	var c: Dictionary = map.clients[id]
-	var best := {}
-	var near: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool:
-		return (B.SPLIT_PORTS.has(int(n.kind)) or c.kind == 1 and n.kind != B.Kind.CLIENT) and n.online and sim.graph.ports_free(n.id) > 0 \
-			and n.pos.distance_to(c.pos) <= B.MAX_DROP_M)
-	near.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.pos.distance_to(c.pos) < q.pos.distance_to(c.pos))
-	for n in near.slice(0, 4):
-		var own := _own_parcels([n.pos])
-		own.append(c.parcel)
-		var vs := _variants(n.pos, c.pos, true, own, []).filter(func(v: Dictionary) -> bool: return v.length <= B.MAX_DROP_M)
-		if vs.is_empty() or sim.graph.predict_margin(n.id, vs[0].length) < 0.0:
-			continue
-		if best.is_empty() or vs[0].length < best.vs[0].length:
-			best = {"node": n, "vs": vs, "own": own}
-	if best.is_empty():
-		dialogs.no_splitter(id)
+	var found := _mufa_options(id)
+	if found.list.is_empty():
+		dialogs.no_splitter(id, found.skipped)
 		markers.picked = 0
 		return
+	var best: Dictionary = found.list[turn % found.list.size()]
 	var node: Dictionary = best.node
 	var plan: Dictionary = B.PLANS[sim.requests[id].plan]
 	var fake := {"plan": sim.requests[id].plan, "units": 1, "kind": c.kind}
 	markers.picked = node.id
 	show_route({
-		"title": "Podłącz klienta", "icon": "wifi", "index": 0, "variants": best.vs, "own": best.own, "drop": true,
+		"title": "Podłącz do " + node.name, "icon": "wifi", "index": _cheapest(best.vs), "variants": best.vs, "own": best.own, "drop": true,
 		"a": node.pos, "b": c.pos,
 		"note": "Blok, %d mieszkań. W piwnicy stanie szafa serwerowa za %s, a mieszkania podłączysz potem po kolei." % [
 			c.units, B.money_text(B.CABINET_COST[0])] if c.kind == 1 else "Działka %s, pakiet %s, %s / mies.%s" % [str(c.parcel).get_slice(".", 2), plan.name,
 			B.money_text(sim.price_of(fake)) + (" (cennik + 23% VAT)" if c.kind in B.VAT_KINDS else ""), " Pierwsze %d mies. za darmo." % B.FREE_MONTHS if sim.requests[id].free else ""],
+		"hint": "Bliżej jest %s, ale %s." % [found.skipped[0].node.name, found.skipped[0].why] if turn == 0 and not found.skipped.is_empty() else "",
 		"margin": func(l: float) -> float: return sim.graph.predict_margin(node.id, l),
+		"extra": [["Inna mufa", func() -> void: open_request(id, turn + 1)]] if found.list.size() > 1 else [],
 		"confirm": func(r: Dictionary) -> void:
 			if sim.connect_client(id, node.id, r) != 0:
 				play("build")
@@ -1127,7 +1187,7 @@ func start_rebuild(id: int, turn := 0) -> void:
 		"title": "Przebudowa kabla", "icon": "cable", "index": 0, "variants": vs, "own": own, "drop": drop, "a": a.pos, "b": b.pos,
 		"credit": sim.salvage_of(id),
 		"note": "Od: %s. Stary kabel działa, dopóki nowy nie jest gotowy." % a.name,
-		"margin": func(l: float) -> float: return sim.graph.predict_margin(a.id, l) - sim.graph.pass_loss_db(b.kind),
+		"margin": func(l: float) -> float: return sim.graph.margin_after(a.id, l, b.id),
 		"extra": [["Inna mufa", func() -> void: start_rebuild(id, turn + 1)]] if sources.size() > 1 else [],
 		"confirm": func(r: Dictionary) -> void:
 			if sim.rebuild_cable(id, a.id, r) != 0:
@@ -1175,3 +1235,41 @@ func connect_big(id: int, turn := 0) -> void:
 				play("build")
 				cancel_tool(),
 	})
+
+
+# --- wyroznianie kabli ---
+
+var _focus_key := ""
+
+
+## Przy wyborze trasy cala siec przygasa. Po dotknieciu mufy swieca tylko jej kable i droga do centrali.
+func _update_focus() -> void:
+	var key := ""
+	if markers.preview.size() > 1:
+		key = "trasa%d" % markers.picked
+	elif markers.picked != 0 and dialogs.kind == "node" and sim.graph.nodes.has(markers.picked):
+		key = "%d.%d" % [markers.picked, sim.graph.adjacency[markers.picked].size()]
+	if key == _focus_key:
+		return
+	_focus_key = key
+	markers.focus_nodes = {}
+	markers.focus_on = key != ""
+	if key == "":
+		net.set_focus({})
+		return
+	var f := {"edges": {}, "pops": []}
+	if not key.begins_with("trasa"):
+		var g: RefCounted = sim.graph
+		var id := markers.picked
+		for n in g.path_from_hub(id):
+			markers.focus_nodes[n] = true
+			if g.nodes[n].feed != 0:
+				f.edges[g.nodes[n].feed] = true
+		for eid in g.adjacency[id]:
+			f.edges[eid] = true
+			markers.focus_nodes[g.other_end(g.edges[eid], id)] = true
+		if g.nodes[id].kind == B.Kind.POP:
+			f.pops = [id]
+			for m in g.boosted_by(id):
+				markers.focus_nodes[m] = true
+	net.set_focus(f)

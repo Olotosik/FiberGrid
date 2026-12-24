@@ -51,8 +51,9 @@ func _init() -> void:
 	test_staff()
 	test_services()
 	test_goals()
+	test_requests()
 	test_modes()
-	test_save_and_offline()
+	test_save()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -81,20 +82,44 @@ func test_graph_loss() -> void:
 	link(g, hub, s8, 1000)
 	near(g.nodes[s8].loss, 0.35 + 0.2 + 0.5, "1 km kabla, 2 spawy, złącze")
 	link(g, s8, s16, 500)
-	near(g.nodes[s16].loss, 1.05 + 10.5 + 0.175 + 0.1 + 0.5, "za splitterem 1:8")
+	near(g.nodes[s16].loss, 1.05 + 3.0 + 0.175 + 0.1 + 0.5, "przelot przez mufę 1:8 zabiera tylko 3 dB")
 	link(g, s16, c, 100)
-	ok(g.nodes[c].online, "kaskada 8+16 mieści się w budżecie")
-	ok(g.nodes[c].margin < B.WEAK_MARGIN_DB, "kaskada 8+16 ma mały zapas")
-	var s8b := g.add_node(B.Kind.SPLIT8, Vector2.ZERO)
-	link(g, s16, s8b, 100)
-	var c2 := g.add_node(B.Kind.CLIENT, Vector2.ZERO)
-	link(g, s8b, c2, 50)
-	ok(not g.nodes[c2].online, "trzy splittery w kaskadzie przekraczają 28 dB")
-	var pop := g.add_node(B.Kind.POP, Vector2.ZERO)
-	link(g, hub, pop, 8000)
-	var s := g.add_node(B.Kind.SPLIT16, Vector2.ZERO)
-	link(g, pop, s, 1000)
-	near(g.nodes[s].loss, 1.05, "POP odnawia sygnał")
+	ok(g.nodes[c].margin > 5.0, "dom za dwiema mufami ma dobry sygnał")
+	# Lancuch muf: kilka dziala, ale nie bez konca.
+	var last := s8
+	var good := 1
+	var chain := [s8]
+	for i in 9:
+		var m := g.add_node(B.Kind.SPLIT8, Vector2(0, 1000 + 300 * i))
+		link(g, last, m, 200)
+		if g.nodes[m].online and g.house_margin(m) >= B.WEAK_MARGIN_DB:
+			good += 1
+		last = m
+		chain.append(m)
+	ok(good >= 4 and good <= 6, "dobry sygnał na %d mufach z rzędu" % good)
+	ok(g.house_margin(last) < 0.0, "bardzo długi łańcuch nie działa")
+	# POP bez kabla wzmacnia mufy w promieniu, a dalsze korzystaja za nimi.
+	var weak: int = chain[5]
+	var before := g.house_margin(weak)
+	var far := g.add_node(B.Kind.POP, g.nodes[weak].pos + Vector2(B.POP_RANGE_M + 5, 0))
+	g.recompute()
+	ok(is_equal_approx(g.house_margin(weak), before) and g.boosted_by(far).is_empty(), "POP poza zasięgiem nie pomaga")
+	g.nodes[far].pos = g.nodes[weak].pos + Vector2(40, 0)
+	g.recompute()
+	ok(g.house_margin(weak) > 15.0 and g.boosted_by(far) == [weak], "POP obok sam wzmacnia mufę, bez kabla (%.1f → %.1f)" % [before, g.house_margin(weak)])
+	ok(g.house_margin(last) > 0.0 and g.pops_for(weak) == [far], "mufy za wzmocnioną też zyskują")
+	g.nodes[far].down = true
+	g.recompute()
+	ok(is_equal_approx(g.house_margin(weak), before), "wyłączony POP nie wzmacnia")
+	g.nodes[far].down = false
+	g.nodes[far].pos = Vector2(9000, 9000)
+	link(g, weak, far, 20)
+	ok(g.house_margin(weak) > 15.0, "POP podłączony kablem za mufą też ją wzmacnia")
+	var alone := g.add_node(B.Kind.SPLIT8, Vector2(5000, 0))
+	var near_pop := g.add_node(B.Kind.POP, Vector2(5010, 0))
+	g.recompute()
+	ok(not g.nodes[alone].online and not g.nodes[near_pop].online, "mufa bez kabla nie dostaje sygnału znikąd")
+	near(g.margin_after(hub, 500, s8), 28.0 - (0.175 + 0.1 + 0.5) - 10.5 - (0.021 + 0.1 + 0.5), "prognoza dla nowej mufy")
 
 
 func test_ports_and_roles() -> void:
@@ -707,6 +732,28 @@ func test_goals() -> void:
 	ok(not t.over, "można grać dalej")
 
 
+func test_requests() -> void:
+	var s := new_sim(B.Mode.CALM)
+	var want := {1: 2, 2: 3, 4: 4, 6: 5}
+	for l in want:
+		s.level = l
+		s.client_units = 100
+		ok(s.max_requests() == want[l], "poziom %d: najwyżej %d zgłoszeń" % [l, want[l]])
+	var spot := map.nearest_pole(map.regions[0].center, 300.0)
+	var hub: int = s.graph.add_node(B.Kind.HUB, spot.pos + Vector2(0, 300))
+	var m: int = s.graph.add_node(B.Kind.SPLIT8, spot.pos)
+	wire(s.graph, hub, m)
+	var close := 0
+	var all := 0
+	for i in 60:
+		var id: int = s.spawn_request()
+		if id != 0:
+			all += 1
+			close += int(map.clients[id].pos.distance_to(spot.pos) <= B.REQUEST_NEAR_M)
+			s.requests.erase(id)
+	ok(all > 40 and close > all * 0.6, "większość zgłoszeń przychodzi blisko muf (%d z %d)" % [close, all])
+
+
 func test_modes() -> void:
 	var s := new_sim(B.Mode.HARD)
 	near(s.money, 35000, "kwota startowa w trudnym")
@@ -728,7 +775,7 @@ func test_modes() -> void:
 	ok(c.money > 8000.0, "gmina ratuje tryb spokojny")
 
 
-func test_save_and_offline() -> void:
+func test_save() -> void:
 	var s := new_sim(B.Mode.CALM)
 	s.place_node(B.Kind.HUB, planner.nearest_road(map.regions[0].center, 200, 3).point, 0)
 	autoplay(s, 900)
@@ -737,10 +784,10 @@ func test_save_and_offline() -> void:
 	save.erase()
 	ok(save.save(s, 1000.0), "zapis")
 	var r := new_sim(B.Mode.HARD)
-	var rep := save.load_into(r, 1010.0)
-	ok(rep.earned == 0.0, "10 s przerwy nic nie dolicza")
+	ok(save.load_into(r), "wczytanie")
+	near(r.time_s, s.time_s, "czas gry stoi, gdy gra jest wyłączona", 0.01)
 	ok(r.subscribers.size() == s.subscribers.size() and r.graph.edges.size() == s.graph.edges.size(), "stan wczytany")
-	near(r.money, s.money, "pieniądze", 1.0)
+	near(r.money, s.money, "pieniądze bez zmian po przerwie", 0.01)
 	near(r.income_month, s.income_month, "przychód po wczytaniu", 1.0)
 	ok(r.graph.online_clients() == s.graph.online_clients(), "ta sama liczba klientów online")
 	var code := save.export_code()
@@ -749,27 +796,12 @@ func test_save_and_offline() -> void:
 	other.path = "user://test_import.json"
 	ok(other.import_code("  " + code + "\n"), "import zapisu")
 	var moved := new_sim(B.Mode.HARD)
-	other.load_into(moved, 1010.0)
+	other.load_into(moved)
 	ok(moved.subscribers.size() == s.subscribers.size() and moved.company == s.company, "przeniesiona gra jest taka sama")
 	for bad in ["", "abc", "FIBERGRID1:%%%", "FIBERGRID1:AAAA", code.left(200)]:
 		ok(not other.import_code(bad), "odrzuca zły kod")
 	ok(not other.read().is_empty(), "zły kod nie psuje zapisu")
 	other.erase()
-	var hits := 0
-	var cap := 0.0
-	for k in 40:
-		var q := new_sim(B.Mode.CALM)
-		q.rng.seed = k
-		var o := save.load_into(q, 1000.0 + 50.0 * 3600.0)
-		near(o.counted, 7200.0, "limit 2 godzin")
-		cap = maxf(cap, o.earned)
-		if not o.incident.is_empty():
-			hits += 1
-			ok(o.lost >= 0.0, "awaria nie zwiększa zarobku")
-	ok(hits > 5 and hits < 38, "awarie offline zdarzają się czasem (%d/40)" % hits)
-	ok(cap > 0.0, "jest przychód offline")
-	print("  offline maks.: ", B.money_text(cap))
-	ok(save.load_into(new_sim(0), 500.0).earned == 0.0, "cofnięty zegar nic nie daje")
 	var f := FileAccess.open(save.path, FileAccess.WRITE)
 	f.store_string("{uszkodzony")
 	f.close()

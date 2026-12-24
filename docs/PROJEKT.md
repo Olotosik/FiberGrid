@@ -19,7 +19,9 @@
 - **Ekipy:** słupowa, ziemna i serwisowa. Dyspozytor od poziomu 5 sam wysyła serwis.
 - **Awarie:** koparka, zerwana linia, śnieżyca, kuna, przeciążenie. Naprawa albo przekierowanie na linię zapasową.
 - **Pakiety:** 49, 59, 69 i 99 zł, odblokowywane poziomami. Miesiąc w grze trwa 2,5 minuty.
-- **Offline:** najwyżej 2 godziny, z wydajnością 50%, żeby gra nie przechodziła się sama. Może wydarzyć się jedna awaria.
+- **Czas:** gra toczy się tylko wtedy, gdy jest włączona. Nie ma przychodu ani awarii offline.
+- **Sygnał:** do domu dochodzi pełna strata splittera (`SPLIT_LOSS`), a na przelocie do następnej mufy tylko `CHAIN_LOSS`, więc działa 4-6 muf z rzędu. POP wzmacnia bez kabla wszystkie mufy w promieniu `POP_RANGE_M`.
+- **Zgłoszenia:** limit 2 + poziom/2, w 80% z okolicy muf z wolnymi portami.
 - **Kable:** dotknięcie kabla otwiera kartę z usunięciem i przebudową. Zwrot to połowa kosztu, a za kabel przed startem prac całość. Przebudowany kabel powstaje obok starego (`replaces`) i zastępuje go po ukończeniu, bez zajmowania drugiego portu.
 - **Duzi klienci:** `core/contracts.gd`. Miejsca z mapy proponują umowy na 12 miesięcy z własnym kablem. Część wymaga linii zapasowej (bez niej płaci połowę). Kary tylko w trybie trudnym.
 - **Tempo:** `Balance.TIME_SCALE` skaluje czas gry przy prędkości 1x i 2x.

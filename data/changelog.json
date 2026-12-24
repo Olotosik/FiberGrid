@@ -1,5 +1,18 @@
 [
   {
+    "id": 11,
+    "date": "24 grudnia 2026",
+    "title": "Mniej bałaganu i prostszy sygnał",
+    "items": [
+      "POP sam wzmacnia wszystkie mufy w swoim kole. Kabel nie jest potrzebny, a stacje, które już masz, działają od razu.",
+      "Mufa za mufą zabiera dużo mniej sygnału. Przy słabym sygnale karta mufy podpowie, co zrobić.",
+      "Zgłoszeń czeka mniej naraz i przychodzą głównie z okolicy Twoich muf.",
+      "Planowana trasa jest biała i przerywana, a reszta sieci przygasa. Dotknij mufy, żeby zobaczyć tylko jej kable.",
+      "Przy podłączaniu domu możesz wybrać inną mufę, a gra mówi, dlaczego pominęła bliższą.",
+      "Gra toczy się tylko wtedy, gdy grasz. Nie ma już przychodu ani awarii, gdy jest wyłączona."
+    ]
+  },
+  {
     "id": 10,
     "date": "24 grudnia 2026",
     "title": "Monterzy, telewizja i osiągnięcia",

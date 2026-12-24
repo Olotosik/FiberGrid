@@ -198,11 +198,93 @@ static func pass_loss_db(kind: int) -> float:
 	return B.SPLIT_LOSS.get(kind, 0.0)
 
 
+## Tlumienie miedzy wejsciem wezla a jego wyjsciem do domu albo do nastepnego urzadzenia.
+func _out_loss(n: Dictionary, to_client: bool) -> float:
+	if n.kind in [B.Kind.HUB, B.Kind.POP]:
+		return 0.0
+	return _loss_at(n) + float((B.SPLIT_LOSS if to_client else B.CHAIN_LOSS).get(int(n.kind), 0.0))
+
+
+## Tlumienie na wejsciu wezla. Gdy sygnal jeszcze (albo chwilowo) nie dochodzi, liczy je z ulozonych kabli.
+func _loss_at(n: Dictionary, depth := 0) -> float:
+	if n.feed != 0 or n.kind == B.Kind.HUB:
+		return n.loss
+	if depth > 40:
+		return 99.0
+	if not pops_for(n.id).is_empty():
+		return B.CONNECTOR_DB
+	for eid in adjacency[n.id]:
+		var e: Dictionary = edges[eid]
+		if e.b == n.id and not e.standby and e.replaces == 0:
+			var up: Dictionary = nodes[e.a]
+			var base := 0.0 if up.kind in [B.Kind.HUB, B.Kind.POP] else _loss_at(up, depth + 1) + float(B.CHAIN_LOSS.get(int(up.kind), 0.0))
+			return base + edge_loss_db(e.length)
+	return 0.0
+
+
+## Stacje POP wzmacniajace te mufe: stojace blisko albo polaczone z nia kablem.
+func pops_for(id: int) -> Array:
+	var out: Array = []
+	var n: Dictionary = nodes[id]
+	if not B.SPLIT_PORTS.has(int(n.kind)):
+		return out
+	for p in nodes.values():
+		if p.kind == B.Kind.POP and not p.down and p.pos.distance_to(n.pos) <= B.POP_RANGE_M:
+			out.append(p.id)
+	for eid in adjacency[id]:
+		var o := other_end(edges[eid], id)
+		if nodes[o].kind == B.Kind.POP and not nodes[o].down and is_passable(edges[eid]) and not o in out:
+			out.append(o)
+	return out
+
+
+## Mufy, ktore wzmacnia ta stacja POP.
+func boosted_by(pop: int) -> Array:
+	var out: Array = []
+	var p: Dictionary = nodes[pop]
+	if p.down:
+		return out
+	for n in nodes.values():
+		if B.SPLIT_PORTS.has(int(n.kind)) and n.pos.distance_to(p.pos) <= B.POP_RANGE_M:
+			out.append(n.id)
+	for eid in adjacency[pop]:
+		var o := other_end(edges[eid], pop)
+		if B.SPLIT_PORTS.has(int(nodes[o].kind)) and is_passable(edges[eid]) and not o in out:
+			out.append(o)
+	return out
+
+
+## Zapas mocy w typowym domu (60 m kabla) podlaczonym do tej mufy.
+func house_margin(id: int) -> float:
+	return predict_margin(id, 60.0)
+
+
+## Zapas dla domow, gdy wezel dst dostanie kabel z wezla source.
+func margin_after(source: int, length_m: float, dst: int) -> float:
+	var d: Dictionary = nodes[dst]
+	if d.kind == B.Kind.CLIENT:
+		return predict_margin(source, length_m)
+	var input := B.OPTICAL_BUDGET_DB - _out_loss(nodes[source], false) - edge_loss_db(length_m)
+	if input < 0.0 or d.kind == B.Kind.POP:
+		return input
+	if not pops_for(dst).is_empty():
+		input = B.OPTICAL_BUDGET_DB - B.CONNECTOR_DB
+	return input - pass_loss_db(d.kind) - edge_loss_db(60.0)
+
+
+## Droga sygnalu od centrali do wezla (razem z nim).
+func path_from_hub(id: int) -> Array:
+	var out := [id]
+	while nodes[id].feed != 0 and out.size() < 60:
+		id = other_end(edges[nodes[id].feed], id)
+		out.push_front(id)
+	return out
+
+
 ## Zapas mocy na koncu nowej linii poprowadzonej z wezla source.
 func predict_margin(source: int, length_m: float) -> float:
 	var n: Dictionary = nodes[source]
-	var base := 0.0 if n.kind in [B.Kind.HUB, B.Kind.POP] else float(n.loss) + pass_loss_db(n.kind)
-	return B.OPTICAL_BUDGET_DB - base - edge_loss_db(length_m)
+	return B.OPTICAL_BUDGET_DB - _out_loss(n, true) - edge_loss_db(length_m)
 
 
 func is_passable(e: Dictionary) -> bool:
@@ -228,6 +310,11 @@ func recompute() -> void:
 	for n in nodes.values():
 		if n.kind == B.Kind.HUB:
 			_heap_push(heap, [0.0, n.id, 0, false])
+	var boosted := {}
+	for n in nodes.values():
+		if n.kind == B.Kind.POP:
+			for id in boosted_by(n.id):
+				boosted[id] = true
 	var done := {}
 	while not heap.is_empty():
 		var item: Array = _heap_pop(heap)
@@ -244,13 +331,15 @@ func recompute() -> void:
 		_order.append(id)
 		if not n.online or n.kind == B.Kind.CLIENT:
 			continue
-		var base := 0.0 if n.kind in [B.Kind.HUB, B.Kind.POP] else float(n.loss) + pass_loss_db(n.kind)
+		if boosted.has(id):
+			n.loss = minf(n.loss, B.CONNECTOR_DB)
+			n.margin = B.OPTICAL_BUDGET_DB - n.loss
 		for eid in adjacency[id]:
 			var e: Dictionary = edges[eid]
 			var o := other_end(e, id)
 			if done.has(o) or not is_passable(e):
 				continue
-			_heap_push(heap, [base + edge_loss_db(e.length) + e.splice_db, o, eid, n.rerouted or e.activated])
+			_heap_push(heap, [_out_loss(n, nodes[o].kind == B.Kind.CLIENT) + edge_loss_db(e.length) + e.splice_db, o, eid, n.rerouted or e.activated])
 	for e in edges.values():
 		e.load = 0.0
 	for i in range(_order.size() - 1, -1, -1):

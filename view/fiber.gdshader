@@ -7,6 +7,7 @@ uniform float dash = 0.0;
 uniform float glow = 1.0;
 uniform float progress = 1.0;
 uniform float length_m = 1.0;
+uniform float fade = 1.0;
 varying vec2 nrm;
 
 void vertex() {
@@ -24,5 +25,5 @@ void fragment() {
 	vec3 c = mix(tint.rgb, vec3(1.0), pulse * core * 0.85);
 	float a = (core * gap + halo * (0.55 + pulse)) * tint.a;
 	a *= mix(0.28, 1.0, step(UV.x, progress * length_m));
-	COLOR = vec4(c, clamp(a, 0.0, 1.0));
+	COLOR = vec4(c, clamp(a, 0.0, 1.0) * fade);
 }

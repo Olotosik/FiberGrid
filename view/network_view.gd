@@ -14,6 +14,8 @@ const TINT := {
 	"bad": Color(1.0, 0.25, 0.22), "cut": Color(1.0, 0.18, 0.2), "dark": Color(0.72, 0.2, 0.24),
 	"standby": Color(0.95, 0.75, 0.3, 0.6), "building": Color(1.0, 0.86, 0.35),
 }
+## Przylacza domow maja spokojniejszy kolor niz linie glowne.
+const DROP_TINT := Color(0.5, 0.7, 1.0, 0.85)
 const CREW_VAN := {"aerial": "vc", "ground": "va", "service": "vb"}
 
 var sim: RefCounted
@@ -41,6 +43,8 @@ var _glow_dirty := true
 ## Domy z obrazkow (map_view.models).
 var models: Dictionary = {}
 var night := 0.0
+## Wyroznione kable: {} gdy nic, inaczej {edges: {id: true}}. Reszta sieci przygasa.
+var focus := {}
 
 
 func setup(simulation: RefCounted, map_data: RefCounted) -> void:
@@ -109,21 +113,24 @@ func refresh() -> void:
 			_drop_edge(e.id)
 			_make_edge(e)
 		var v: Dictionary = _edges[e.id]
-		if v.signal != e.signal:
+		var dim: bool = not focus.is_empty() and not focus.edges.has(e.id)
+		if v.signal != e.signal or v.dim != dim:
 			v.signal = e.signal
-			v.cable.material = _material(e.signal, v.drop, e.medium == B.Medium.BURIED, e.id, v.length)
+			v.dim = dim
+			v.cable.material = _material(e.signal, v.drop, e.medium == B.Medium.BURIED, e.id, v.length, dim)
 	_devices.queue_redraw()
 	_glow_dirty = true
 
 
-func _material(signal_name: String, drop: bool, buried: bool, edge_id: int, length: float) -> ShaderMaterial:
+func _material(signal_name: String, drop: bool, buried: bool, edge_id: int, length: float, dim: bool) -> ShaderMaterial:
 	var building := signal_name == "building"
-	var key: Variant = [signal_name, drop, buried, edge_id if building else 0]
+	var key: Variant = [signal_name, drop, buried, edge_id if building else 0, dim]
 	if not building and _materials.has(key):
 		return _materials[key]
 	var m := ShaderMaterial.new()
 	m.shader = FiberShader
-	m.set_shader_parameter("tint", TINT[signal_name])
+	m.set_shader_parameter("tint", DROP_TINT if drop and signal_name == "ok" else TINT[signal_name])
+	m.set_shader_parameter("fade", 0.22 if dim else 1.0)
 	m.set_shader_parameter("dash", 1.0 if buried or signal_name in ["standby", "building"] else 0.0)
 	m.set_shader_parameter("speed", 0.0 if signal_name in ["cut", "dark", "standby", "building", "bad"] else 30.0)
 	m.set_shader_parameter("glow", 0.35 if signal_name in ["dark", "standby"] else 1.0)
@@ -137,8 +144,8 @@ func _material(signal_name: String, drop: bool, buried: bool, edge_id: int, leng
 
 
 func _set_width(m: ShaderMaterial) -> void:
-	var px := 5.5 if m.get_meta("drop") else 9.0
-	m.set_shader_parameter("half_width", maxf(px / _zoom, 0.55 if m.get_meta("drop") else 0.9))
+	var px := 4.6 if m.get_meta("drop") else 10.5
+	m.set_shader_parameter("half_width", maxf(px / _zoom, 0.45 if m.get_meta("drop") else 1.0))
 
 
 func set_zoom(z: float) -> void:
@@ -215,7 +222,7 @@ func _make_edge(e: Dictionary) -> void:
 	var r := _fiber_arrays(pts)
 	var cable := _mesh_node(r[0], _cables)
 	nodes.append(cable)
-	_edges[e.id] = {"nodes": nodes, "cable": cable, "signal": "", "flow": e.flow, "drop": drop, "length": r[1]}
+	_edges[e.id] = {"nodes": nodes, "cable": cable, "signal": "", "dim": false, "flow": e.flow, "drop": drop, "length": r[1]}
 
 
 func _mesh_node(arrays: Array, parent: Node2D) -> MeshInstance2D:
@@ -272,15 +279,30 @@ func _process(delta: float) -> void:
 		_devices.queue_redraw()
 
 
+func set_focus(f: Dictionary) -> void:
+	focus = f
+	refresh()
+
+
 func signal_color(n: Dictionary) -> Color:
+	if n.kind == B.Kind.POP and not n.down and not sim.graph.boosted_by(n.id).is_empty():
+		return TINT.ok
 	if not n.online:
 		return TINT.bad
-	if n.rerouted or n.margin < B.WEAK_MARGIN_DB:
+	if n.rerouted or n.margin < B.WEAK_MARGIN_DB or B.SPLIT_PORTS.has(int(n.kind)) and sim.graph.house_margin(n.id) < B.WEAK_MARGIN_DB:
 		return TINT.reroute
 	return TINT.ok
 
 
+## Promien okregu na mapie: Iso skraca oba kierunki tak, ze kolo o promieniu r ma polowe szerokosci r * 1.2247.
+const RANGE_R := B.POP_RANGE_M * 1.2247
+
+
 func _draw_devices() -> void:
+	for id in focus.get("pops", []):
+		if sim.graph.nodes.has(id):
+			Shapes.ellipse(_devices, Iso.at(sim.graph.nodes[id].pos), RANGE_R, Color(TINT.ok, 0.08))
+			Shapes.ellipse(_devices, Iso.at(sim.graph.nodes[id].pos), RANGE_R, Color(TINT.ok, 0.8), 0.8)
 	var list: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT)
 	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.pos.x + a.pos.y < b.pos.x + b.pos.y)
 	for n in list:
@@ -290,6 +312,9 @@ func _draw_devices() -> void:
 		_devices.draw_line(Iso.at(p), Iso.at(p, 8.4), Color(1.0, 0.8, 0.3), 0.55)
 	if not ghost.is_empty():
 		var col := Color(0.4, 1.0, 0.6) if ghost.ok else Color(1.0, 0.35, 0.3)
+		if ghost.kind == B.Kind.POP:
+			Shapes.ellipse(_devices, Iso.at(ghost.pos), RANGE_R, Color(col, 0.1))
+			Shapes.ellipse(_devices, Iso.at(ghost.pos), RANGE_R, Color(col, 0.9), 1.0)
 		Shapes.ellipse(_devices, Iso.at(ghost.pos), 11.0 + sin(_time * 5.0), Color(col, 0.35))
 		_draw_device(ghost.kind, ghost.pos, 1, col)
 

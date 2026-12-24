@@ -558,6 +558,59 @@ func _initialize() -> void:
 	await shot("46_final")
 	await press("Graj dalej")
 	ok(not g.dialogs.is_open(), "po finale gra toczy się dalej")
+	# Trasa do klienta, inna mufa, wyroznienie kabli i POP bez kabla.
+	g.sim.money = 200000.0
+	var asked := 0
+	for t in 200:
+		if g.sim.requests.is_empty():
+			g.sim.spawn_request()
+		for k in g.sim.requests:
+			var o: Dictionary = g._mufa_options(k)
+			if o.list.size() > 1:
+				asked = k
+		if asked != 0:
+			break
+		g.sim.requests.clear()
+	ok(asked != 0, "jest zgłoszenie z wyborem mufy")
+	if asked != 0:
+		g.fly_to(g.map.clients[asked].pos, 3.0)
+		await settle()
+		g.open_request(asked)
+		await settle()
+		var first: int = g.markers.picked
+		ok(g.net.focus.has("edges") and g.net.focus.edges.is_empty(), "sieć przygasa przy wyborze trasy")
+		await shot("50_trasa")
+		await press("Inna mufa")
+		await settle()
+		ok(g.markers.picked != first, "przycisk zmienia mufę")
+		await shot("51_inna_mufa")
+	g.cancel_tool()
+	await wait(3)
+	ok(g.net.focus.is_empty(), "po zamknięciu sieć znów świeci")
+	var weak := 0
+	for n in g.sim.graph.nodes.values():
+		if n.kind == 2 and n.online and n.clients > 3:
+			weak = n.id
+	g.sim.graph.edges[g.sim.graph.nodes[weak].feed].splice_db += g.sim.graph.house_margin(weak) - 1.0
+	g.sim.graph.recompute()
+	g.fly_to(g.sim.graph.nodes[weak].pos, 2.6)
+	await settle()
+	g.markers.picked = weak
+	g.dialogs.node(weak)
+	await wait(30)
+	ok(not g.net.focus.edges.is_empty(), "kable wybranej mufy świecą")
+	await shot("52_slaby_sygnal")
+	await press("Postaw obok POP")
+	await settle()
+	ok(not g.net.ghost.is_empty() and g.net.ghost.ok, "gra sama znalazła miejsce na POP")
+	await shot("53_pop_podglad")
+	await press("Postaw")
+	await wait(40)
+	ok(g.sim.graph.house_margin(weak) > 9.0, "POP wzmocnił mufę bez kabla: %.1f dB" % g.sim.graph.house_margin(weak))
+	ok(g.dialogs.kind == "node", "karta POP po postawieniu")
+	await shot("54_pop_dziala")
+	g.dialogs.close()
+	g.cancel_tool()
 	await shot("16_oddalenie")
 	for k in g.sim.incidents.active.keys():
 		g.sim.incidents.resolve(k)

@@ -19,6 +19,10 @@ const SPLICE_EVERY_M := 500.0
 const CONNECTOR_DB := 0.5
 const SPLIT_LOSS := { Kind.SPLIT8: 10.5, Kind.SPLIT16: 13.8 }
 const WEAK_MARGIN_DB := 2.0
+## Strata na przelocie do nastepnej mufy: idzie nia prawie cale wlokno, dopiero dom dostaje czesc ze splittera.
+const CHAIN_LOSS := { Kind.SPLIT8: 3.0, Kind.SPLIT16: 4.5 }
+## POP sam wzmacnia mufy w tym promieniu, bez kabla.
+const POP_RANGE_M := 120.0
 
 # --- wezly ---
 const SPLIT_PORTS := { Kind.SPLIT8: 8, Kind.SPLIT16: 16 }
@@ -68,12 +72,15 @@ const FLAT_EVERY_S := 16.0
 const FLAT_WAITING := 3
 const PEAK_USAGE := 0.09
 const REQUEST_RANGE_M := 420.0
-const REQUEST_EVERY_S := 30.0
+const REQUEST_EVERY_S := 36.0
+## Wiekszosc zgloszen przychodzi z okolicy muf z wolnymi portami.
+const REQUEST_NEAR_M := 140.0
+const REQUEST_NEAR_SHARE := 0.8
 const REQUEST_LIFETIME_S := 420.0
 ## Ile zgloszen moze czekac naraz: start, przyrost na poziom i na klientow, sufit.
 const MAX_REQUESTS := 2
-const REQUESTS_PER_CLIENTS := 50
-const REQUESTS_CAP := 16
+const REQUESTS_PER_CLIENTS := 150
+const REQUESTS_CAP := 12
 const CHURN_BELOW := 22.0
 
 # --- ekipy ---
@@ -131,7 +138,7 @@ const CONSENT_CHANCE := { Medium.AERIAL: 0.74, Medium.BURIED: 0.45 }
 const CONSENT_RETRY_S := 90.0
 const FREE_MONTHS := 6
 
-# --- tryby i czas offline ---
+# --- tryby ---
 const START_MONEY := { Mode.CALM: 60000.0, Mode.HARD: 35000.0 }
 ## Tryb spokojny: gdy firma stoi bez pieniedzy i bez zysku, gmina doplaca do rozwoju internetu.
 const GRANT := 9000.0
@@ -139,9 +146,6 @@ const GRANT_BELOW := 1500.0
 const GRANT_COOLDOWN_S := 300.0
 const BANKRUPT_LIMIT := -20000.0
 const BANKRUPT_MONTHS := 3.0
-const OFFLINE_CAP_S := 7200.0
-const OFFLINE_EFFICIENCY := 0.5
-const OFFLINE_INCIDENT_CHANCE_PER_H := 0.35
 
 const CAMPAIGN_COST := 800
 const CAMPAIGN_S := 150.0
