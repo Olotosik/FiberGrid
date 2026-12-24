@@ -17,7 +17,7 @@ const Markers := preload("res://ui/markers.gd")
 const MIN_ZOOM := 0.42
 const MAX_ZOOM := 8.0
 const CONFIG_PATH := "user://settings.cfg"
-const KIND_OF_TOOL := {"hub": 0, "pop": 1, "split8": 2, "split16": 3}
+const KIND_OF_TOOL := {"hub": 0, "pop": 1, "mufa": 2}
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 
 var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0}
@@ -35,6 +35,8 @@ var playing := false
 var speed := 1.0
 var tool := ""
 var _place := {}
+## Splitter wybrany do nastepnej mufy.
+var _splitter := 2
 var _cable_from := 0
 var _touches: Dictionary = {}
 var _drag_dist := 0.0
@@ -186,6 +188,9 @@ func begin(mode: int, company: String) -> void:
 		hud.hint("Wybierz HUB na dole i wskaż miejsce przy drodze")
 	if report.get("counted", 0.0) >= 30.0:
 		dialogs.offline(report)
+	if sim.map_refund > 0.0:
+		hud.toast("Poprawiliśmy mapę: część budynków to stodoły. Zwrot %s." % B.money_text(sim.map_refund), "good")
+		sim.map_refund = 0.0
 	if sim.over:
 		dialogs.bankrupt()
 	elif not config.guide:
@@ -204,6 +209,7 @@ func _connect_sim() -> void:
 	sim.client_connected.connect(func(id: int) -> void:
 		play("connect")
 		markers.float_text(map.clients[id].pos, "+%s / mies." % B.money_text(sim.price_of(sim.subscribers[id])), Color("8dff9f")))
+	sim.flats_changed.connect(func(_id: int) -> void: hud.refresh())
 	sim.level_up.connect(func(l: int) -> void:
 		play("level")
 		hud.toast(_level_text(l), "good"))
@@ -499,7 +505,7 @@ func _pick_node(p: Vector2, radius := 46.0) -> int:
 	var best := 0
 	var bd := radius
 	for n in sim.graph.nodes.values():
-		if n.kind == B.Kind.CLIENT:
+		if n.kind == B.Kind.CLIENT and not (n.block and tool == "cable"):
 			continue
 		for h in [0.0, 7.0, 14.0]:
 			var d := markers.to_screen(n.pos, h).distance_to(p)
@@ -512,7 +518,7 @@ func _pick_node(p: Vector2, radius := 46.0) -> int:
 func _tap(p: Vector2) -> void:
 	var world := screen_to_world(p)
 	if KIND_OF_TOOL.has(tool):
-		_aim(KIND_OF_TOOL[tool], world)
+		_aim(_splitter if tool == "mufa" else KIND_OF_TOOL[tool], world)
 		return
 	if tool == "cable":
 		_cable_tap(p)
@@ -586,7 +592,11 @@ func _on_tool(t: String) -> void:
 		return
 	tool = t
 	hud.set_tool(t)
-	hud.hint("Dotknij pierwszy węzeł" if t == "cable" else "Wskaż miejsce przy drodze")
+	hud.hint("Dotknij pierwszy węzeł" if t == "cable" else "Dotknij słupa, na którym zawiśnie mufa" if t == "mufa" else "Wskaż miejsce przy drodze")
+	if t == "mufa":
+		if camera.zoom.x < 2.6:
+			fly_to(Iso.to_world(camera.position), 2.6)
+		_mark_poles(Iso.to_world(camera.position))
 
 
 func cancel_tool() -> void:
@@ -598,21 +608,61 @@ func cancel_tool() -> void:
 	view.set_route([], 0)
 	if net != null:
 		net.ghost = {}
+		net.pole_marks = []
 		net.refresh()
 	hud.set_tool("")
 	_filter_hint()
 	dialogs.close()
 
 
-func place_near(kind: int, pos: Vector2) -> void:
+func place_near(pos: Vector2) -> void:
 	cancel_tool()
-	tool = "split8" if kind == B.Kind.SPLIT8 else "split16"
+	tool = "mufa"
 	hud.set_tool(tool)
-	_aim(kind, pos)
+	_mark_poles(pos)
+	_aim(_splitter, pos)
+
+
+func choose_splitter(kind: int) -> void:
+	_splitter = kind
+	if not _place.is_empty():
+		_aim(kind, _place.pos)
+
+
+## Podswietla istniejace slupy w okolicy, bo tylko na nich mozna powiesic mufe.
+func _mark_poles(center: Vector2) -> void:
+	var half := 260.0
+	net.pole_marks = map.poles_in_rect(Rect2(center - Vector2(half, half), Vector2(half, half) * 2.0))
+	net.refresh()
+
+
+func _aim_mufa(kind: int, world: Vector2) -> void:
+	var pole := map.nearest_pole(world, 140.0)
+	if pole.is_empty():
+		hud.toast("W pobliżu nie ma słupa. Mufa musi wisieć na istniejącym słupie.", "warn")
+		return
+	var ok := true
+	var reason := "położenie z pomiaru" if pole.exact else "położenie przybliżone"
+	for n in sim.graph.nodes.values():
+		if n.kind != B.Kind.CLIENT and n.pos.distance_to(pole.pos) < 2.0:
+			ok = false
+			reason = "Na tym słupie wisi już mufa. Wybierz inny."
+	var region := map.region_at(pole.pos)
+	if not region in sim.unlocked:
+		ok = false
+		reason = "Ten obszar jest jeszcze zablokowany."
+	_place = {"kind": kind, "pos": pole.pos, "region": region}
+	net.ghost = {"kind": kind, "pos": pole.pos, "ok": ok}
+	net.refresh()
+	play("tap")
+	dialogs.placement(kind, ok, reason)
 
 
 ## Szuka miejsca przy najblizszej drodze, po stronie wskazanej palcem.
 func _aim(kind: int, world: Vector2) -> void:
+	if B.SPLIT_PORTS.has(kind):
+		_aim_mufa(kind, world)
+		return
 	var road := planner.nearest_road(world, 140.0, 4)
 	if road.is_empty():
 		hud.toast("Tu nie ma drogi. Wskaż miejsce bliżej drogi.", "warn")
@@ -657,7 +707,7 @@ func confirm_placement() -> void:
 	play("build")
 	cancel_tool()
 	if p.kind == B.Kind.HUB:
-		hud.toast("Centrala działa. Poczekaj na zgłoszenia i postaw przy nich splitter.", "good")
+		hud.toast("Centrala działa. Poczekaj na zgłoszenia i zawieś przy nich mufę na słupie.", "good")
 		return
 	var src := _best_source(id)
 	if src == 0:
@@ -698,7 +748,7 @@ func start_cable_from(id: int) -> void:
 func _cable_tap(p: Vector2) -> void:
 	var id := _pick_node(p, 60.0)
 	if id == 0:
-		hud.toast("Dotknij HUB, POP albo splitter.", "warn")
+		hud.toast("Dotknij HUB, POP albo mufę.", "warn")
 		return
 	play("tap")
 	if _cable_from == 0 or _cable_from == id:
@@ -731,7 +781,7 @@ func _open_cable(x: int, y: int) -> void:
 	var a: Dictionary = sim.graph.nodes[plan.a]
 	var b: Dictionary = sim.graph.nodes[plan.b]
 	var own := _own_parcels([a.pos, b.pos])
-	var job := {"title": "Kabel %s → %s" % [a.name, b.name], "icon": "cable", "index": 0, "a": a.pos, "b": b.pos, "own": own,
+	var job := {"title": "Kabel %s → %s" % [a.name, "blok" if b.kind == B.Kind.CLIENT else b.name], "icon": "cable", "index": 0, "a": a.pos, "b": b.pos, "own": own,
 		"drop": false, "variants": _variants(a.pos, b.pos, false, own, []),
 		"margin": func(l: float) -> float: return sim.graph.predict_margin(plan.a, l) - sim.graph.pass_loss_db(b.kind),
 		"note": "To będzie linia zapasowa na wypadek awarii." if plan.standby else "",
@@ -813,7 +863,7 @@ func open_request(id: int) -> void:
 	var c: Dictionary = map.clients[id]
 	var best := {}
 	var near: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool:
-		return B.SPLIT_PORTS.has(int(n.kind)) and n.online and sim.graph.ports_free(n.id) > 0 \
+		return (B.SPLIT_PORTS.has(int(n.kind)) or c.kind == 1 and n.kind != B.Kind.CLIENT) and n.online and sim.graph.ports_free(n.id) > 0 \
 			and n.pos.distance_to(c.pos) <= B.MAX_DROP_M)
 	near.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.pos.distance_to(c.pos) < q.pos.distance_to(c.pos))
 	for n in near.slice(0, 4):
@@ -830,13 +880,14 @@ func open_request(id: int) -> void:
 		return
 	var node: Dictionary = best.node
 	var plan: Dictionary = B.PLANS[sim.requests[id].plan]
-	var fake := {"plan": sim.requests[id].plan, "units": maxi(1, int(roundf(c.units * 0.6))) if c.kind == 1 else 1, "kind": c.kind}
+	var fake := {"plan": sim.requests[id].plan, "units": 1, "kind": c.kind}
 	markers.picked = node.id
 	show_route({
 		"title": "Podłącz klienta", "icon": "wifi", "index": 0, "variants": best.vs, "own": best.own, "drop": true,
 		"a": node.pos, "b": c.pos,
-		"note": "Działka %s, pakiet %s, %s / mies.%s" % [str(c.parcel).get_slice(".", 2), plan.name,
-			B.money_text(sim.price_of(fake)), " Pierwsze %d mies. za darmo." % B.FREE_MONTHS if sim.requests[id].free else ""],
+		"note": "Blok, %d mieszkań. W piwnicy stanie szafa serwerowa za %s, a mieszkania podłączysz potem po kolei." % [
+			c.units, B.money_text(B.CABINET_COST[0])] if c.kind == 1 else "Działka %s, pakiet %s, %s / mies.%s" % [str(c.parcel).get_slice(".", 2), plan.name,
+			B.money_text(sim.price_of(fake)) + (" (cennik + 23% VAT)" if c.kind in B.VAT_KINDS else ""), " Pierwsze %d mies. za darmo." % B.FREE_MONTHS if sim.requests[id].free else ""],
 		"margin": func(l: float) -> float: return sim.graph.predict_margin(node.id, l),
 		"confirm": func(r: Dictionary) -> void:
 			if sim.connect_client(id, node.id, r) != 0:

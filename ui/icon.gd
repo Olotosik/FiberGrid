@@ -44,6 +44,17 @@ static func paint(ci: CanvasItem, name: String, o: Vector2, s: float, c: Color) 
 			ring.call(12, 12, 8.5)
 			for a in 3:
 				dot.call(12 + cos(a * TAU / 3 - PI / 2) * 3.6, 12 + sin(a * TAU / 3 - PI / 2) * 3.6, 2.0)
+		"mufa":
+			line.call([18, 3, 18, 22])
+			line.call([14.5, 6, 21.5, 6])
+			fill.call([5, 17, 5, 9.5, 6.2, 7, 8.5, 6, 10.8, 7, 12, 9.5, 12, 17])
+			line.call([3.5, 18, 13.5, 18])
+			line.call([12, 12, 18, 12])
+		"block":
+			line.call([5, 21, 5, 4, 19, 4, 19, 21, 5, 21])
+			for y in [8, 12, 16]:
+				dot.call(9, y, 1.3)
+				dot.call(15, y, 1.3)
 		"splitter":
 			line.call([2, 12, 9, 12])
 			for y in [5, 12, 19]:

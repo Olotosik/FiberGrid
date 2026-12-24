@@ -5,9 +5,9 @@ const Iso := preload("res://view/iso.gd")
 const MapData := preload("res://world/map_data.gd")
 
 const AREA_COLOR := [Color("e2dc9c"), Color("b9d38a"), Color("a9cd7c"), Color("c9c9c6"), Color("7fb069"),
-	Color("5fb3dc"), Color("9ed07a")]
-const AREA_SNOW := [0.95, 0.9, 0.9, 0.7, 0.8, 0.35, 0.9]
-const AREA_AUTUMN := [0.35, 0.3, 0.12, 0.0, 0.45, 0.0, 0.15]
+	Color("5fb3dc"), Color("9ed07a"), Color("c98263"), Color("6fb84e")]
+const AREA_SNOW := [0.95, 0.9, 0.9, 0.7, 0.8, 0.35, 0.9, 0.5, 0.9]
+const AREA_AUTUMN := [0.35, 0.3, 0.12, 0.0, 0.45, 0.0, 0.15, 0.0, 0.05]
 const GRASS := Color("a4ca78")
 const ROAD_W := [9.0, 8.0, 7.0, 5.6, 3.6, 2.6, 3.2]
 const ROAD_COLOR := [Color("5b626b"), Color("626971"), Color("6a7078"), Color("747a82"), Color("a39d90"),
@@ -114,6 +114,10 @@ func _ground(d: Dictionary, c: Vector2i, cm: float) -> void:
 			water.append(a)
 			continue
 		poly(Iso.path(MapData.to_points(a[1])), AREA_COLOR[k], Vector2(AREA_SNOW[k], AREA_AUTUMN[k]))
+		if k == 8:
+			var edge := MapData.to_points(a[1])
+			edge.append(edge[0])
+			strip(edge, 0.2, Color(1, 1, 1, 0.8), Vector2(0.4, 0))
 	for p in d.p:
 		if int(p[1]) & 1 == 0:
 			continue
@@ -227,6 +231,14 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 	elif kind == 5:
 		wall = Color("f4ecd8")
 		hw = 8.0
+	elif kind == -2:
+		wall = [Color("a9815a"), Color("9a7350"), Color("b39a7c")][id % 3]
+		roof = [Color("6d5a4c"), Color("7c4a38"), Color("77797a")][(id / 7) % 3]
+		hw = 3.4
+	elif kind == -3:
+		wall = Color("cfcbc2")
+		roof = Color("8d9298")
+		hw = 2.3
 	elif kind == -1:
 		wall = wall.darkened(0.12)
 	var gable: bool = b[3].size() == 8
@@ -247,7 +259,9 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 		if n.x + n.y <= 0.02:
 			continue
 		quad(Iso.at(p), Iso.at(q), Iso.at(q, hw), Iso.at(p, hw), shade(wall, n))
-		if kind != -1 and l > 3.0:
+		if kind == -2 and l > 5.0:
+			_gate(p, q, l, shade(wall.darkened(0.3), n))
+		elif kind >= 0 and l > 3.0:
 			_windows(p, q, l, hw, lv if kind != 3 else 1, shade(GLASS, n), kind)
 	if gable:
 		_gable(base, hw, wall, roof, kind)
@@ -260,6 +274,16 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 			var e := top[(i + 1) % top.size()]
 			var side := (e - a).orthogonal().normalized() * 0.22
 			quad(a - side, e - side, e + side, a + side, rc.lightened(0.25), Vector2(0.9, 0))
+
+
+## Wrota stodoly na dluzszej scianie.
+func _gate(p: Vector2, q: Vector2, l: float, col: Color) -> void:
+	var d := (q - p) / l
+	var c := (p + q) * 0.5
+	var w := minf(1.6, l * 0.25)
+	quad(Iso.at(c - d * w), Iso.at(c + d * w), Iso.at(c + d * w, 2.6), Iso.at(c - d * w, 2.6), col)
+	var a := Iso.at(c)
+	quad(a + Vector2(-0.07, 0), a + Vector2(0.07, 0), a + Vector2(0.07, -2.6), a + Vector2(-0.07, -2.6), col.darkened(0.35))
 
 
 func _windows(p: Vector2, q: Vector2, l: float, hw: float, lv: int, col: Color, kind: int) -> void:

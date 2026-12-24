@@ -9,6 +9,8 @@ var chunk_m := 512.0
 var grid_size := Vector2i.ZERO
 var regions: Array = []
 var places: Array = []
+## Charakterystyczne miejsca: {name, pos, weight}.
+var pois: Array = []
 var attribution := ""
 var clients: Dictionary = {}
 var _cells: Dictionary = {}
@@ -18,6 +20,8 @@ var _pole_cache: Dictionary = {}
 const CACHE := 110
 ## Wszystkie poznane dzialki: numer -> dane.
 var known: Dictionary = {}
+## Slupy, ktorych polozenie jest tylko przyblizone.
+var approx_poles: Dictionary = {}
 
 
 static func read_file(name: String) -> Variant:
@@ -53,6 +57,8 @@ func load_all() -> bool:
 	attribution = w.attribution
 	for p in w.places:
 		places.append({"name": p[0], "pos": Vector2(p[1], p[2]) * 0.1, "type": p[3]})
+	for p in w.get("pois", []):
+		pois.append({"name": p[0], "pos": Vector2(p[1], p[2]) * 0.1, "weight": int(p[3])})
 	for r in w.regions:
 		var polys := []
 		for q in r.polys:
@@ -122,13 +128,16 @@ func parcels_in_chunk(c: Vector2i) -> Array:
 static func parse_lookup(d: Variant) -> Array:
 	var out: Array = []
 	var poles := PackedVector2Array()
+	var approx := {}
 	if d != null:
 		for p in d.p:
 			var pts := to_points(p[3])
 			out.append({"id": str(p[0]), "public": (int(p[1]) & 2) != 0, "points": pts, "rect": bounds(pts)})
 		for i in range(0, d.s.size(), 3):
 			poles.append(Vector2(d.s[i], d.s[i + 1]) * 0.1)
-	return [out, poles]
+			if int(d.s[i + 2]) == 0:
+				approx[poles[poles.size() - 1]] = true
+	return [out, poles, approx]
 
 
 func store_lookup(c: Vector2i, data: Array) -> void:
@@ -140,6 +149,7 @@ func store_lookup(c: Vector2i, data: Array) -> void:
 	for p in data[0]:
 		known[p.id] = p
 	_pole_cache[c] = data[1]
+	approx_poles.merge(data[2])
 
 
 func parcel_at(pos: Vector2) -> Dictionary:
@@ -201,4 +211,31 @@ func poles_near_path(path: PackedVector2Array, max_dist: float) -> Array:
 						out.append([acc + a.distance_to(q), p])
 		acc += a.distance_to(b)
 	out.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
+	return out
+
+
+## Najblizszy istniejacy slup: {pos, exact, dist} albo {}. exact mowi, czy polozenie pochodzi z pomiaru.
+func nearest_pole(pos: Vector2, max_dist: float) -> Dictionary:
+	var best := {}
+	var bd := max_dist
+	var a := Vector2i(((pos - Vector2(max_dist, max_dist)) / chunk_m).floor())
+	var b := Vector2i(((pos + Vector2(max_dist, max_dist)) / chunk_m).floor())
+	for x in range(a.x, b.x + 1):
+		for y in range(a.y, b.y + 1):
+			parcels_in_chunk(Vector2i(x, y))
+			for p in _pole_cache.get(Vector2i(x, y), PackedVector2Array()):
+				var d: float = p.distance_to(pos)
+				if d <= bd:
+					bd = d
+					best = {"pos": p, "exact": not approx_poles.has(p), "dist": d}
+	return best
+
+
+func poles_in_rect(r: Rect2) -> Array:
+	var out: Array = []
+	for c in _pole_cache:
+		if r.intersects(Rect2(Vector2(c) * chunk_m, Vector2(chunk_m, chunk_m))):
+			for p in _pole_cache[c]:
+				if r.has_point(p):
+					out.append(p)
 	return out

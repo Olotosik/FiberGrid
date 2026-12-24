@@ -26,6 +26,8 @@ var _actors := Node2D.new()
 var _zoom := 1.0
 var _time := 0.0
 var ghost := {}
+## Podswietlone slupy przy wieszaniu mufy: Array [pozycja].
+var pole_marks: Array = []
 var _angles: Dictionary = {}
 var _delta := 0.0
 
@@ -228,6 +230,9 @@ func _draw_devices() -> void:
 	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.pos.x + a.pos.y < b.pos.x + b.pos.y)
 	for n in list:
 		_draw_device(n.kind, n.pos, n.level, signal_color(n))
+	for p in pole_marks:
+		Shapes.ellipse(_devices, Iso.at(p), 3.2, Color(1.0, 0.75, 0.2, 0.55), 0.7)
+		_devices.draw_line(Iso.at(p), Iso.at(p, 8.4), Color(1.0, 0.8, 0.3), 0.55)
 	if not ghost.is_empty():
 		var col := Color(0.4, 1.0, 0.6) if ghost.ok else Color(1.0, 0.35, 0.3)
 		Shapes.ellipse(_devices, Iso.at(ghost.pos), 11.0 + sin(_time * 5.0), Color(col, 0.35))

@@ -78,6 +78,7 @@ func _draw() -> void:
 		draw_polyline(pts, Color(0, 0, 0, 0.4), 9.0, true)
 		draw_polyline(pts, Color(S.CYAN if preview_ok else S.RED, 0.95), 4.5, true)
 	_draw_places(screen)
+	_draw_pois(screen)
 	if zoom > 1.0:
 		_draw_clients(screen)
 	_draw_devices(screen)
@@ -105,6 +106,16 @@ func _draw_places(screen: Rect2) -> void:
 			plate(p + Vector2(0, 40), "%s · %s" % [map.regions[i].name, B.money_text(map.regions[i].cost)], 20, Color(S.NAVY, 0.92), S.TEXT)
 
 
+## Charakterystyczne miejsca: kosciol, szkola, urzad, sklepy.
+func _draw_pois(screen: Rect2) -> void:
+	for p in map.pois:
+		if zoom < [99.0, 4.2, 2.3, 1.5][p.weight]:
+			continue
+		var q := to_screen(p.pos, 13.0)
+		if screen.has_point(q):
+			plate(q, p.name, 16, Color("f7f3e8"), Color("2b3a48"), Color(0.17, 0.23, 0.28, 0.35))
+
+
 func _draw_clients(screen: Rect2) -> void:
 	var r := clampf(zoom * 3.0, 6.0, 13.0)
 	for id in sim.subscribers:
@@ -123,6 +134,11 @@ func _draw_clients(screen: Rect2) -> void:
 			draw_circle(p, r * 0.7, col, true, -1.0, true)
 		else:
 			badge(p, "wifi" if n.online else "close", r, col, Color.WHITE)
+		if s.has("flats"):
+			var info := "%d/%d mieszkań" % [s.units, s.total]
+			if not s.wait.is_empty():
+				info += " · czeka %d" % s.wait.size()
+			plate(p + Vector2(0, -r - 14), info, 17, Color(S.NAVY, 0.94), S.AMBER if not s.wait.is_empty() else S.TEXT)
 
 
 func _draw_devices(screen: Rect2) -> void:

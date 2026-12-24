@@ -63,11 +63,19 @@ static func pop(ci: CanvasItem, w: Vector2, level: int, on: Color) -> void:
 
 
 static func splitter(ci: CanvasItem, w: Vector2, on: Color, big: bool) -> void:
-	ci.draw_line(Iso.at(w), Iso.at(w, 9.0), Color("70543d"), 0.7)
-	var s := 2.3 if big else 1.9
-	ellipse(ci, Iso.at(w, 7.0), s * 2.2, Color(on, 0.25))
-	block(ci, w, Vector2(s, s), 5.6, 8.6, Color("f4f8fa"), Color("c9d6de"), Color("9fb1bd"))
-	ci.draw_line(Iso.at(w + Vector2(-s * 0.7, s), 7.0), Iso.at(w + Vector2(s * 0.7, s), 7.0), on, 0.55)
+	# Mufa kopulkowa na slupie: czarna oslona, pierscien w kolorze sygnalu i zapas kabla.
+	ci.draw_line(Iso.at(w), Iso.at(w, 9.0), Color("70543d"), 0.6)
+	var c := Iso.at(w, 5.4) + Vector2(-0.9, 0.5)
+	var k := 1.2 if big else 1.0
+	ellipse(ci, c, 3.0 * k, Color(on, 0.22))
+	ci.draw_arc(c + Vector2(0.2, 2.6), 1.15, 0.0, TAU, 20, on, 0.35, true)
+	ci.draw_arc(c + Vector2(0.45, 2.75), 0.95, 0.0, TAU, 20, on.darkened(0.25), 0.3, true)
+	var body := Color("2a2f34")
+	ci.draw_rect(Rect2(c + Vector2(-0.85, -1.9) * k, Vector2(1.7, 2.6) * k), body)
+	ci.draw_circle(c + Vector2(0, -1.9) * k, 0.85 * k, body, true, -1.0, true)
+	ci.draw_rect(Rect2(c + Vector2(-0.45, -2.0) * k, Vector2(0.3, 2.4) * k), Color("59636c"))
+	ci.draw_rect(Rect2(c + Vector2(-1.15, 0.6) * k, Vector2(2.3, 0.7) * k), Color("1a1d20"))
+	ci.draw_rect(Rect2(c + Vector2(-0.95, 0.15) * k, Vector2(1.9, 0.45) * k), on)
 
 
 static func van(ci: CanvasItem, w: Vector2, dir: Vector2, col: Color, scale := 1.0) -> void:

@@ -21,7 +21,8 @@ var _order: Array = []
 func add_node(kind: int, pos: Vector2, props: Dictionary = {}) -> int:
 	var id := next_id
 	next_id += 1
-	var n := {"id": id, "kind": kind, "pos": pos, "level": 1, "ref": 0, "region": -1, "name": ""}
+	var n := {"id": id, "kind": kind, "pos": pos, "level": 1, "ref": 0, "region": -1, "name": "",
+		"weight": 1, "block": false, "down": false}
 	n.merge(props, true)
 	_reset_signal(n)
 	nodes[id] = n
@@ -126,13 +127,20 @@ func link_plan(x: int, y: int) -> Dictionary:
 	if kx == B.Kind.CLIENT or ky == B.Kind.CLIENT:
 		var client := x if kx == B.Kind.CLIENT else y
 		var source := y if client == x else x
-		if not B.SPLIT_PORTS.has(int(nodes[source].kind)):
-			return {"ok": false, "reason": "Budynek podłącza się do splittera."}
-		if inputs_used(client) > 0:
+		var block: bool = nodes[client].block
+		if nodes[source].kind == B.Kind.CLIENT:
+			return {"ok": false, "reason": "Budynków nie łączy się ze sobą."}
+		if not block and not B.SPLIT_PORTS.has(int(nodes[source].kind)):
+			return {"ok": false, "reason": "Dom podłącza się do mufy na słupie."}
+		var inputs := inputs_used(client)
+		if inputs > (1 if block else 0):
 			return {"ok": false, "reason": "Budynek ma już przyłącze."}
 		if ports_free(source) < 1:
-			return {"ok": false, "reason": "Splitter nie ma wolnych portów."}
-		return {"ok": true, "a": source, "b": client, "standby": false}
+			return {"ok": false, "reason": "%s nie ma wolnych portów." % B.KIND_NAME[int(nodes[source].kind)]}
+		if inputs > 0 and not has_feed(source):
+			return {"ok": false, "reason": "Linia zapasowa musi wychodzić z działającego węzła."}
+		# Drugi kabel do bloku jest linia zapasowa.
+		return {"ok": true, "a": source, "b": client, "standby": inputs > 0}
 	if kx == B.Kind.HUB and ky == B.Kind.HUB:
 		return {"ok": false, "reason": "Central nie łączy się ze sobą."}
 	var fed_x := has_feed(x)
@@ -227,7 +235,7 @@ func recompute() -> void:
 		n.feed = item[2]
 		n.rerouted = item[3]
 		n.margin = B.OPTICAL_BUDGET_DB - n.loss
-		n.online = n.margin >= 0.0
+		n.online = n.margin >= 0.0 and not n.down
 		_order.append(id)
 		if not n.online or n.kind == B.Kind.CLIENT:
 			continue
@@ -246,7 +254,7 @@ func recompute() -> void:
 			continue
 		if n.kind == B.Kind.CLIENT:
 			n.load = float(demand.get(n.id, 0.0)) / 1000.0
-			n.clients = 1
+			n.clients = n.weight
 		if n.feed != 0:
 			var e: Dictionary = edges[n.feed]
 			var up: Dictionary = nodes[other_end(e, n.id)]
@@ -300,7 +308,7 @@ func online_clients() -> int:
 	var c := 0
 	for n in nodes.values():
 		if n.kind == B.Kind.CLIENT and n.online:
-			c += 1
+			c += n.weight
 	return c
 
 
@@ -414,7 +422,8 @@ static func _heap_pop(h: Array) -> Array:
 func to_dict() -> Dictionary:
 	var ns := []
 	for n in nodes.values():
-		ns.append([n.id, n.kind, snappedf(n.pos.x, 0.1), snappedf(n.pos.y, 0.1), n.level, n.ref, n.region, n.name])
+		ns.append([n.id, n.kind, snappedf(n.pos.x, 0.1), snappedf(n.pos.y, 0.1), n.level, n.ref, n.region, n.name,
+			n.weight, int(n.block), int(n.down)])
 	var es := []
 	for e in edges.values():
 		var p := []
@@ -434,7 +443,9 @@ func from_dict(d: Dictionary) -> void:
 	for a in d.nodes:
 		next_id = int(a[0])
 		add_node(int(a[1]), Vector2(a[2], a[3]),
-			{"level": int(a[4]), "ref": int(a[5]), "region": int(a[6]), "name": str(a[7])})
+			{"level": int(a[4]), "ref": int(a[5]), "region": int(a[6]), "name": str(a[7]),
+			"weight": int(a[8]) if a.size() > 8 else 1, "block": a.size() > 9 and bool(int(a[9])),
+			"down": a.size() > 10 and bool(int(a[10]))})
 	for a in d.edges:
 		var path := PackedVector2Array()
 		for i in range(0, a[11].size(), 2):

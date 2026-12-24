@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Przetwarza dane OpenStreetMap (osm.pkl) i EGiB (dzialki.json) na pliki gry w data/map/.
+"""Przetwarza dane OpenStreetMap (osm.pkl) i EGiB (dzialki.json, budynki.json) na pliki gry w data/map/.
 
 Uzycie: python3 tools/build_map.py <katalog_z_danymi_zrodlowymi>
 Jednostka we wszystkich plikach wynikowych: decymetr, x rosnie na wschod, y na poludnie.
@@ -184,7 +184,9 @@ AREAS = [
     (3, T("landuse", "industrial", "commercial", "retail", "railway")),
     (4, lambda t: t.get("landuse") == "forest" or t.get("natural") == "wood"),
     (5, lambda t: t.get("natural") == "water" or t.get("waterway") == "riverbank"),
-    (6, lambda t: t.get("leisure") in ("park", "pitch", "garden", "playground") or t.get("landuse") == "cemetery"),
+    (6, lambda t: t.get("leisure") in ("park", "garden", "playground", "sports_centre", "stadium") or t.get("landuse") == "cemetery"),
+    (7, T("leisure", "track")),
+    (8, T("leisure", "pitch")),
 ]
 forest_c, orchard_c = {}, {}
 for cls, test in AREAS:
@@ -255,6 +257,115 @@ for l, wd in rivers:
 
 # ---------- budynki ----------
 print("budynki")
+# Funkcja budynku wedlug ewidencji: m mieszkalny, g gospodarczy, h handel, k oswiata i kultura, b biura,
+# z zdrowie, p przemysl, s magazyn, t garaz, i inny.
+EG = []
+for typ, g in json.load(open(os.path.join(SRC, "budynki.json"), encoding="utf-8"))["buildings"]:
+    while isinstance(g[0][0][0], list):
+        g = g[0]
+    if len(g[0]) < 4:
+        continue
+    p = Polygon([xy(*q) for q in g[0]])
+    if not p.is_valid:
+        q = polys(make_valid(p))
+        if not q:
+            continue
+        p = max(q, key=lambda a: a.area)
+    if p.area >= 8 and WORLD.contains(p.centroid):
+        EG.append((typ, p))
+egtree = STRtree([e[1] for e in EG])
+# Poprawki sprawdzone na zdjeciu lotniczym i potwierdzone przez mieszkanca: (lon, lat) -> wlasciwosci.
+FIX_BLOCK = [((21.33382, 49.75209), {"levels": 4, "flats": 12})]
+FIX_NOT_BLOCK = {"405666810"}
+FIX_POI = [((21.33843, 49.74964), 2, "Market budowlany"), ((21.33477, 49.74649), 4, "Ośrodek zdrowia")]
+
+# Uslugi i instytucje z OSM: (punkt, rodzaj odbiorcy, etykieta, waga etykiety).
+POI_KIND = {"place_of_worship": (5, "Kościół", 3), "school": (4, "Szkoła", 3), "kindergarten": (4, "Przedszkole", 2),
+            "police": (4, "Policja", 2), "townhall": (4, "Urząd", 3), "community_centre": (4, "Dom kultury", 2),
+            "fire_station": (4, "Straż pożarna", 2), "library": (4, "Biblioteka", 1), "clinic": (4, "Przychodnia", 2),
+            "doctors": (4, "Lekarz", 1), "hospital": (4, "Szpital", 3), "college": (4, "Szkoła", 2),
+            "pharmacy": (2, "Apteka", 1), "bank": (2, "Bank", 1), "restaurant": (2, "Restauracja", 1),
+            "fast_food": (2, "Bar", 1), "cafe": (2, "Kawiarnia", 1), "fuel": (2, "Stacja paliw", 2),
+            "car_wash": (2, "Myjnia", 1), "post_office": (4, "Poczta", 2), "cinema": (4, "Kino", 2)}
+SHOP = {"supermarket": ("Market", 2), "convenience": ("Sklep", 1), "doityourself": ("Market budowlany", 2),
+        "trade": ("Skład budowlany", 1), "mall": ("Galeria handlowa", 3), "car_repair": ("Warsztat", 1),
+        "furniture": ("Meble", 1), "bakery": ("Piekarnia", 1), "hairdresser": ("Fryzjer", 1)}
+POIS = []
+
+
+def poi_of(t):
+    a = t.get("amenity")
+    if a in POI_KIND:
+        k, l, w = POI_KIND[a]
+        if a == "place_of_worship" and (t.get("building") == "chapel" or "aplica" in t.get("name", "")):
+            return 5, "Kaplica", 1
+        return k, l, w
+    if t.get("shop") and t["shop"] != "vacant":
+        l, w = SHOP.get(t["shop"], ("Sklep", 1))
+        return 2, l, w
+    if t.get("office") == "government":
+        return 4, "Urząd", 2
+    if t.get("office"):
+        return 2, "Biuro", 1
+    if t.get("leisure") in ("stadium", "sports_centre"):
+        return -1, "Stadion" if t["leisure"] == "stadium" or t.get("sport") in (None, "soccer") else "Hala sportowa", 3
+    if t.get("leisure") == "park" and t.get("name"):
+        return -1, "Park", 2
+    if t.get("landuse") == "cemetery":
+        return -1, "Cmentarz", 2
+    return None
+
+
+for n in N.values():
+    q = poi_of(n[2])
+    if q:
+        POIS.append((Point(xy(*n[:2])), *q))
+for w, (n, t) in W.items():
+    q = poi_of(t)
+    if q and len(way_pts(w)) > 2 and n[0] == n[-1]:
+        POIS.append((Polygon(way_pts(w)).representative_point() if Polygon(way_pts(w)).is_valid else Point(way_pts(w)[0]), *q))
+for ll, k, l in FIX_POI:
+    POIS.append((Point(xy(*ll)), k, l, 3))
+poitree = STRtree([q[0] for q in POIS])
+
+
+def registry(g):
+    """Funkcja z ewidencji dla obrysu: (typ, indeks) albo (None, -1)."""
+    best = (0, None, -1)
+    for i in egtree.query(g):
+        a = g.intersection(EG[i][1]).area
+        if a > 0.3 * min(g.area, EG[i][1].area) and a > best[0]:
+            best = (a, EG[i][0], int(i))
+    return best[1], best[2]
+
+
+def classify(g, typ, t):
+    """Rodzaj: 0 dom, 1 blok, 2 firma, 3 zaklad, 4 instytucja, 5 kosciol, -1 inny, -2 stodola, -3 garaz."""
+    b = t.get("building", "yes")
+    inside = [POIS[i] for i in poitree.query(g.buffer(1.0), predicate="contains")]
+    if b == "church":
+        return 5
+    for k in (5, 4, 2):
+        if any(q[1] == k for q in inside) and b != "chapel":
+            return k
+    if b == "chapel":
+        return -1
+    if typ is None:
+        if b in SKIP or b == "yes" and "addr:housenumber" not in t:
+            return -1
+        return KIND.get(b, 0)
+    if typ == "m":
+        if b == "apartments" and g.area > 200:
+            return 1
+        return 0 if g.area > 30 else -1
+    if typ in "hb":
+        return 2 if g.area > 40 else -1
+    if typ in "kz":
+        return 4 if g.area > 60 else -1
+    if typ == "p":
+        return 3 if g.area > 120 else -1
+    return {"g": -2, "t": -3}.get(typ, -1)
+
 SKIP = {"garage", "garages", "outbuilding", "construction", "farm_auxiliary", "roof", "greenhouse", "shed", "hut",
         "abandoned", "service", "no", "ruins", "barn", "chimney", "cowshed", "carport", "stable", "guardhouse",
         "transformer_tower", "chapel", "transportation"}
@@ -262,6 +373,7 @@ KIND = {"apartments": 1, "retail": 2, "commercial": 2, "office": 2, "kiosk": 2, 
         "school": 4, "kindergarten": 4, "hospital": 4, "civic": 4, "public": 4, "fire_station": 4, "police": 4,
         "train_station": 4, "church": 5}
 B = []
+covered = []
 for w, (n, t) in W.items():
     b = t.get("building")
     if not b or b == "no" or len(n) < 4 or n[0] != n[-1]:
@@ -275,45 +387,43 @@ for w, (n, t) in W.items():
         if not q:
             continue
         g = max(q, key=lambda a: a.area)
-    c = g.centroid
-    if g.area < 8 or not WORLD.contains(c):
+    if g.area < 8 or not WORLD.contains(g.centroid):
         continue
-    hit = ptree.query(c, predicate="within")
-    pi = int(hit[0]) if len(hit) else -1
-    B.append([w, g, b, t, pi])
-addr_pts = STRtree([Point(xy(*n[:2])) for n in N.values() if "addr:housenumber" in n[2]])
-best = {}
-for i, (w, g, b, t, pi) in enumerate(B):
-    if b == "yes" and pi >= 0 and (pi not in best or B[best[pi]][1].area < g.area):
-        best[pi] = i
+    typ, _ = registry(g)
+    B.append([int(w), g, typ, t])
+    covered.append(g)
+ctree = STRtree(covered)
+extra = 0
+for typ, g in EG:
+    if sum(g.intersection(covered[i]).area for i in ctree.query(g)) > 0.3 * g.area:
+        continue
+    # Staly numer z polozenia, zeby zapis gry pasowal po przebudowie mapy.
+    B.append([2000000000 + round(g.centroid.x * 10) * 61200 + round(g.centroid.y * 10), g, typ, {}])
+    extra += 1
+print("budynkow", len(B), "w tym tylko z ewidencji", extra)
+blocks = [(Point(xy(*ll)), v) for ll, v in FIX_BLOCK]
 clients = []
 cnt = collections.Counter()
-for i, (w, g, b, t, pi) in enumerate(B):
-    has = "addr:housenumber" in t or len(addr_pts.query(g, predicate="contains")) > 0
-    if b in SKIP:
-        kind = -1
-    elif b == "yes":
-        if t.get("amenity") == "place_of_worship":
-            kind = 5
-        elif t.get("shop") or t.get("office"):
-            kind = 2
-        elif has or (best.get(pi) == i and 55 < g.area < 420):
-            kind = 0
-        else:
-            kind = -1
-    else:
-        kind = KIND.get(b, 0)
+kinds = collections.Counter()
+for w, g, typ, t in B:
+    kind = classify(g, typ, t)
+    if str(w) in FIX_NOT_BLOCK:
+        kind = 0
+    fix = next((v for p, v in blocks if g.contains(p)), None)
+    if fix:
+        kind = 1
     try:
         lv = max(1, min(11, int(float(t.get("building:levels", "0")))))
     except ValueError:
         lv = 1
     if "building:levels" not in t:
         lv = {1: 4, 4: 2, 5: 3, 3: 2, 2: 1}.get(kind, 1)
-    if kind == 0 and g.area > 700:
-        kind = 3
-    units = 0
-    if kind >= 0:
-        units = {0: 1, 1: max(4, round(lv * g.area / 95)), 2: 2, 3: 3, 4: 4, 5: 1}[kind]
+    units = 1
+    if kind == 1:
+        units = max(6, min(160, round(lv * g.area / 78)))
+    if fix:
+        lv, units = fix["levels"], fix["flats"]
+    kinds[kind] += 1
     s = g.simplify(0.35)
     co = list(s.exterior.coords[:-1])
     if len(co) < 3:
@@ -323,7 +433,7 @@ for i, (w, g, b, t, pi) in enumerate(B):
     cen = g.centroid
     c = (int(cen.x // CH), int(cen.y // CH))
     rect = g.minimum_rotated_rectangle
-    gable = kind in (-1, 0, 5) and g.area < 420 and rect.area > 0 and g.area / rect.area > 0.62
+    gable = kind in (-3, -2, -1, 0, 5) and g.area < 420 and rect.area > 0 and g.area / rect.area > 0.62
     shape = []
     if gable:
         rc = list(rect.exterior.coords)[:4]
@@ -334,14 +444,17 @@ for i, (w, g, b, t, pi) in enumerate(B):
         shape = dm(rc)
         if len(shape) != 8:
             shape = []
-    chunks[c]["b"].append([int(w), kind, lv, shape, dm(co)])
+    chunks[c]["b"].append([w, kind, lv, shape, dm(co)])
     if kind >= 0:
+        hit = ptree.query(cen, predicate="within")
+        pi = int(hit[0]) if len(hit) else -1
         reg = region_at(cen.x, cen.y)
         if reg < 0 and pi >= 0:
             reg = parcels[pi][2]
         if reg >= 0:
-            clients.append([int(w), round(cen.x * 10), round(cen.y * 10), kind, units, reg, parcels[pi][0] if pi >= 0 else ""])
+            clients.append([w, round(cen.x * 10), round(cen.y * 10), kind, units, reg, parcels[pi][0] if pi >= 0 else ""])
             cnt[reg] += units
+print("rodzaje", dict(kinds))
 print("odbiorcy", len(clients), "lokali", {REGIONS[k][1]: v for k, v in sorted(cnt.items())})
 
 # ---------- drzewa ----------
@@ -380,10 +493,11 @@ for cx in range(NX):
                         out += [round(x * 10), round(y * 10), 2]
                     y += 9
                 x += 9
-for w, g, b, t, pi in B:
-    if pi < 0 or b in ("garage", "garages"):
+for w, g, typ, t in B:
+    hit = ptree.query(g.centroid, predicate="within")
+    if typ in ("t", "s") or not len(hit):
         continue
-    pp = parcels[pi][1]
+    pp = parcels[int(hit[0])][1]
     for _ in range(4):
         c = g.centroid
         p = Point(c.x + rnd.uniform(-26, 26), c.y + rnd.uniform(-26, 26))
@@ -490,7 +604,18 @@ for i, r in enumerate(REGIONS):
                  "polys": [dm(q.exterior.coords[:-1]) for q in ps]})
 places = [[t["name"], *map(lambda v: round(v * 10), xy(a, b)), t["place"]] for a, b, t in N.values()
           if t.get("place") in ("village", "town", "city") and LON0 < a < LON1 and LAT1 < b < LAT0]
-save("world.bin", {"size": [round(WX * 10), round(WY * 10)], "chunk": round(CH * 10), "nx": NX, "ny": NY,
+seen_poi = []
+pois = []
+for p, k, l, wt in sorted(POIS, key=lambda q: -q[3]):
+    if not WORLD.contains(p) or any(l == l2 and p.distance(p2) < 60 for p2, l2 in seen_poi):
+        continue
+    seen_poi.append((p, l))
+    pois.append([l, round(p.x * 10), round(p.y * 10), wt])
+for ll, v in FIX_BLOCK:
+    p = xy(*ll)
+    pois.append(["Blok", round(p[0] * 10), round(p[1] * 10), 2])
+print("punkty", len(pois), collections.Counter(q[0] for q in pois).most_common(12))
+save("world.bin", {"pois": pois, "size": [round(WX * 10), round(WY * 10)], "chunk": round(CH * 10), "nx": NX, "ny": NY,
                    "regions": regs, "places": places,
                    "attribution": "© autorzy OpenStreetMap (ODbL) · GUGiK EGiB"})
 print("surowe MB", tot / 1e6, "najwiekszy kafel kB", big / 1e3)

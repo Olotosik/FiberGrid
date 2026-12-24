@@ -11,12 +11,13 @@ signal closed
 
 const GuideArt := preload("res://ui/guide_art.gd")
 const GUIDE := [
-	{"art": "flow", "title": "Jak działa sieć", "text": "Światło biegnie z centrali HUB kablem do splittera, a stamtąd do domów. Kolejność jest zawsze ta sama: HUB, kabel, splitter, dom."},
+	{"art": "flow", "title": "Jak działa sieć", "text": "Światło biegnie z centrali HUB kablem do mufy na słupie, a stamtąd do domów. Kolejność jest zawsze ta sama: HUB, kabel, mufa, dom."},
 	{"art": "hub", "title": "HUB, czyli centrala", "text": "Początek całej sieci, od niego zaczynasz. Każdy kabel zajmuje jeden port. Gdy porty się skończą, dotknij HUB i go rozbuduj, zamiast stawiać drugi."},
 	{"art": "cable", "title": "Kabel", "text": "Łączy dwa urządzenia: wybierz Kabel i dotknij jednego, a potem drugiego. Na słupach jest tani, ale boi się wichur i śniegu. W ziemi kosztuje więcej i grożą mu koparki. Przez prywatną działkę potrzebna jest zgoda właściciela."},
-	{"art": "splitters", "title": "Splitter 1:8 i 1:16", "text": "Dzieli jeden kabel na wiele domów. 1:8 obsłuży 8 domów i mniej osłabia sygnał, więc nadaje się dalej od centrali. 1:16 obsłuży 16 domów, ale zabiera więcej sygnału. Najlepszy jest tam, gdzie domy stoją gęsto."},
+	{"art": "splitters", "title": "Mufa i splitter", "text": "Mufę wieszasz na istniejącym słupie i wybierasz, jaki splitter ma w środku. 1:8 obsłuży 8 domów i mniej osłabia sygnał, więc nadaje się dalej od centrali. 1:16 obsłuży 16 domów, ale zabiera więcej sygnału. Splitter możesz później wymienić."},
+	{"art": "block", "title": "Blok i firmy", "text": "Do bloku prowadzisz jeden kabel, a w piwnicy staje szafa serwerowa. Mieszkania podłączasz potem po kolei, bez kabla z ulicy. Szafę można rozbudować. Firmy płacą zwykły cennik plus 23% VAT."},
 	{"art": "pop", "title": "Stacja POP", "text": "Odnawia sygnał i daje 8 nowych portów. Przydaje się w kolejnych miejscowościach, gdy zapas sygnału zbliża się do 0 dB. Odblokujesz ją na poziomie 4."},
-	{"art": "signal", "title": "Kolory i awarie", "text": "Przy awarii wyślij ekipę serwisową. Jeśli wcześniej połączysz kablem dwa działające splittery (jeden musi mieć wolny port), powstanie linia zapasowa i ruch puścisz objazdem."},
+	{"art": "signal", "title": "Kolory i awarie", "text": "Przy awarii wyślij ekipę serwisową. Jeśli wcześniej połączysz kablem dwie działające mufy (jedna musi mieć wolny port), powstanie linia zapasowa i ruch puścisz objazdem."},
 	{"art": "rest", "title": "Pozostałe przyciski", "text": "Ekipy: ludzie do budowy i napraw. Reklama: więcej zgłoszeń przez chwilę. Zgody: pokazuje na mapie, kto się zgodził, a kto odmówił. Obszary: kolejne miejscowości. Ten poradnik jest zawsze pod znakiem zapytania."},
 ]
 
@@ -162,17 +163,47 @@ func _primary(text: String, cb: Callable, enabled := true) -> Button:
 # --- umieszczanie urzadzen ---
 
 func placement(node_kind: int, ok: bool, reason: String) -> void:
-	_open("place", B.KIND_NAME[node_kind], ["hub", "pop", "splitter", "splitter"][node_kind])
+	_open("place", B.KIND_NAME[node_kind], ["hub", "pop", "mufa", "mufa"][node_kind])
 	var info: String = {
-		B.Kind.HUB: "Serce sieci. Stąd wychodzą kable do splitterów i stacji POP. Najlepiej przy skrzyżowaniu, blisko domów.",
+		B.Kind.HUB: "Serce sieci. Stąd wychodzą kable do muf i stacji POP. Najlepiej przy skrzyżowaniu, blisko domów.",
 		B.Kind.POP: "Odnawia sygnał i dodaje porty. Postaw ją tam, gdzie z centrali jest już za daleko.",
-		B.Kind.SPLIT8: "Dzieli światło na 8 domów i zabiera 10,5 dB.",
-		B.Kind.SPLIT16: "Dzieli światło na 16 domów i zabiera 13,8 dB.",
+		B.Kind.SPLIT8: "Mufa wisi na istniejącym słupie. W środku montujesz splitter, który dzieli kabel na domy.",
+		B.Kind.SPLIT16: "Mufa wisi na istniejącym słupie. W środku montujesz splitter, który dzieli kabel na domy.",
 	}[node_kind]
 	_body.add_child(S.wrap(info))
+	if B.SPLIT_PORTS.has(node_kind):
+		_splitter_choice(node_kind)
 	_line("Koszt", B.money_text(sim.node_cost(node_kind)))
-	_body.add_child(S.wrap(reason if not ok else "Dotknij mapy, żeby zmienić miejsce.", 20, S.RED if not ok else S.MUTED))
+	_body.add_child(S.wrap(reason if not ok else ("Słup: %s. Dotknij innego, żeby zmienić." % reason if B.SPLIT_PORTS.has(node_kind) else "Dotknij mapy, żeby zmienić miejsce."), 20, S.RED if not ok else S.MUTED))
 	_footer([S.button("Anuluj", game.cancel_tool), _primary("Postaw", game.confirm_placement, ok and sim.money >= sim.node_cost(node_kind))])
+
+
+## Dwa przyciski z wyborem splittera montowanego w mufie.
+func _splitter_choice(now: int) -> void:
+	var row: Array = []
+	for k in [B.Kind.SPLIT8, B.Kind.SPLIT16]:
+		var kind_id: int = k
+		var locked: bool = sim.level < B.NODE_LEVEL[k]
+		var b := S.button("", func() -> void:
+			game.play("tap")
+			game.choose_splitter(kind_id), 104)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.disabled = locked
+		if k == now:
+			S.tint_button(b, Color("1b5f74"))
+		var v := VBoxContainer.new()
+		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", -3)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for l in [S.label("Splitter 1:%d" % B.SPLIT_PORTS[k], 22, S.TEXT, S.F_BOLD),
+				S.label("od poziomu %d" % B.NODE_LEVEL[k] if locked else "%d domów" % B.SPLIT_PORTS[k], 18, S.MUTED),
+				S.label("zabiera %s dB" % str(B.SPLIT_LOSS[k]).replace(".", ","), 18, S.AMBER)]:
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			v.add_child(l)
+		b.add_child(v)
+		row.append(b)
+	_body.add_child(S.row(row))
 
 
 # --- trasa kabla i zgody ---
@@ -327,7 +358,7 @@ func parcel(id: String) -> void:
 
 func node(id: int) -> void:
 	var n: Dictionary = sim.graph.nodes[id]
-	_open("node", n.name + "  " + B.KIND_NAME[int(n.kind)], ["hub", "pop", "splitter", "splitter"][n.kind])
+	_open("node", n.name + "  " + B.KIND_NAME[int(n.kind)], ["hub", "pop", "mufa", "mufa"][n.kind])
 	var sig := _line("Sygnał", "")
 	var ports := _line("Porty", "")
 	var cl := _line("Klienci", "")
@@ -367,6 +398,17 @@ func node(id: int) -> void:
 			node(id), sim.money >= cost))
 	elif n.kind in [B.Kind.HUB, B.Kind.POP]:
 		_body.add_child(S.wrap("Najwyższy poziom rozbudowy.", 20, S.GREEN))
+	if n.kind == B.Kind.SPLIT8:
+		_body.add_child(S.wrap("Możesz wymienić splitter na 1:16. Kable zostają, ale sygnał spadnie o ok. 3 dB.", 20))
+		foot.append(_primary("Splitter 1:16 %s" % B.money_text(B.SWAP_SPLITTER_COST), func() -> void:
+			if sim.swap_splitter(id):
+				game.play("build")
+			node(id), sim.money >= B.SWAP_SPLITTER_COST and sim.level >= B.NODE_LEVEL[B.Kind.SPLIT16]))
+	elif n.kind == B.Kind.SPLIT16 and sim.graph.ports_used(id) <= 8:
+		foot.append(S.button("Zmień na 1:8", func() -> void:
+			if sim.swap_splitter(id):
+				game.play("build")
+			node(id), 68))
 	if sim.graph.adjacency[id].is_empty() and n.kind != B.Kind.HUB:
 		foot.append(S.button("Usuń (+%s)" % B.money_text(B.NODE_COST[int(n.kind)] / 2), func() -> void:
 			sim.remove_unused_node(id)
@@ -375,15 +417,67 @@ func node(id: int) -> void:
 	_footer(foot)
 
 
+## Panel bloku: szafa serwerowa w piwnicy i mieszkania czekajace na podlaczenie.
+func block(id: int) -> void:
+	var c: Dictionary = sim.world.clients[id]
+	var s: Dictionary = sim.subscribers[id]
+	_open("block", "Blok, działka " + str(c.parcel).get_slice(".", 2), "block")
+	_line("Mieszkania", "%d z %d" % [s.units, s.total])
+	_line("Porty szafy", "%d z %d" % [s.units, sim.cabinet_ports(s)])
+	_line("Płacą razem", B.money_text(sim.price_of(s)) + " / mies.", S.GREEN)
+	var sat := _line("Zadowolenie", "")
+	var sig := _line("Sygnał w piwnicy", "")
+	var seen: int = s.units * 100 + s.wait.size() * 10 + s.cab
+	_live = func() -> void:
+		var now: Dictionary = sim.subscribers[id]
+		if now.units * 100 + now.wait.size() * 10 + now.cab != seen:
+			block(id)
+			return
+		var n: Dictionary = sim.graph.nodes[now.node]
+		sat.text = "%d%%" % int(now.sat)
+		sig.text = "awaria szafy" if n.down else ("%.1f dB zapasu" % n.margin if n.online else "brak")
+		sig.add_theme_color_override("font_color", S.GREEN if n.online else S.RED)
+	_live.call()
+	_body.add_child(S.label("Czekają na podłączenie", 21, S.CYAN, S.F_BOLD))
+	if s.units >= s.total:
+		_body.add_child(S.wrap("Wszystkie mieszkania mają już internet.", 20, S.GREEN))
+	elif s.wait.is_empty():
+		_body.add_child(S.wrap("Na razie nikt. Kolejni mieszkańcy zgłoszą się wkrótce.", 20))
+	var full: bool = s.units >= sim.cabinet_ports(s)
+	for i in s.wait.size():
+		var p: Dictionary = B.PLANS[s.wait[i]]
+		var v := S.label("Mieszkanie: %s, %d zł" % [p.name, p.price], 21, S.TEXT, S.F_SEMI)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var items: Array = [v]
+		if i == 0:
+			items.append(_primary("Podłącz %s" % B.money_text(B.FLAT_COST), func() -> void:
+				if sim.connect_flat(id):
+					game.play("connect")
+				block(id), not full and sim.money >= B.FLAT_COST))
+		_body.add_child(S.row(items))
+	var foot: Array = [S.button("Druga linia", func() -> void: game.start_cable_from(s.node), 68)]
+	var cost: int = sim.cabinet_upgrade_cost(s)
+	if cost > 0:
+		_body.add_child(S.wrap("Rozbudowa szafy: %d portów." % B.CABINET_PORTS[s.cab], 20, S.AMBER if full else S.MUTED))
+		foot.append(_primary("Rozbuduj szafę %s" % B.money_text(cost), func() -> void:
+			if sim.upgrade_cabinet(id):
+				game.play("level")
+			block(id), sim.money >= cost))
+	_footer(foot)
+
+
 func client(id: int) -> void:
 	var c: Dictionary = sim.world.clients[id]
 	var s: Dictionary = sim.subscribers[id]
+	if s.has("flats"):
+		block(id)
+		return
 	var names := ["Dom", "Blok", "Firma", "Zakład", "Instytucja", "Parafia"]
 	_open("client", names[c.kind] + ", działka " + str(c.parcel).get_slice(".", 2), "wifi")
 	_line("Pakiet", B.PLANS[s.plan].name)
 	if s.units > 1:
 		_line("Lokale", str(s.units))
-	_line("Płaci", "darmowy okres" if sim.time_s < s.free_until else B.money_text(sim.price_of(s)) + " / mies.")
+	_line("Płaci", "darmowy okres" if sim.time_s < s.free_until else B.money_text(sim.price_of(s)) + " / mies." + (" z VAT" if s.kind in B.VAT_KINDS else ""))
 	var sat := _line("Zadowolenie", "")
 	var sig := _line("Sygnał", "")
 	_live = func() -> void:
@@ -402,8 +496,8 @@ func no_splitter(id: int) -> void:
 	_open("request", "Nowe zgłoszenie", "wifi")
 	_line("Działka", str(c.parcel).get_slice(".", 2))
 	_line("Pakiet", B.PLANS[sim.requests[id].plan].name)
-	_body.add_child(S.wrap("W zasięgu %d m nie ma splittera z wolnym portem i sygnałem. Postaw go przy drodze obok tego domu." % int(B.MAX_DROP_M)))
-	_footer([_primary("Postaw splitter 1:8", func() -> void: game.place_near(B.Kind.SPLIT8, c.pos))])
+	_body.add_child(S.wrap("W zasięgu %d m nie ma mufy z wolnym portem i sygnałem. Zawieś ją na słupie obok tego domu." % int(B.MAX_DROP_M)))
+	_footer([_primary("Zawieś mufę na słupie", func() -> void: game.place_near(c.pos))])
 
 
 # --- awaria ---
@@ -418,12 +512,13 @@ func incident(id: int) -> void:
 		"excavator": "Koparka na budowie przecięła kabel w ziemi.", "line_break": "Wiatr zerwał kabel wiszący na słupach.",
 		"snowstorm": "Mokry śnieg oblepił linię i zerwał kabel na słupach.",
 		"marten": "Kuna urządziła sobie legowisko w szafce i przegryzła światłowód.",
+		"cabinet": "Szafa serwerowa w piwnicy przestała działać. Cały blok nie ma internetu.",
 		"overload": "Węzeł obsługuje więcej ruchu, niż potrafi. Klienci narzekają na wolny internet.",
 	}[i.type], 21, S.TEXT))
 	if i.type == "overload":
 		var n: Dictionary = sim.graph.nodes[i.node]
 		_line("Obciążenie", "%s z %s" % [B.bandwidth_text(n.load * i.surge), B.bandwidth_text(sim.graph.capacity_gbps(n))], S.RED)
-	else:
+	elif i.type != "cabinet":
 		_line("Strata sygnału", "-%.1f dB" % i.loss_db, S.RED)
 	var off := _line("Klienci bez sygnału" if i.type != "overload" else "Dotknięci klienci", str(i.clients), S.RED)
 	var status := S.wrap("", 21, S.AMBER)
@@ -436,7 +531,7 @@ func incident(id: int) -> void:
 		if c.dispatched:
 			var j: Dictionary = sim.jobs.find("incident", id)
 			status.text = "Ekipa serwisowa: koniec za %s." % S.time_text(j.eta) if j.get("active", false) else "Wszystkie ekipy zajęte. Naprawa czeka w kolejce."
-		if c.type != "overload":
+		if not c.type in ["overload", "cabinet"]:
 			var down := 0
 			for s in sim.subscribers.values():
 				down += int(not sim.graph.nodes[s.node].online)
@@ -460,8 +555,8 @@ func incident(id: int) -> void:
 		_body.add_child(S.wrap("Ruch idzie trasą zapasową.", 20, S.AMBER))
 	elif i.type == "overload":
 		_body.add_child(S.wrap("Pomoże też rozbudowa węzła albo linia zapasowa do innej stacji.", 20))
-	else:
-		_body.add_child(S.wrap("Brak trasy zapasowej. Połącz kablem dwa działające splittery (jeden musi mieć wolny port), a powstanie pętla.", 20))
+	elif i.type != "cabinet":
+		_body.add_child(S.wrap("Brak trasy zapasowej. Połącz kablem dwie działające mufy (jedna musi mieć wolny port), a powstanie pętla.", 20))
 
 
 # --- co nowego ---
@@ -594,7 +689,7 @@ func stats() -> void:
 	_line("Zarobiono łącznie", B.money_text(sim.stats.earned))
 	_line("Linie na słupach", "%.2f km" % km[0])
 	_line("Linie w ziemi", "%.2f km" % km[1])
-	_line("Splittery / POP", "%d / %d" % [sim.count_nodes([2, 3]), sim.count_nodes([1])])
+	_line("Mufy / POP", "%d / %d" % [sim.count_nodes([2, 3]), sim.count_nodes([1])])
 	for i in 4:
 		if plans[i] > 0:
 			_line("Pakiet " + B.PLANS[i].name, str(plans[i]))

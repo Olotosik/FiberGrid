@@ -121,12 +121,12 @@ func _initialize() -> void:
 	await press("Tryb spokojny")
 	ok(g.playing, "gra ruszyła")
 	ok(g.dialogs.kind == "guide", "samouczek przy pierwszym starcie")
-	for i in 6:
+	for i in 7:
 		await wait(8)
 		await shot("g%d" % i)
 		await press("Dalej")
 	await wait(8)
-	await shot("g6")
+	await shot("g7")
 	await press("Do gry")
 	ok(not g.dialogs.is_open(), "samouczek zamknięty")
 	await tap(Vector2(1440, 37))
@@ -153,11 +153,13 @@ func _initialize() -> void:
 	await tap(g.markers.to_screen(g.map.clients[id].pos, 12.0) - Vector2(0, 14))
 	ok(g.dialogs.kind == "request", "okno zgłoszenia bez splittera")
 	await shot("05_zgloszenie")
-	await press("Postaw splitter")
+	await press("Zawieś mufę")
+	await wait(6)
+	await shot("05b_mufa")
 	await press("Postaw")
 	ok(g.dialogs.kind == "route", "wybór trasy")
 	await shot("06_trasa")
-	await consents_and_build()
+	await consents_and_build(true)
 	ok(g.sim.graph.edges.size() == 1, "kabel zlecony")
 	await sim_run(18)
 	await settle()
@@ -174,7 +176,7 @@ func _initialize() -> void:
 			else:
 				g.dialogs.close()
 				if g.sim.money > 12000 and g.sim.graph.ports_free(1) > 0:
-					g.place_near(2, g.map.clients[r].pos)
+					g.place_near(g.map.clients[r].pos)
 					g.confirm_placement()
 					if g.dialogs.kind == "route":
 						await consents_and_build()
@@ -192,6 +194,43 @@ func _initialize() -> void:
 	await tap(g.markers.to_screen(g.sim.graph.nodes[1].pos, 6.0))
 	ok(g.dialogs.kind == "node", "panel węzła")
 	await shot("09_wezel")
+	var blok := 0
+	for q in g.map.clients:
+		if g.map.clients[q].kind == 1 and g.map.clients[q].region == 0:
+			blok = q
+	g.sim.money = 90000.0
+	g.sim.add_request(blok, 0, false)
+	g.place_near(g.map.clients[blok].pos)
+	g.confirm_placement()
+	if g.dialogs.kind == "route":
+		await consents_and_build(true)
+	for t in 40:
+		await sim_run(5)
+		for x in g.sim.incidents.active.keys():
+			g.sim.incidents.dispatch(x)
+	g.open_request(blok)
+	await wait(6)
+	await shot("20_blok_kabel")
+	if g.dialogs.kind == "route":
+		await consents_and_build(true)
+	for t in 40:
+		await sim_run(5)
+		for x in g.sim.incidents.active.keys():
+			g.sim.incidents.dispatch(x)
+	ok(g.sim.subscribers.has(blok), "blok ma szafę")
+	if g.sim.subscribers.has(blok):
+		g.fly_to(g.map.clients[blok].pos, 5.0)
+		await settle()
+		g.dialogs.client(blok)
+		await wait(8)
+		await press("Podłącz 120")
+		await press("Podłącz 120")
+		ok(g.sim.subscribers[blok].units >= 2, "mieszkania podłączone")
+		await wait(20)
+		await shot("21_blok")
+	g.dialogs.close()
+	g.fly_to(g.map.regions[0].center, 2.4)
+	await settle()
 	await press("Zgody")
 	ok(g.view.show_consents, "filtr zgód")
 	var plot: Dictionary = g.map.parcel_at(g.map.clients[g.sim.subscribers.keys()[0]].pos)

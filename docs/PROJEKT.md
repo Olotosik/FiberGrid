@@ -6,6 +6,10 @@
 
 - **Start:** pusta mapa Skołyszyna i gotówka. Tryb spokojny: 60 000 zł, bez przegranej, gmina dopłaca, gdy firma utknie. Tryb trudny: 35 000 zł, bankructwo po 3 miesiącach długu poniżej -20 000 zł.
 - **Sieć:** HUB → POP → splittery 1:8 (10,5 dB) i 1:16 (13,8 dB) → budynki. Budżet 28 dB, kabel 0,35 dB/km, spaw 0,1 dB co 500 m, złącze 0,5 dB. POP odnawia sygnał.
+- **Mufa:** wisi tylko na istniejącym słupie. Gracz wybiera splitter 1:8 albo 1:16 i może go później wymienić.
+- **Blok:** jeden kabel do piwnicy, szafa serwerowa (8, 16, 32 porty…), mieszkania podłączane po kolei. Druga linia jest zapasowa.
+- **Firmy i zakłady:** zwykły cennik plus 23% VAT.
+- **Budynki:** funkcje z ewidencji (EGiB), usługi z OpenStreetMap, poprawki potwierdzone przez mieszkańca w `tools/build_map.py`.
 - **Trasy:** po słupach (tanie, wrażliwe na wiatr i śnieg) albo w ziemi (drogie, wrażliwe na koparki). Wzdłuż dróg publicznych bez pytania. Przez prywatną działkę potrzebna jest zgoda.
 - **Odmowa:** ponowna prośba po czasie, odszkodowanie, darmowy internet na 6 miesięcy albo obejście. Filtr **Zgody** koloruje działki: zielony to zgoda, czerwony odmowa, a na planowanej trasie żółty oznacza, że trzeba zapytać.
 - **Ekipy:** słupowa, ziemna i serwisowa. Dyspozytor od poziomu 5 sam wysyła serwis.

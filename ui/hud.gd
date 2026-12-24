@@ -11,8 +11,7 @@ signal speed_picked(speed: float)
 signal incident_picked(id: int)
 
 const TOOLS := [
-	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["split8", "splitter", "Splitter 1:8"],
-	["split16", "splitter", "Splitter 1:16"], ["pop", "pop", "POP"],
+	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["mufa", "mufa", "Mufa"], ["pop", "pop", "POP"],
 ]
 const MENUS := [["crews", "crew", "Ekipy"], ["ads", "ads", "Reklama"], ["consents", "consent", "Zgody"], ["regions", "map", "Obszary"], ["stats", "stats", "Statystyki"]]
 const WEATHER := {"clear": "Pogodnie", "rain": "Deszcz", "storm": "Wichura", "snow": "Śnieg", "blizzard": "Śnieżyca"}
@@ -282,7 +281,7 @@ func refresh() -> void:
 	var wi: Control = _w.date.get_parent().get_parent().get_child(0)
 	wi.icon = "sun" if sim.weather == "clear" else sim.weather
 	for t in TOOLS:
-		var kind: int = {"hub": 0, "pop": 1, "split8": 2, "split16": 3}.get(t[0], -1)
+		var kind: int = {"hub": 0, "pop": 1, "mufa": 2}.get(t[0], -1)
 		var b: Button = _tools[t[0]]
 		var c: Label = b.get_meta("cost")
 		if kind < 0:

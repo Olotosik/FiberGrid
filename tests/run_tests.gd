@@ -40,6 +40,7 @@ func _init() -> void:
 	test_routes()
 	test_consents()
 	test_gameplay()
+	test_block_and_vat()
 	test_modes()
 	test_save_and_offline()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
@@ -228,15 +229,15 @@ func autoplay(s: Simulation, seconds: float, repair := true) -> void:
 				var hub: Dictionary = s.graph.nodes.values()[0]
 				if s.money < 9000 or s.graph.ports_free(hub.id) < 1 or s.jobs.queue.size() > 1:
 					continue
-				var road := planner.nearest_road(c.pos, 100, 3)
-				if road.is_empty():
+				var pole := map.nearest_pole(c.pos, 120.0)
+				if pole.is_empty():
 					continue
-				var r := planner.along_roads(hub.pos, road.point, B.Medium.AERIAL, false)
+				var r := planner.along_roads(hub.pos, pole.pos, B.Medium.AERIAL, false)
 				if r.is_empty():
 					continue
 				for p in r.parcels:
 					s.consents.grant(p, 0)
-				var sp := s.place_node(B.Kind.SPLIT8, road.point, 0)
+				var sp := s.place_node(B.Kind.SPLIT8, pole.pos, 0)
 				if sp != 0:
 					s.build_edge(hub.id, sp, r)
 			else:
@@ -291,6 +292,65 @@ func test_gameplay() -> void:
 	ok(seen.has("snowstorm") and seen.has("marten"), "śnieżyca i kuna występują %s" % str(seen))
 	for k in s.incidents.active.keys():
 		s.incidents.resolve(k)
+
+
+func test_block_and_vat() -> void:
+	var s := new_sim(B.Mode.CALM)
+	near(s.price_of({"plan": 0, "units": 1, "kind": 0}), 49.0, "dom płaci cennik")
+	near(s.price_of({"plan": 0, "units": 1, "kind": 2}), 60.27, "firma płaci cennik + 23% VAT")
+	var block := 0
+	for id in map.clients:
+		if map.clients[id].kind == 1 and map.clients[id].region == 0:
+			ok(block == 0, "w Skołyszynie jest jeden blok")
+			block = id
+	ok(block != 0 and map.clients[block].units == 12, "blok ma 12 mieszkań")
+	ok(str(map.clients[block].parcel).ends_with(".567/6"), "blok stoi na działce 567/6")
+	var c: Dictionary = map.clients[block]
+	s.money = 90000.0
+	s.level = 3
+	ok(s.place_node(B.Kind.SPLIT8, c.pos + Vector2(0, 7), 0) == 0, "mufa tylko na istniejącym słupie")
+	var hub := s.place_node(B.Kind.HUB, planner.nearest_road(c.pos, 200, 3).point, 0)
+	var pole := map.nearest_pole(c.pos, 120.0)
+	var m := s.place_node(B.Kind.SPLIT8, pole.pos, 0)
+	ok(m != 0, "mufa na słupie")
+	var r := planner.along_roads(s.graph.nodes[hub].pos, pole.pos, 0, false)
+	for p in r.parcels:
+		s.consents.grant(p, 1)
+	s.build_edge(hub, m, r)
+	s.add_request(block, 0, false)
+	r = planner.along_roads(pole.pos, c.pos, 0, true, [c.parcel])
+	for p in r.parcels:
+		s.consents.grant(p, 1)
+	var before := s.money
+	s.connect_client(block, m, r)
+	ok(before - s.money >= 2500.0, "szafa kosztuje 2500 zł")
+	for i in 200:
+		s.tick(1.0)
+	for k in s.incidents.active.keys():
+		s.incidents.resolve(k)
+	ok(s.subscribers.has(block) and s.subscribers[block].wait.size() >= 2, "mieszkańcy czekają")
+	while s.subscribers[block].units < 8:
+		s.subscribers[block].wait.append(1)
+		s.connect_flat(block)
+	s.subscribers[block].wait.append(1)
+	ok(not s.connect_flat(block), "szafa ma 8 portów")
+	ok(s.upgrade_cabinet(block) and s.connect_flat(block), "po rozbudowie wchodzi dziewiąte mieszkanie")
+	ok(s.graph.online_clients() == 9, "9 mieszkań online: %d" % s.graph.online_clients())
+	s.refresh_economy()
+	ok(s.income_month > 9 * 49 - 1, "mieszkania płacą")
+	var inc := s.incidents.start_cabinet(s.subscribers[block].node)
+	ok(s.graph.online_clients() == 0 and inc.clients == 9, "awaria szafy odcina blok")
+	s.incidents.dispatch(inc.id)
+	for i in 80:
+		s.tick(1.0)
+	ok(s.graph.online_clients() >= 9, "szafa naprawiona")
+	ok(s.swap_splitter(m) and s.graph.nodes[m].kind == B.Kind.SPLIT16, "wymiana splittera w mufie")
+	var copy := new_sim(B.Mode.CALM)
+	var data = JSON.parse_string(JSON.stringify(s.to_dict()))
+	data.subs["5"] = data.subs[str(block)].duplicate()
+	copy.from_dict(data)
+	ok(copy.subscribers[block].flats == s.subscribers[block].flats and copy.graph.online_clients() == s.graph.online_clients(), "zapis bloku")
+	ok(not copy.subscribers.has(5) and copy.map_refund > 0.0, "nieistniejący budynek znika ze zwrotem")
 
 
 func test_modes() -> void:

@@ -6,8 +6,8 @@ enum Medium { AERIAL, BURIED }
 enum Mode { CALM, HARD }
 
 const KIND_NAME := {
-	Kind.HUB: "Centrala HUB", Kind.POP: "Stacja POP", Kind.SPLIT8: "Splitter 1:8",
-	Kind.SPLIT16: "Splitter 1:16", Kind.CLIENT: "Przyłącze",
+	Kind.HUB: "Centrala HUB", Kind.POP: "Stacja POP", Kind.SPLIT8: "Mufa 1:8",
+	Kind.SPLIT16: "Mufa 1:16", Kind.CLIENT: "Przyłącze",
 }
 const MEDIUM_NAME := { Medium.AERIAL: "po słupach", Medium.BURIED: "przekop" }
 
@@ -50,7 +50,20 @@ const PLANS := [
 	{"name": "1000 Mb/s", "down": 1000, "up": 300, "price": 99, "level": 6},
 ]
 const ACTIVATION_FEE := 50
-const BUSINESS_FACTOR := { 0: 1.0, 1: 0.85, 2: 2.5, 3: 4.0, 4: 2.5, 5: 1.0 }
+## Firmy (2) i zaklady (3) placa cennik plus VAT.
+const VAT := 0.23
+const VAT_KINDS := [2, 3]
+
+# --- mufa i blok ---
+## Mufa musi wisiec na istniejacym slupie; tyle metrow moze sie roznic polozenie.
+const POLE_SNAP_M := 1.5
+const SWAP_SPLITTER_COST := 650
+const CABINET_PORTS := [8, 16, 32, 64, 128]
+const CABINET_COST := [2500, 2000, 4000, 8000, 15000]
+const CABINET_UPKEEP := 25.0
+const FLAT_COST := 120
+const FLAT_EVERY_S := 16.0
+const FLAT_WAITING := 3
 const PEAK_USAGE := 0.09
 const REQUEST_RANGE_M := 420.0
 const REQUEST_EVERY_S := 30.0
@@ -78,7 +91,7 @@ const INCIDENT_MAX_RATE := 0.009
 const STORM_LINE_FACTOR := 7.0
 const MARTEN_WEIGHT := 16.0
 const MAX_ACTIVE_INCIDENTS := 4
-const REPAIR_COST := { "excavator": 1800, "line_break": 900, "snowstorm": 1100, "marten": 600, "overload": 1200 }
+const REPAIR_COST := { "excavator": 1800, "line_break": 900, "snowstorm": 1100, "marten": 600, "cabinet": 1400, "overload": 1200 }
 const REROUTE_COST := 400
 
 # --- zgody wlascicieli ---

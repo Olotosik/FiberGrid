@@ -5,11 +5,12 @@ const LIST := [
 	{"id": "hub", "text": "Postaw centralę HUB przy drodze", "kind": "hub", "goal": 1, "reward": 500},
 	{"id": "c1", "text": "Podłącz pierwszy dom", "kind": "clients", "goal": 1, "reward": 1000},
 	{"id": "c6", "text": "Podłącz 6 domów w Skołyszynie", "kind": "clients", "goal": 6, "reward": 2500},
-	{"id": "s3", "text": "Zbuduj 3 splittery", "kind": "splitters", "goal": 3, "reward": 2000},
+	{"id": "s3", "text": "Zamontuj 3 mufy na słupach", "kind": "splitters", "goal": 3, "reward": 2000},
 	{"id": "c15", "text": "Obsługuj 15 klientów", "kind": "clients", "goal": 15, "reward": 4000},
 	{"id": "r1", "text": "Usuń pierwszą awarię", "kind": "repairs", "goal": 1, "reward": 2500},
 	{"id": "loop", "text": "Zbuduj linię zapasową (pętlę)", "kind": "backups", "goal": 1, "reward": 4000},
 	{"id": "c40", "text": "Obsługuj 40 klientów", "kind": "clients", "goal": 40, "reward": 10000},
+	{"id": "blok", "text": "Podłącz 5 mieszkań w bloku", "kind": "flats", "goal": 5, "reward": 6000},
 	{"id": "reg2", "text": "Odblokuj drugą miejscowość", "kind": "regions", "goal": 2, "reward": 10000},
 	{"id": "pop", "text": "Uruchom stację POP", "kind": "pops", "goal": 1, "reward": 12000},
 	{"id": "c100", "text": "Obsługuj 100 klientów", "kind": "clients", "goal": 100, "reward": 25000},
@@ -32,6 +33,12 @@ static func progress(kind: String, sim: RefCounted) -> int:
 			return sim.count_nodes([2, 3])
 		"clients":
 			return sim.client_units
+		"flats":
+			var f := 0
+			for s in sim.subscribers.values():
+				if s.has("flats"):
+					f += s.units
+			return f
 		"repairs":
 			return sim.stats.repairs
 		"backups":

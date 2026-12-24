@@ -27,7 +27,7 @@ func _draw() -> void:
 			_at(Vector2(0.5, 0.86), 7.0, func() -> void: Shapes.splitter(self, Vector2.ZERO, S.CYAN, false))
 			_tag(Vector2(0.16, 0.92), "HUB")
 			_tag(Vector2(0.33, 0.45), "kabel")
-			_tag(Vector2(0.5, 0.2), "splitter")
+			_tag(Vector2(0.5, 0.2), "mufa")
 		"hub":
 			for i in 4:
 				_cable([Vector2(0.5, 0.62), Vector2(0.12 if i < 2 else 0.88, 0.2 if i % 2 == 0 else 0.86)], S.CYAN, 4.0)
@@ -61,6 +61,22 @@ func _draw() -> void:
 					draw_circle(e * size, 6.0 if side == 0 else 4.0, Color("b5533c"), true, -1.0, true)
 				_at(Vector2(cx, 0.72), 6.5, func() -> void: Shapes.splitter(self, Vector2.ZERO, S.CYAN, side == 1))
 				_tag(Vector2(cx, 0.93), "1:%d · %s dB" % [n, "10,5" if side == 0 else "13,8"])
+		"block":
+			_cable([Vector2(0.05, 0.86), Vector2(0.38, 0.86)], S.CYAN, 5.0)
+			var o := Vector2(0.36, 0.1) * size
+			var w := Vector2(0.3 * size.x, 0.62 * size.y)
+			draw_style_box(S.box(Color("ece5d6"), 4, Color("8d9298"), 0), Rect2(o, w))
+			draw_rect(Rect2(o + Vector2(0, w.y), Vector2(w.x, 0.22 * size.y)), Color("7d766b"))
+			for f in 4:
+				for k in 3:
+					var on: bool = fposmod(_t * 0.8, 14.0) > f * 3 + k
+					draw_rect(Rect2(o + Vector2(16 + k * (w.x - 20) / 3.0, 10 + f * w.y / 4.0), Vector2(w.x / 3.0 - 26, w.y / 4.0 - 18)), S.CYAN if on else Color("4b6b86"))
+			var cab := o + Vector2(w.x * 0.5 - 22, w.y + 4)
+			draw_style_box(S.box(S.NAVY, 4, S.CYAN, 0), Rect2(cab, Vector2(44, 0.22 * size.y - 8)))
+			for k in 3:
+				draw_line(cab + Vector2(8, 11 + k * 11), cab + Vector2(36, 11 + k * 11), S.CYAN, 3.0)
+			_tag(Vector2(0.82, 0.84), "szafa w piwnicy")
+			_tag(Vector2(0.82, 0.3), "12 mieszkań")
 		"pop":
 			_cable([Vector2(0.1, 0.6), Vector2(0.5, 0.6)], S.AMBER, 4.0)
 			_cable([Vector2(0.5, 0.6), Vector2(0.92, 0.6)], S.CYAN, 6.0)

@@ -1,5 +1,17 @@
 [
   {
+    "id": 4,
+    "date": "24 grudnia 2026",
+    "title": "Prawdziwy Skołyszyn",
+    "items": [
+      "Budynki według ewidencji: domy, stodoły, sklepy i urzędy są tam, gdzie naprawdę. W stodole nikt nie zamówi internetu.",
+      "Podpisy miejsc na mapie: kościół, stadion, szkoła, markety i inne.",
+      "Mufa na istniejącym słupie. Sam wybierasz splitter 1:8 albo 1:16 i możesz go później wymienić.",
+      "Blok z szafą serwerową w piwnicy i 12 mieszkaniami do podłączenia.",
+      "Firmy płacą zwykły cennik plus 23% VAT."
+    ]
+  },
+  {
     "id": 3,
     "date": "24 grudnia 2026",
     "title": "Przenoszenie zapisu",

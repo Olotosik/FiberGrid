@@ -11,6 +11,7 @@ signal incident_resolved(incident: Dictionary)
 const TITLE := {
 	"excavator": "Koparka przecięła kabel", "line_break": "Zerwana linia napowietrzna", "overload": "Przeciążony węzeł",
 	"snowstorm": "Śnieżyca zerwała linię", "marten": "Kuna przegryzła kabel",
+	"cabinet": "Awaria szafy w bloku",
 }
 
 var graph: RefCounted
@@ -58,6 +59,9 @@ func spawn_random(ctx: Dictionary) -> Dictionary:
 		total += w
 		options.append([total, type, e.id])
 	for n in graph.nodes.values():
+		if n.block and n.online and n.weight > 0:
+			total += 22.0
+			options.append([total, "cabinet", n.id])
 		if B.SPLIT_PORTS.has(int(n.kind)):
 			var cables: Array = graph.adjacency[n.id].filter(func(eid: int) -> bool:
 				return graph.edges[eid].state == NetworkGraph.EdgeState.OK)
@@ -72,7 +76,12 @@ func spawn_random(ctx: Dictionary) -> Dictionary:
 	var r := rng.randf() * total
 	for o in options:
 		if r <= o[0]:
-			return start_overload(o[2], 1.9) if o[1] == "overload" else start_cut(o[2], o[1])
+			match o[1]:
+				"overload":
+					return start_overload(o[2], 1.9)
+				"cabinet":
+					return start_cabinet(o[2])
+			return start_cut(o[2], o[1])
 	return {}
 
 
@@ -89,6 +98,16 @@ func start_cut(edge_id: int, type: String) -> Dictionary:
 		"type": type, "edge": edge_id, "node": 0, "surge": 1.0,
 		"pos": jobs.point_at(e.path, e.cut_at), "clients": before - graph.online_clients(),
 		"loss_db": snappedf(B.OPTICAL_BUDGET_DB + rng.randf_range(3.0, 9.0), 0.1),
+	})
+
+
+## Szafa serwerowa w piwnicy przestaje dzialac i odcina caly blok.
+func start_cabinet(node_id: int) -> Dictionary:
+	var n: Dictionary = graph.nodes[node_id]
+	n.down = true
+	graph.recompute()
+	return _open({
+		"type": "cabinet", "edge": 0, "node": node_id, "surge": 1.0, "pos": n.pos, "clients": n.weight, "loss_db": 0.0,
 	})
 
 
@@ -152,7 +171,7 @@ func repair_cost(inc: Dictionary) -> int:
 
 
 func repair_time(inc: Dictionary) -> float:
-	return {"excavator": 42.0, "line_break": 26.0, "snowstorm": 34.0, "marten": 16.0, "overload": 18.0}[inc.type]
+	return {"excavator": 42.0, "line_break": 26.0, "snowstorm": 34.0, "marten": 16.0, "cabinet": 24.0, "overload": 18.0}[inc.type]
 
 
 func dispatch(id: int) -> bool:
@@ -171,6 +190,8 @@ func reroute_option(id: int) -> Dictionary:
 	if not active.has(id):
 		return {"edge": 0, "gain": 0}
 	var inc: Dictionary = active[id]
+	if inc.type == "cabinet":
+		return {"edge": 0, "gain": 0}
 	if inc.type == "overload":
 		return graph.best_backup_for_overload(inc.node)
 	if not inc.rerouted.is_empty():
@@ -209,6 +230,8 @@ func resolve(id: int) -> void:
 	jobs.cancel("incident", id)
 	if graph.edges.has(inc.edge):
 		graph.edges[inc.edge].state = NetworkGraph.EdgeState.OK
+	if inc.type == "cabinet" and graph.nodes.has(inc.node):
+		graph.nodes[inc.node].down = false
 	# Po naprawie przeciecia ruch wraca na trase podstawowa. Odciazenie wezla zostaje na stale.
 	if inc.type != "overload":
 		for eid in inc.rerouted:

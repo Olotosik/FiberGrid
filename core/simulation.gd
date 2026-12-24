@@ -23,6 +23,7 @@ signal weather_changed(weather: String)
 signal node_added(id: int)
 signal edge_added(id: int)
 signal edge_removed(id: int)
+signal flats_changed(building: int)
 
 const STEP := 0.5
 
@@ -55,6 +56,8 @@ var weather_until := 150.0
 var debt_s := 0.0
 var grant_at := 0.0
 var over := false
+## Zwrot po ostatniej poprawce mapy (0, gdy nic sie nie zmienilo).
+var map_refund := 0.0
 var stats := {"repairs": 0, "lost": 0, "earned": 0.0, "spent": 0.0, "outages": 0}
 
 var satisfaction := 75.0
@@ -64,6 +67,7 @@ var client_units := 0
 var _acc := 0.0
 var _request_t := 3.0
 var _slice := 0
+var _flat_t := 6.0
 var _dirty := true
 var _season := 0
 
@@ -235,18 +239,27 @@ func refresh_economy() -> void:
 	var up: float = jobs.crews.size() * B.CREW_WAGE_MONTH
 	for n in graph.nodes.values():
 		up += B.NODE_UPKEEP.get(n.kind, 0.0) * n.level
+	for s in subscribers.values():
+		if s.has("flats"):
+			up += B.CABINET_UPKEEP * s.cab
 	for e in graph.edges.values():
 		up += e.poles * B.POLE_RENT_MONTH
 	upkeep_month = up
 
 
 func price_of(s: Dictionary) -> float:
-	return B.PLANS[s.plan].price * s.units * B.BUSINESS_FACTOR.get(s.kind, 1.0)
+	if s.has("flats"):
+		var sum := 0.0
+		for i in s.flats.size():
+			sum += s.flats[i] * B.PLANS[i].price
+		return sum
+	return B.PLANS[s.plan].price * s.units * (1.0 + B.VAT if s.kind in B.VAT_KINDS else 1.0)
 
 
 # --- klienci ---
 
 func _tick_requests(dt: float) -> void:
+	_tick_flats(dt)
 	for id in requests.keys():
 		if time_s > requests[id].expires:
 			requests.erase(id)
@@ -257,6 +270,68 @@ func _tick_requests(dt: float) -> void:
 	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.08 + client_units / 120.0)
 	if requests.size() < max_requests():
 		spawn_request()
+
+
+## Mieszkancy blokow zglaszaja sie po kolei, gdy szafa w piwnicy dziala.
+func _tick_flats(dt: float) -> void:
+	_flat_t -= dt * (2.2 if time_s < campaign_until else 1.0)
+	if _flat_t > 0.0:
+		return
+	var blocks: Array = subscribers.keys().filter(func(id: int) -> bool:
+		var s: Dictionary = subscribers[id]
+		return s.has("flats") and graph.nodes[s.node].online and s.wait.size() < B.FLAT_WAITING \
+			and s.units + s.wait.size() < s.total)
+	_flat_t = B.FLAT_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + blocks.size() * 0.35)
+	if not blocks.is_empty():
+		var id: int = blocks[rng.randi() % blocks.size()]
+		subscribers[id].wait.append(_random_plan())
+		flats_changed.emit(id)
+
+
+func cabinet_ports(s: Dictionary) -> int:
+	return B.CABINET_PORTS[s.cab - 1]
+
+
+func connect_flat(building: int) -> bool:
+	var s: Dictionary = subscribers[building]
+	if s.wait.is_empty():
+		return false
+	if s.units >= cabinet_ports(s):
+		message.emit("Szafa w piwnicy nie ma wolnych portów. Rozbuduj ją.", "bad")
+		return false
+	if not spend(B.FLAT_COST, "Podłączenie mieszkania"):
+		return false
+	s.flats[s.wait.pop_front()] += 1
+	s.units += 1
+	_sync_block(s)
+	earn(B.ACTIVATION_FEE, "Aktywacja")
+	add_xp(8)
+	flats_changed.emit(building)
+	return true
+
+
+func cabinet_upgrade_cost(s: Dictionary) -> int:
+	return B.CABINET_COST[s.cab] if s.cab < B.CABINET_PORTS.size() and cabinet_ports(s) < s.total else 0
+
+
+func upgrade_cabinet(building: int) -> bool:
+	var s: Dictionary = subscribers[building]
+	var cost := cabinet_upgrade_cost(s)
+	if cost == 0 or not spend(cost, "Rozbudowa szafy"):
+		return false
+	s.cab += 1
+	_dirty = true
+	flats_changed.emit(building)
+	return true
+
+
+func _sync_block(s: Dictionary) -> void:
+	var mbps := 0.0
+	for i in s.flats.size():
+		mbps += plan_demand_mbps(i, s.flats[i])
+	graph.demand[s.node] = mbps
+	graph.nodes[s.node].weight = s.units
+	graph.recompute()
 
 
 func max_requests() -> int:
@@ -322,13 +397,28 @@ func _tick_satisfaction(dt: float) -> void:
 				s.sat = move_toward(s.sat, 98.0, 0.14 * d)
 			s.sat = maxf(s.sat, 0.0)
 			if s.sat < B.CHURN_BELOW and rng.randf() < 0.012 * d:
-				lose_client(id)
-				continue
+				if s.has("flats"):
+					_lose_flat(s)
+				else:
+					lose_client(id)
+					continue
 			if s.free_until > 0.0 and time_s >= s.free_until:
 				s.free_until = 0.0
 				_dirty = true
 		sum += s.sat
 	satisfaction = sum / subscribers.size() if not subscribers.is_empty() else 75.0
+
+
+func _lose_flat(s: Dictionary) -> void:
+	for i in s.flats.size():
+		if s.flats[i] > 0:
+			s.flats[i] -= 1
+			s.units -= 1
+			s.sat = 45.0
+			stats.lost += 1
+			_sync_block(s)
+			message.emit("Mieszkaniec bloku zrezygnował z powodu słabej usługi.", "bad")
+			return
 
 
 func lose_client(id: int) -> void:
@@ -371,11 +461,15 @@ func place_node(kind: int, pos: Vector2, region: int) -> int:
 	if level < B.NODE_LEVEL[kind]:
 		message.emit("%s odblokujesz na poziomie %d." % [B.KIND_NAME[kind], B.NODE_LEVEL[kind]], "bad")
 		return 0
+	var mufa := B.SPLIT_PORTS.has(kind)
+	if mufa and world.nearest_pole(pos, B.POLE_SNAP_M).is_empty():
+		message.emit("Mufa musi wisieć na istniejącym słupie.", "bad")
+		return 0
 	if not spend(node_cost(kind), B.KIND_NAME[kind]):
 		return 0
 	var first_hub: bool = kind == B.Kind.HUB and count_nodes([B.Kind.HUB]) == 0
 	var id := graph.add_node(kind, pos, {
-		"region": region, "name": "%s-%02d" % [["HUB", "POP", "S8", "S16"][kind], count_nodes([kind]) + 1],
+		"region": region, "name": "%s-%02d" % [["HUB", "POP", "M", "M"][kind], count_nodes([2, 3] if mufa else [kind]) + 1],
 	})
 	if first_hub:
 		jobs.base_pos = pos
@@ -395,6 +489,27 @@ func remove_unused_node(id: int) -> bool:
 	graph.remove_node(id)
 	graph.recompute()
 	earn(B.NODE_COST[n.kind] / 2.0, "Zwrot za sprzęt")
+	return true
+
+
+## Wymiana splittera w istniejacej mufie, bez ruszania kabli.
+func swap_splitter(id: int) -> bool:
+	var n: Dictionary = graph.nodes[id]
+	if n.kind == B.Kind.SPLIT8:
+		if level < B.NODE_LEVEL[B.Kind.SPLIT16]:
+			message.emit("Splitter 1:16 odblokujesz na poziomie %d." % B.NODE_LEVEL[B.Kind.SPLIT16], "bad")
+			return false
+		if not spend(B.SWAP_SPLITTER_COST, "Splitter 1:16"):
+			return false
+		n.kind = B.Kind.SPLIT16
+	elif n.kind == B.Kind.SPLIT16:
+		if graph.ports_used(id) > 8:
+			message.emit("Zajęte jest więcej niż 8 portów.", "bad")
+			return false
+		n.kind = B.Kind.SPLIT8
+	else:
+		return false
+	graph.recompute()
 	return true
 
 
@@ -443,12 +558,19 @@ func connect_client(client_id: int, splitter: int, route: Dictionary) -> int:
 		message.emit("To zgłoszenie już wygasło.", "bad")
 		return 0
 	var c: Dictionary = world.clients[client_id]
-	var node := graph.add_node(B.Kind.CLIENT, c.pos, {"ref": client_id, "region": c.region})
+	var block: bool = c.kind == 1
+	var extra: int = B.CABINET_COST[0] if block else 0
+	if money < route_cost(route) + extra:
+		message.emit("Brakuje %s na przyłącze." % B.money_text(route_cost(route) + extra - money), "bad")
+		return 0
+	var node := graph.add_node(B.Kind.CLIENT, c.pos, {"ref": client_id, "region": c.region, "block": block})
 	var edge := build_edge(splitter, node, route)
 	if edge == 0:
 		graph.remove_node(node)
 		graph.recompute()
 		return 0
+	if block:
+		spend(extra, "Szafa serwerowa w piwnicy")
 	pending[client_id] = requests[client_id]
 	requests.erase(client_id)
 	requests_changed.emit()
@@ -481,7 +603,15 @@ func _activate_client(n: Dictionary) -> void:
 	var c: Dictionary = world.clients[n.ref]
 	var p: Dictionary = pending[n.ref]
 	pending.erase(n.ref)
-	var units: int = maxi(1, int(roundf(c.units * 0.6))) if c.kind == 1 else 1
+	if c.kind == 1:
+		subscribers[n.ref] = {"node": n.id, "plan": 0, "sat": 80.0, "units": 0, "kind": 1, "free_until": 0.0,
+			"flats": [0, 0, 0, 0], "wait": [_random_plan(), _random_plan()], "total": c.units, "cab": 1}
+		_sync_block(subscribers[n.ref])
+		add_xp(40)
+		message.emit("Szafa w piwnicy bloku działa. Podłącz pierwsze mieszkania.", "good")
+		client_connected.emit(n.ref)
+		return
+	var units := 1
 	subscribers[n.ref] = {
 		"node": n.id, "plan": int(p.plan), "sat": 78.0, "units": units, "kind": c.kind,
 		"free_until": time_s + B.FREE_MONTHS * B.MONTH_S if p.free else 0.0,
@@ -621,6 +751,34 @@ func _keys_in(d: Dictionary, ints: Array) -> Dictionary:
 	return out
 
 
+## Po poprawkach mapy czesc budynkow okazuje sie stodolami. Ich przylacza znikaja, a gracz dostaje zwrot.
+func _adapt_to_map() -> void:
+	if world == null:
+		return
+	for id in requests.keys():
+		if not world.clients.has(id):
+			requests.erase(id)
+	var refund := 0.0
+	for id in subscribers.keys() + pending.keys():
+		var known: bool = world.clients.has(id)
+		var block: bool = known and world.clients[id].kind == 1
+		if known and (not block or subscribers.has(id) and subscribers[id].has("flats")):
+			if subscribers.has(id):
+				subscribers[id].kind = world.clients[id].kind
+				if block:
+					subscribers[id].total = maxi(world.clients[id].units, subscribers[id].units)
+			continue
+		for n in graph.nodes.values():
+			if n.kind == B.Kind.CLIENT and n.ref == id:
+				graph.remove_node(n.id)
+				break
+		subscribers.erase(id)
+		pending.erase(id)
+		refund += 400.0
+	map_refund = refund
+	money += refund
+
+
 func from_dict(d: Dictionary) -> void:
 	mode = int(d.mode)
 	company = str(d.company)
@@ -629,7 +787,11 @@ func from_dict(d: Dictionary) -> void:
 	level = int(d.level)
 	time_s = float(d.time)
 	unlocked = (d.unlocked as Array).map(func(v: Variant) -> int: return int(v))
-	subscribers = _keys_in(d.subs, ["node", "plan", "units", "kind"])
+	subscribers = _keys_in(d.subs, ["node", "plan", "units", "kind", "total", "cab"])
+	for s in subscribers.values():
+		for k in ["flats", "wait"]:
+			if s.has(k):
+				s[k] = (s[k] as Array).map(func(v: Variant) -> int: return int(v))
 	requests = _keys_in(d.requests, ["plan"])
 	pending = _keys_in(d.pending, ["plan"])
 	dispatcher = bool(d.dispatcher)
@@ -643,8 +805,12 @@ func from_dict(d: Dictionary) -> void:
 	for k in d.stats:
 		stats[k] = d.stats[k] if k in ["earned", "spent"] else int(d.stats[k])
 	graph.from_dict(d.graph)
+	_adapt_to_map()
 	for s in subscribers.values():
-		graph.demand[s.node] = plan_demand_mbps(s.plan, s.units)
+		if s.has("flats"):
+			_sync_block(s)
+		else:
+			graph.demand[s.node] = plan_demand_mbps(s.plan, s.units)
 	incidents.from_dict(d.incidents)
 	jobs.from_dict(d.jobs, graph)
 	consents.records = {}
