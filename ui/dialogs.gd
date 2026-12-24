@@ -464,6 +464,19 @@ func incident(id: int) -> void:
 		_body.add_child(S.wrap("Brak trasy zapasowej. Połącz kablem dwa działające splittery (jeden musi mieć wolny port), a powstanie pętla.", 20))
 
 
+# --- co nowego ---
+
+func news(entries: Array) -> void:
+	_open("news", "Co nowego?", "task", true, 700)
+	for e in entries:
+		_body.add_child(S.row([S.label(e.title, 23, S.CYAN, S.F_BOLD), S.spacer(), S.label(e.date, 18, S.MUTED)]))
+		for t in e.items:
+			var dot := S.icon("check", 22, S.GREEN)
+			dot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			_body.add_child(S.row([dot, S.wrap(t, 21, S.TEXT)]))
+	_footer([_primary("Super", close)])
+
+
 # --- samouczek ---
 
 func guide(page := 0) -> void:
@@ -598,7 +611,7 @@ func settings() -> void:
 	_toggle("Wibracja przy awarii", ["Włączona", "Wyłączona"], 0 if c.vibration else 1, func(i: int) -> void: game.set_option("vibration", i == 0))
 	_line("Wersja gry", game.version_text())
 	_body.add_child(S.wrap("Mapa: %s. Dane uproszczone. Właściciele działek, decyzje i firmy w grze są zmyślone." % sim.world.attribution, 18))
-	_footer([S.button("Nowa gra", confirm_new, 64), _primary("Gotowe", close)])
+	_footer([S.button("Nowa gra", confirm_new, 64), S.button("Co nowego?", func() -> void: news(game.changelog()), 64), _primary("Gotowe", close)])
 
 
 func _toggle(title: String, names: Array, now: int, cb: Callable) -> void:

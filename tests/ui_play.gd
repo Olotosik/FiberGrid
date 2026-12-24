@@ -107,6 +107,9 @@ func _initialize() -> void:
 	DirAccess.remove_absolute("user://save.json")
 	DirAccess.remove_absolute("user://save.json.bak")
 	DirAccess.remove_absolute("user://settings.cfg")
+	# Pobrana wczesniej aktualizacja przeslonilaby testowany kod.
+	DirAccess.remove_absolute("user://update/installed.json")
+	DirAccess.remove_absolute("user://update/pending")
 	change_scene_to_file("res://boot/boot.tscn")
 	for i in 200:
 		await process_frame
@@ -304,11 +307,31 @@ func _initialize() -> void:
 	await shot("15_ustawienia")
 	await press("60 kl./s")
 	g.dialogs.close()
+	g.dialogs.settings()
+	await wait(6)
+	await press("Co nowego?")
+	ok(g.dialogs.kind == "news", "co nowego w ustawieniach")
+	g.dialogs.close()
 	g.save_now()
 	ok(g.save.exists(), "zapis istnieje")
 	g.fly_to(g.map.regions[1].center, 0.6)
 	await settle()
 	await shot("16_oddalenie")
+	g.set_option("news", 0)
+	var old: int = g.get_instance_id()
+	change_scene_to_file("res://game/game.tscn")
+	for i in 200:
+		await process_frame
+		if current_scene != null and current_scene.get_instance_id() != old:
+			break
+	g = current_scene
+	await settle()
+	ok(g.dialogs.kind == "news", "co nowego po aktualizacji")
+	await shot("18_nowosci")
+	await press("Super")
+	ok(g.dialogs.kind == "start" and find_button("Kontynuuj") != null, "potem ekran startowy")
+	await press("Kontynuuj")
+	ok(g.playing and g.sim.subscribers.size() > 0, "gra wczytana")
 	print("UI: %d błędów" % fails)
 	quit(1 if fails > 0 else 0)
 

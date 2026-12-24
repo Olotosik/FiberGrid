@@ -20,7 +20,7 @@ const CONFIG_PATH := "user://settings.cfg"
 const KIND_OF_TOOL := {"hub": 0, "pop": 1, "split8": 2, "split16": 3}
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 
-var config := {"fps": 60, "sound": true, "vibration": true, "guide": false}
+var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0}
 var sim := Simulation.new()
 var save := SaveSystem.new()
 var map: MapData
@@ -70,12 +70,33 @@ func _ready() -> void:
 	_build_overlay()
 	hud.visible = false
 	markers.visible = false
-	dialogs.start(save.exists(), "%s · %s" % [version_text(), map.attribution])
+	_show_news_or_start()
 	get_tree().set_auto_accept_quit(false)
 	# Potwierdza, ze nowa paczka aktualizacji dziala (patrz boot.gd).
 	get_tree().create_timer(6.0).timeout.connect(func() -> void:
 		if FileAccess.file_exists("user://update/pending"):
 			DirAccess.remove_absolute("user://update/pending"))
+
+
+## Po aktualizacji najpierw "Co nowego?", potem ekran startowy. Nowy gracz widzi od razu start.
+func _show_news_or_start() -> void:
+	var start := func() -> void: dialogs.start(save.exists(), "%s · %s" % [version_text(), map.attribution])
+	var all := changelog()
+	var seen := int(config.news)
+	var fresh := all.filter(func(e: Dictionary) -> bool: return int(e.id) > seen)
+	if not all.is_empty() and not fresh.is_empty():
+		set_option("news", int(all[0].id))
+		if save.exists():
+			dialogs.closed.connect(func() -> void: start.call_deferred(), CONNECT_ONE_SHOT)
+			dialogs.news(fresh.slice(0, 3))
+			return
+	start.call()
+
+
+## Lista zmian, od najnowszej.
+func changelog() -> Array:
+	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/changelog.json"))
+	return d if d is Array else []
 
 
 func _build_overlay() -> void:
@@ -344,7 +365,7 @@ func _process(delta: float) -> void:
 	if not playing:
 		return
 	net.set_zoom(camera.zoom.x)
-	if dialogs.kind not in ["settings", "confirm", "offline", "guide"]:
+	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news"]:
 		sim.tick(minf(delta, 0.25) * speed)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:

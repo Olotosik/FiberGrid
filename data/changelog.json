@@ -1,0 +1,12 @@
+[
+  {"id": 2, "date": "24 grudnia 2026", "title": "Lista zmian", "items": [
+    "Okno „Co nowego?” po każdej aktualizacji. Wrócisz do niego w ustawieniach."
+  ]},
+  {"id": 1, "date": "23 grudnia 2026", "title": "Samouczek i zgody", "items": [
+    "Samouczek z animacjami pod znakiem zapytania.",
+    "Filtr zgód: zielone działki to zgoda, czerwone to odmowa.",
+    "Wolniejszy upływ czasu i mniej zgłoszeń naraz.",
+    "Karty po prawej przewijasz palcem, a ekipy jeżdżą płynniej.",
+    "Nowa opcja 120 kl./s w ustawieniach."
+  ]}
+]
