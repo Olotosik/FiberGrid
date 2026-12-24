@@ -20,6 +20,9 @@
 - **Awarie:** koparka, zerwana linia, śnieżyca, kuna, przeciążenie. Naprawa albo przekierowanie na linię zapasową.
 - **Pakiety:** 49, 59, 69 i 99 zł, odblokowywane poziomami. Miesiąc w grze trwa 2,5 minuty.
 - **Offline:** najwyżej 2 godziny, z wydajnością 50%, żeby gra nie przechodziła się sama. Może wydarzyć się jedna awaria.
+- **Kable:** dotknięcie kabla otwiera kartę z usunięciem i przebudową. Zwrot to połowa kosztu, a za kabel przed startem prac całość. Przebudowany kabel powstaje obok starego (`replaces`) i zastępuje go po ukończeniu, bez zajmowania drugiego portu.
+- **Duzi klienci:** `core/contracts.gd`. Miejsca z mapy proponują umowy na 12 miesięcy z własnym kablem. Część wymaga linii zapasowej (bez niej płaci połowę). Kary tylko w trybie trudnym.
+- **Tempo:** `Balance.TIME_SCALE` skaluje czas gry przy prędkości 1x i 2x.
 - **Obszary:** 9, od Skołyszyna do Jasła, odblokowywane za opłatą.
 
 ## Aktualizacje: rozważone sposoby

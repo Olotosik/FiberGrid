@@ -1,5 +1,17 @@
 [
   {
+    "id": 9,
+    "date": "24 grudnia 2026",
+    "title": "Przebudowa kabli i duzi klienci",
+    "items": [
+      "Dotknij kabla na mapie, żeby go usunąć albo przebudować. Stary działa, dopóki nowy nie jest gotowy, a część pieniędzy wraca.",
+      "Dom możesz przepiąć do innej mufy, a zbędną mufę lub stację POP usunąć.",
+      "Duzi klienci: szkoły, urzędy, markety i zakłady proponują umowy. Szukaj fioletowej teczki na mapie.",
+      "Niektórzy wymagają linii zapasowej. Przy awarii przełączają się na nią sami.",
+      "Dwa nowe zadania i trochę wolniejszy czas w grze."
+    ]
+  },
+  {
     "id": 8,
     "date": "24 grudnia 2026",
     "title": "Prawdziwe domy w Skołyszynie",

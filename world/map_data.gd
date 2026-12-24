@@ -1,6 +1,7 @@
 extends RefCounted
 ## Dostep do danych mapy: odbiorcy, regiony, dzialki i kafle. Jednostka: metr.
 
+const Contracts := preload("res://core/contracts.gd")
 const DIR := "res://data/map/"
 const CELL := 256.0
 
@@ -11,6 +12,8 @@ var regions: Array = []
 var places: Array = []
 ## Charakterystyczne miejsca: {name, pos, weight}.
 var pois: Array = []
+## Budynki duzych klientow: id -> nazwa miejsca (szkola, urzad, market...).
+var big_places: Dictionary = {}
 var attribution := ""
 var clients: Dictionary = {}
 var _cells: Dictionary = {}
@@ -76,6 +79,21 @@ func load_all() -> bool:
 		_cells[key].append(d.id)
 		if d.parcel != "" and not _by_parcel.has(d.parcel):
 			_by_parcel[d.parcel] = d.id
+	for p in pois:
+		if not Contracts.PLACES.has(p.name):
+			continue
+		var best := 0
+		var bd := 45.0
+		for id in clients_near(p.pos, bd):
+			var dist: float = clients[id].pos.distance_to(p.pos)
+			if clients[id].kind >= 2 and not big_places.has(id) and dist < bd:
+				bd = dist
+				best = id
+		if best != 0:
+			big_places[best] = p.name
+	for id in clients:
+		if clients[id].kind == 3 and not big_places.has(id):
+			big_places[id] = "Zakład"
 	return true
 
 

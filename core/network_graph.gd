@@ -25,7 +25,7 @@ func add_node(kind: int, pos: Vector2, props: Dictionary = {}) -> int:
 	var id := next_id
 	next_id += 1
 	var n := {"id": id, "kind": kind, "pos": pos, "level": 1, "ref": 0, "region": -1, "name": "",
-		"weight": 1, "block": false, "down": false}
+		"weight": 1, "block": false, "down": false, "big": false}
 	n.merge(props, true)
 	_reset_signal(n)
 	nodes[id] = n
@@ -42,7 +42,7 @@ func add_edge(a: int, b: int, medium: int, path: PackedVector2Array, props: Dict
 	var e := {
 		"id": id, "a": a, "b": b, "medium": medium, "path": path, "length": length,
 		"state": EdgeState.BUILDING, "standby": false, "activated": false, "parked": false,
-		"poles": 0, "own_poles": 0, "cut_at": 0.5, "splice_db": 0.0,
+		"poles": 0, "own_poles": 0, "cut_at": 0.5, "splice_db": 0.0, "replaces": 0,
 	}
 	e.merge(props, true)
 	e["signal"] = "building"
@@ -91,7 +91,8 @@ func ports_total(node: Dictionary) -> int:
 func ports_used(id: int) -> int:
 	var c := 0
 	for eid in adjacency[id]:
-		if edges[eid].a == id:
+		var e: Dictionary = edges[eid]
+		if e.a == id and not (e.replaces != 0 and edges.has(e.replaces) and edges[e.replaces].a == id):
 			c += 1
 	return c
 
@@ -103,7 +104,7 @@ func ports_free(id: int) -> int:
 func inputs_used(id: int) -> int:
 	var c := 0
 	for eid in adjacency[id]:
-		if edges[eid].b == id:
+		if edges[eid].b == id and edges[eid].replaces == 0:
 			c += 1
 	return c
 
@@ -130,7 +131,8 @@ func link_plan(x: int, y: int) -> Dictionary:
 	if kx == B.Kind.CLIENT or ky == B.Kind.CLIENT:
 		var client := x if kx == B.Kind.CLIENT else y
 		var source := y if client == x else x
-		var block: bool = nodes[client].block
+		# Blok i duzy klient moga miec dwa kable i laczyc sie prosto z centrala.
+		var block: bool = nodes[client].block or nodes[client].big
 		if nodes[source].kind == B.Kind.CLIENT:
 			return {"ok": false, "reason": "Budynków nie łączy się ze sobą."}
 		if not block and not B.SPLIT_PORTS.has(int(nodes[source].kind)):
@@ -142,7 +144,7 @@ func link_plan(x: int, y: int) -> Dictionary:
 			return {"ok": false, "reason": "%s nie ma wolnych portów." % B.KIND_NAME[int(nodes[source].kind)]}
 		if inputs > 0 and not has_feed(source):
 			return {"ok": false, "reason": "Linia zapasowa musi wychodzić z działającego węzła."}
-		# Drugi kabel do bloku jest linia zapasowa.
+		# Drugi kabel jest linia zapasowa.
 		return {"ok": true, "a": source, "b": client, "standby": inputs > 0}
 	if kx == B.Kind.HUB and ky == B.Kind.HUB:
 		return {"ok": false, "reason": "Central nie łączy się ze sobą."}
@@ -440,7 +442,7 @@ func to_dict() -> Dictionary:
 	var ns := []
 	for n in nodes.values():
 		ns.append([n.id, n.kind, snappedf(n.pos.x, 0.1), snappedf(n.pos.y, 0.1), n.level, n.ref, n.region, n.name,
-			n.weight, int(n.block), int(n.down)])
+			n.weight, int(n.block), int(n.down), int(n.big)])
 	var es := []
 	for e in edges.values():
 		var p := []
@@ -448,7 +450,7 @@ func to_dict() -> Dictionary:
 			p.append(snappedf(v.x, 0.1))
 			p.append(snappedf(v.y, 0.1))
 		es.append([e.id, e.a, e.b, e.medium, e.state, int(e.standby), int(e.activated), int(e.parked),
-			e.poles, e.own_poles, snappedf(e.cut_at, 0.001), p, snappedf(e.splice_db, 0.001)])
+			e.poles, e.own_poles, snappedf(e.cut_at, 0.001), p, snappedf(e.splice_db, 0.001), e.replaces])
 	return {"next": next_id, "nodes": ns, "edges": es}
 
 
@@ -462,7 +464,7 @@ func from_dict(d: Dictionary) -> void:
 		add_node(int(a[1]), Vector2(a[2], a[3]),
 			{"level": int(a[4]), "ref": int(a[5]), "region": int(a[6]), "name": str(a[7]),
 			"weight": int(a[8]) if a.size() > 8 else 1, "block": a.size() > 9 and bool(int(a[9])),
-			"down": a.size() > 10 and bool(int(a[10]))})
+			"down": a.size() > 10 and bool(int(a[10])), "big": a.size() > 11 and bool(int(a[11]))})
 	for a in d.edges:
 		var path := PackedVector2Array()
 		for i in range(0, a[11].size(), 2):
@@ -472,5 +474,6 @@ func from_dict(d: Dictionary) -> void:
 			"state": int(a[4]), "standby": bool(int(a[5])), "activated": bool(int(a[6])), "parked": bool(int(a[7])),
 			"poles": int(a[8]), "own_poles": int(a[9]), "cut_at": float(a[10]),
 			"splice_db": float(a[12]) if a.size() > 12 else 0.0,
+			"replaces": int(a[13]) if a.size() > 13 else 0,
 		})
 	next_id = int(d.next)

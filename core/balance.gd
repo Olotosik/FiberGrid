@@ -43,6 +43,8 @@ const BURIED_LEVEL := 2
 
 # --- klienci ---
 const MONTH_S := 150.0
+## Tempo gry przy predkosci 1x.
+const TIME_SCALE := 0.8
 const PLANS := [
 	{"name": "100 Mb/s", "down": 100, "up": 50, "price": 49, "level": 1},
 	{"name": "300 Mb/s", "down": 300, "up": 100, "price": 59, "level": 2},
@@ -117,6 +119,26 @@ const OFFLINE_INCIDENT_CHANCE_PER_H := 0.35
 
 const CAMPAIGN_COST := 800
 const CAMPAIGN_S := 150.0
+
+# --- usuwanie i przebudowa kabli ---
+## Jaka czesc ceny materialu wraca po zdjeciu kabla.
+const SALVAGE := 0.5
+
+# --- duzi klienci ---
+const BIG_LEVEL := 3
+const BIG_MIN_CLIENTS := 12
+const BIG_MAX_OFFERS := 2
+const BIG_FIRST_S := 300.0
+const BIG_EVERY_S := [260.0, 480.0]
+const BIG_OFFER_S := 300.0
+const BIG_BUILD_S := 900.0
+const BIG_TERM_MONTHS := 12.0
+const BIG_SIGN_BONUS := 1.5
+## Kara w trybie trudnym, gdy lacze nie dziala dluzej niz tyle sekund w miesiacu.
+const BIG_DOWN_S := 15.0
+const BIG_FINE := 0.5
+const BIG_MAX_LINE_M := 900.0
+
 # --- doba ---
 ## Jeden miesiac gry to jedna doba na ekranie. Dzien (7:00-20:00) trwa dluzej niz noc.
 const DAY_SHARE := 0.72

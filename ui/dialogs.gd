@@ -15,9 +15,9 @@ const GuideArt := preload("res://ui/guide_art.gd")
 const GUIDE := [
 	{"art": "flow", "title": "Jak działa sieć", "text": "Światło biegnie z centrali HUB kablem do mufy na słupie, a stamtąd do domów. Kolejność jest zawsze ta sama: HUB, kabel, mufa, dom."},
 	{"art": "hub", "title": "HUB, czyli centrala", "text": "Początek całej sieci, od niego zaczynasz. Każdy kabel zajmuje jeden port. Gdy porty się skończą, dotknij HUB i go rozbuduj, zamiast stawiać drugi."},
-	{"art": "cable", "title": "Kabel", "text": "Łączy dwa urządzenia: wybierz Kabel i dotknij jednego, a potem drugiego. Na słupach jest tani, ale boi się wichur i śniegu. W ziemi kosztuje więcej i grożą mu koparki. Przez prywatną działkę potrzebna jest zgoda właściciela."},
+	{"art": "cable", "title": "Kabel", "text": "Łączy dwa urządzenia: wybierz Kabel i dotknij jednego, a potem drugiego. Na słupach jest tani, ale boi się wichur i śniegu. W ziemi kosztuje więcej i grożą mu koparki. Przez prywatną działkę potrzebna jest zgoda właściciela. Gotowy kabel dotknij na mapie, żeby go przebudować albo usunąć."},
 	{"art": "splitters", "title": "Mufa i splitter", "text": "Mufę wieszasz na istniejącym słupie i wybierasz, jaki splitter ma w środku. 1:8 obsłuży 8 domów i mniej osłabia sygnał, więc nadaje się dalej od centrali. 1:16 obsłuży 16 domów, ale zabiera więcej sygnału. Splitter możesz później wymienić."},
-	{"art": "block", "title": "Blok i firmy", "text": "Do bloku prowadzisz jeden kabel, a w piwnicy staje szafa serwerowa. Mieszkania podłączasz potem po kolei, bez kabla z ulicy. Szafę można rozbudować. Firmy płacą zwykły cennik plus 23% VAT."},
+	{"art": "block", "title": "Blok i firmy", "text": "Do bloku prowadzisz jeden kabel, a w piwnicy staje szafa serwerowa. Mieszkania podłączasz potem po kolei, bez kabla z ulicy. Szafę można rozbudować. Firmy płacą zwykły cennik plus 23% VAT. Szkoły, urzędy i markety czasem proponują większą umowę: szukaj fioletowej teczki na mapie."},
 	{"art": "pop", "title": "Stacja POP", "text": "Odnawia sygnał i daje 8 nowych portów. Przydaje się w kolejnych miejscowościach, gdy zapas sygnału zbliża się do 0 dB. Odblokujesz ją na poziomie 4."},
 	{"art": "signal", "title": "Kolory i awarie", "text": "Przy awarii wyślij ekipę serwisową. Jeśli wcześniej połączysz kablem dwie działające mufy (jedna musi mieć wolny port), powstanie linia zapasowa i ruch puścisz objazdem."},
 	{"art": "rest", "title": "Pozostałe przyciski", "text": "Ekipy: ludzie do budowy i napraw. Reklama: więcej zgłoszeń przez chwilę. Zgody: pokazuje na mapie, kto się zgodził, a kto odmówił. Obszary: kolejne miejscowości. Ten poradnik jest zawsze pod znakiem zapytania."},
@@ -261,7 +261,9 @@ func route(job: Dictionary) -> void:
 	var missing: Array = sim.consents.missing(r.parcels, r.medium)
 	if not r.parcels.is_empty():
 		_consents(job, r, missing)
-	var cost := Simulation.route_cost(r)
+	var cost: int = maxi(0, Simulation.route_cost(r) - int(job.get("credit", 0)))
+	if job.get("credit", 0) > 0:
+		_line("Zwrot za stary kabel", B.money_text(job.credit), S.GREEN)
 	var ok: bool = missing.is_empty() and sim.money >= cost
 	var buttons: Array = job.get("extra", []).map(func(e: Array) -> Button: return S.button(e[0], e[1], 68))
 	buttons.append(_primary("Buduj za %s" % B.money_text(cost) if missing.is_empty() else "Brakuje zgód: %d" % missing.size(),
@@ -411,11 +413,13 @@ func node(id: int) -> void:
 			if sim.swap_splitter(id):
 				game.play("build")
 			node(id), 68))
-	if sim.graph.adjacency[id].is_empty() and n.kind != B.Kind.HUB:
-		foot.append(S.button("Usuń (+%s)" % B.money_text(B.NODE_COST[int(n.kind)] / 2), func() -> void:
-			sim.remove_unused_node(id)
+	if sim.can_remove_node(id):
+		_body.add_child(S.button("Usuń urządzenie (+%s)" % B.money_text(B.NODE_COST[int(n.kind)] / 2), func() -> void:
+			sim.remove_device(id)
 			game.play("tap")
-			game.cancel_tool(), 68))
+			game.cancel_tool(), 58))
+	elif n.kind != B.Kind.HUB:
+		_body.add_child(S.wrap("Żeby usunąć urządzenie, najpierw zdejmij kable, które z niego wychodzą. Dotknij kabla na mapie.", 19))
 	_footer(foot)
 
 
@@ -474,6 +478,9 @@ func client(id: int) -> void:
 	if s.has("flats"):
 		block(id)
 		return
+	if s.has("big"):
+		big_client(id)
+		return
 	var names := ["Dom", "Blok", "Firma", "Zakład", "Instytucja", "Parafia"]
 	_open("client", names[c.kind] + ", działka " + str(c.parcel).get_slice(".", 2), "wifi")
 	_line("Pakiet", B.PLANS[s.plan].name)
@@ -491,6 +498,141 @@ func client(id: int) -> void:
 		sig.text = "%.1f dB zapasu" % n.margin if n.online else "brak"
 		sig.add_theme_color_override("font_color", S.GREEN if n.online else S.RED)
 	_live.call()
+
+
+# --- kabel ---
+
+## Karta kabla: stan, przebudowa i usuniecie. ask = drugie pytanie przed usunieciem.
+func cable(id: int, ask := false) -> void:
+	if not sim.graph.edges.has(id):
+		close()
+		return
+	var e: Dictionary = sim.graph.edges[id]
+	var a: Dictionary = sim.graph.nodes[e.a]
+	var b: Dictionary = sim.graph.nodes[e.b]
+	var drop: bool = b.kind == B.Kind.CLIENT
+	var target: String = b.name if not drop else ("blok" if b.block else ("duży klient" if b.big else "dom"))
+	_open("cable", "Kabel %s → %s" % [a.name, target], "cable")
+	if ask:
+		_ask_removal(id, e, b)
+		return
+	_line("Trasa", "%d m, %s" % [int(e.length), B.MEDIUM_NAME[int(e.medium)]])
+	var state := _line("Stan", "")
+	var load := _line("Ruch", "")
+	_line("Rola", "zapasowy" if e.standby else "podstawowy")
+	_live = func() -> void:
+		if not sim.graph.edges.has(id):
+			close()
+			return
+		var c: Dictionary = sim.graph.edges[id]
+		var t: Array = {"ok": ["działa", S.GREEN], "weak": ["słaby sygnał", S.AMBER], "reroute": ["przejął ruch", S.AMBER], "cut": ["przecięty", S.RED],
+			"building": ["w budowie", S.AMBER], "standby": ["czeka w zapasie", S.CYAN]}.get(c.signal, ["bez sygnału", S.RED])
+		state.text = t[0]
+		state.add_theme_color_override("font_color", t[1])
+		load.text = B.bandwidth_text(c.load)
+	_live.call()
+	if e.replaces != 0:
+		_body.add_child(S.wrap("Ten kabel zastąpi stary, gdy ekipa skończy.", 20, S.AMBER))
+	elif e.state != 0 and not sim.can_rebuild(id):
+		_body.add_child(S.wrap("Trwa przebudowa. Stary kabel działa, dopóki nowy nie jest gotowy.", 20, S.AMBER))
+	var foot: Array = [S.tint_button(S.button("Usuń (+%s)" % B.money_text(sim.salvage_of(id)), func() -> void: cable(id, true), 68), Color("6b2a2e"))]
+	if sim.can_rebuild(id):
+		_body.add_child(S.wrap("Przebudowa zmienia trasę albo sposób prowadzenia. Stary kabel działa do końca prac.", 20))
+		foot.append(_primary("Przebuduj", func() -> void: game.start_rebuild(id)))
+	_footer(foot)
+
+
+func _ask_removal(id: int, e: Dictionary, b: Dictionary) -> void:
+	var lost: int = sim.removal_impact(id)
+	var text := "Kabel zniknie z mapy, a Ty dostaniesz zwrot części kosztów."
+	var color := S.TEXT
+	if sim.is_only_line(id):
+		if sim.pending.has(b.ref):
+			text = "Budowa zostanie przerwana. Zgłoszenie wróci na mapę."
+		elif b.block:
+			text = "Cały blok straci internet, a wszystkie mieszkania zrezygnują (%d)." % b.weight
+			color = S.RED
+		else:
+			text = "Ten klient straci internet i umowa się skończy."
+			color = S.RED
+	elif lost > 0:
+		text = "Internet straci %d klientów, dopóki nie połączysz ich inaczej." % lost
+		color = S.RED
+	elif not e.standby and e.state == 1 and e.load > 0.0:
+		text = "Linia zapasowa przejmie ruch, więc nikt nie straci internetu."
+		color = S.GREEN
+	_body.add_child(S.wrap(text, 22, color))
+	_line("Zwrot", B.money_text(sim.salvage_of(id)), S.GREEN)
+	_footer([S.button("Zostaw", func() -> void: cable(id), 68), S.tint_button(S.button("Usuń kabel", func() -> void: game.remove_cable(id), 68), Color("a5302f"))])
+
+
+# --- duzi klienci ---
+
+func offer(id: int) -> void:
+	if not sim.contracts.offers.has(id):
+		close()
+		return
+	var o: Dictionary = sim.contracts.offers[id]
+	_open("offer", o.name + ": umowa", "contract")
+	var new: bool = o.state == "new"
+	_body.add_child(S.wrap("Chce własnego, szybkiego łącza od Twojej firmy." if new else "Umowa podpisana. Poprowadź kabel, zanim minie termin.", 21, S.TEXT))
+	_line("Płaci", B.money_text(o.pay) + " / mies.", S.GREEN)
+	_line("Premia na start", B.money_text(o.pay * B.BIG_SIGN_BONUS), S.GREEN)
+	_line("Ruch w sieci", B.bandwidth_text(o.mbps / 1000.0))
+	_line("Linia zapasowa", "wymagana" if o.backup else "niekonieczna", S.AMBER if o.backup else S.TEXT)
+	var left := _line("Zostało", "")
+	_live = func() -> void:
+		if not sim.contracts.offers.has(id):
+			close()
+			return
+		left.text = S.time_text(sim.contracts.offers[id].until - sim.time_s)
+	_live.call()
+	if o.backup:
+		_body.add_child(S.wrap("Bez drugiego kabla zapłaci tylko połowę. Dołożysz go później, a przy awarii przełączy się sam.", 20))
+	if sim.mode == B.Mode.HARD:
+		_body.add_child(S.wrap("Kara %s za miesiąc, w którym łącze nie działa dłużej niż %d s." % [B.money_text(o.pay * B.BIG_FINE), int(B.BIG_DOWN_S)], 20, S.AMBER))
+	if sim.pending.has(id):
+		_body.add_child(S.wrap("Ekipa już prowadzi kabel.", 20, S.AMBER))
+	elif new:
+		if sim.subscribers.has(id):
+			_body.add_child(S.wrap("Ten budynek ma już Twój internet, więc umowa ruszy od razu.", 20, S.GREEN))
+		_footer([S.button("Odrzuć", func() -> void:
+			sim.contracts.decline(id)
+			close(), 68), _primary("Podpisz umowę", func() -> void: game.accept_offer(id))])
+	else:
+		_footer([_primary("Poprowadź kabel", func() -> void: game.connect_big(id))])
+
+
+func big_client(id: int) -> void:
+	var s: Dictionary = sim.subscribers[id]
+	_open("big", s.big.name, "contract")
+	var pay := _line("Płaci", "")
+	_line("Ruch w sieci", B.bandwidth_text(s.big.mbps / 1000.0))
+	var backup := _line("Linia zapasowa", "")
+	var sat := _line("Zadowolenie", "")
+	var sig := _line("Sygnał", "")
+	var down := _line("Awarie w tym miesiącu", "")
+	var ends := _line("Umowa jeszcze", "")
+	_live = func() -> void:
+		if not sim.subscribers.has(id) or not sim.subscribers[id].has("big"):
+			close()
+			return
+		var c: Dictionary = sim.subscribers[id]
+		var n: Dictionary = sim.graph.nodes[c.node]
+		var has: bool = sim.contracts.has_backup(c, sim.graph)
+		pay.text = B.money_text(sim.price_of(c)) + " / mies."
+		pay.add_theme_color_override("font_color", S.AMBER if c.big.backup and not has else S.GREEN)
+		backup.text = "jest" if has else ("brak, płaci połowę" if c.big.backup else "brak")
+		backup.add_theme_color_override("font_color", S.GREEN if has else (S.RED if c.big.backup else S.MUTED))
+		sat.text = "%d%%" % int(c.sat)
+		sig.text = ("na linii zapasowej" if int(c.big.auto) != 0 else "%.1f dB zapasu" % n.margin) if n.online else "brak"
+		sig.add_theme_color_override("font_color", (S.AMBER if int(c.big.auto) != 0 else S.GREEN) if n.online else S.RED)
+		down.text = "%d s" % int(c.big.down)
+		ends.text = "%d mies." % ceili((c.big.ends - sim.time_s) / B.MONTH_S)
+	_live.call()
+	if not sim.contracts.has_backup(s, sim.graph):
+		_body.add_child(S.wrap("Drugi kabel poprowadź najlepiej z innej mufy albo prosto z HUB-a, żeby jedna awaria nie przerwała obu.", 20))
+		_footer([_primary("Dodaj linię zapasową", func() -> void: game.start_cable_from(s.node))])
 
 
 func no_splitter(id: int) -> void:
@@ -693,14 +835,21 @@ func stats() -> void:
 	for e in g.edges.values():
 		km[e.medium] += e.length / 1000.0
 	var plans := [0, 0, 0, 0]
+	var big := [0, 0.0]
 	for s in sim.subscribers.values():
-		plans[s.plan] += s.units
+		if s.has("big"):
+			big[0] += 1
+			big[1] += sim.price_of(s)
+		else:
+			plans[s.plan] += s.units
 	_line("Przychód", B.money_text(sim.income_month) + " / mies.", S.GREEN)
 	_line("Utrzymanie", B.money_text(sim.upkeep_month) + " / mies.")
 	_line("Zarobiono łącznie", B.money_text(sim.stats.earned))
 	_line("Linie na słupach", "%.2f km" % km[0])
 	_line("Linie w ziemi", "%.2f km" % km[1])
 	_line("Mufy / POP", "%d / %d" % [sim.count_nodes([2, 3]), sim.count_nodes([1])])
+	if big[0] > 0:
+		_line("Duzi klienci: %d" % big[0], B.money_text(big[1]) + " / mies.", S.GREEN)
 	for i in 4:
 		if plans[i] > 0:
 			_line("Pakiet " + B.PLANS[i].name, str(plans[i]))

@@ -241,6 +241,9 @@ func _connect_sim() -> void:
 			Input.vibrate_handheld(350)
 		if not dialogs.is_open() and tool == "" and _touches.is_empty():
 			open_incident(i.id, false))
+	sim.contracts.offered.connect(func(id: int) -> void:
+		play("connect")
+		hud.toast("%s proponuje umowę za %s miesięcznie. Szukaj fioletowej teczki." % [sim.contracts.offers[id].name, B.money_text(sim.contracts.offers[id].pay)], "good"))
 	sim.events.announced.connect(func(e: Dictionary) -> void:
 		play("connect")
 		hud.toast("Za chwilę: %s. Sieć będzie obciążona." % LocalEvents.TYPES[e.type].title.to_lower(), "warn"))
@@ -434,7 +437,7 @@ func _process(delta: float) -> void:
 		view.set_night(night)
 		net.set_night(night)
 	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news", "transfer", "repair"]:
-		sim.tick(minf(delta, 0.25) * speed)
+		sim.tick(minf(delta, 0.25) * speed * B.TIME_SCALE)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:
 		_emergency = alarm
@@ -537,7 +540,7 @@ func _pick_node(p: Vector2, radius := 46.0) -> int:
 	var best := 0
 	var bd := radius
 	for n in sim.graph.nodes.values():
-		if n.kind == B.Kind.CLIENT and not (n.block and tool == "cable"):
+		if n.kind == B.Kind.CLIENT and not ((n.block or n.big) and tool == "cable"):
 			continue
 		for h in [0.0, 7.0, 14.0]:
 			var d := markers.to_screen(n.pos, h).distance_to(p)
@@ -559,6 +562,12 @@ func _tap(p: Vector2) -> void:
 		if markers.to_screen(i.pos).distance_to(p) < 50.0 or (markers.to_screen(i.pos, 18.0) - Vector2(0, 26)).distance_to(p) < 44.0:
 			open_incident(i.id, false)
 			return
+	for id in sim.contracts.offers:
+		if markers.offer_point(id).distance_to(p) < 46.0:
+			play("tap")
+			cancel_tool()
+			dialogs.offer(id)
+			return
 	var req := 0
 	var bd := 46.0
 	for id in sim.requests:
@@ -576,6 +585,11 @@ func _tap(p: Vector2) -> void:
 		dialogs.node(node)
 	else:
 		var c := map.nearest_client(world, 14.0)
+		var line := _pick_cable(p)
+		var own: bool = c != 0 and sim.subscribers.has(c)
+		if line != 0 and (not own or _cable_distance(line, p) < markers.to_screen(map.clients[c].pos, 3.0).distance_to(p) * 0.6):
+			open_cable_card(line)
+			return
 		var plot := map.parcel_at(world) if view.show_consents else {}
 		if not plot.is_empty() and not plot.public and map.region_at(world) in sim.unlocked:
 			play("tap")
@@ -591,6 +605,7 @@ func _tap(p: Vector2) -> void:
 			else:
 				dialogs.close()
 				markers.picked = 0
+				markers.picked_cable = 0
 
 
 # --- narzedzia ---
@@ -624,7 +639,7 @@ func _on_tool(t: String) -> void:
 		return
 	tool = t
 	hud.set_tool(t)
-	hud.hint("Dotknij pierwszy węzeł" if t == "cable" else "Dotknij słupa, na którym zawiśnie mufa" if t == "mufa" else "Wskaż miejsce przy drodze")
+	hud.hint("Dotknij pierwszy węzeł albo gotowy kabel" if t == "cable" else "Dotknij słupa, na którym zawiśnie mufa" if t == "mufa" else "Wskaż miejsce przy drodze")
 	if t == "mufa":
 		if camera.zoom.x < 2.6:
 			fly_to(Iso.to_world(camera.position), 2.6)
@@ -636,6 +651,7 @@ func cancel_tool() -> void:
 	_place = {}
 	_cable_from = 0
 	markers.picked = 0
+	markers.picked_cable = 0
 	markers.preview = PackedVector2Array()
 	view.set_route([], 0)
 	if net != null:
@@ -790,6 +806,9 @@ func start_cable_from(id: int) -> void:
 
 func _cable_tap(p: Vector2) -> void:
 	var id := _pick_node(p, 60.0)
+	if id == 0 and _cable_from == 0 and _pick_cable(p) != 0:
+		open_cable_card(_pick_cable(p))
+		return
 	if id == 0:
 		hud.toast("Dotknij HUB, POP albo mufę.", "warn")
 		return
@@ -824,7 +843,7 @@ func _open_cable(x: int, y: int) -> void:
 	var a: Dictionary = sim.graph.nodes[plan.a]
 	var b: Dictionary = sim.graph.nodes[plan.b]
 	var own := _own_parcels([a.pos, b.pos])
-	var job := {"title": "Kabel %s → %s" % [a.name, "blok" if b.kind == B.Kind.CLIENT else b.name], "icon": "cable", "index": 0, "a": a.pos, "b": b.pos, "own": own,
+	var job := {"title": "Kabel %s → %s" % [a.name, ("blok" if b.block else "duży klient") if b.kind == B.Kind.CLIENT else b.name], "icon": "cable", "index": 0, "a": a.pos, "b": b.pos, "own": own,
 		"drop": false, "variants": _variants(a.pos, b.pos, false, own, []),
 		"margin": func(l: float) -> float: return sim.graph.predict_margin(plan.a, l) - sim.graph.pass_loss_db(b.kind),
 		"note": "To będzie linia zapasowa na wypadek awarii." if plan.standby else "",
@@ -1015,3 +1034,125 @@ func _repair_done(loss: float) -> void:
 		t += " Kabel ma teraz trochę słabszy sygnał."
 	_repair_tool.note = t
 	_repair_tool.step_changed.emit()
+
+
+# --- kable na mapie ---
+
+## Odleglosc palca od kabla na ekranie, w pikselach.
+func _cable_distance(id: int, p: Vector2) -> float:
+	var e: Dictionary = sim.graph.edges[id]
+	var h := 6.5 if e.medium == B.Medium.AERIAL else 0.0
+	var best := INF
+	var last := Vector2.INF
+	for v in e.path:
+		var q := markers.to_screen(v, h)
+		if last != Vector2.INF:
+			best = minf(best, Geometry2D.get_closest_point_to_segment(p, last, q).distance_to(p))
+		last = q
+	return best
+
+
+func _pick_cable(p: Vector2, radius := 24.0) -> int:
+	var best := 0
+	var bd := radius
+	for e in sim.graph.edges.values():
+		# Przylacza domow sa cienkie, wiec linia glowna obok wygrywa.
+		var d := _cable_distance(e.id, p) + (5.0 if sim.graph.nodes[e.b].kind == B.Kind.CLIENT else 0.0)
+		if d < bd:
+			bd = d
+			best = e.id
+	return best
+
+
+func open_cable_card(id: int) -> void:
+	play("tap")
+	cancel_tool()
+	markers.picked_cable = id
+	dialogs.cable(id)
+
+
+func remove_cable(id: int) -> void:
+	if sim.remove_cable(id):
+		play("build")
+	cancel_tool()
+
+
+## Wybor nowej trasy dla istniejacego kabla. Przylacze domu mozna tez przepiac do innej mufy.
+func start_rebuild(id: int, turn := 0) -> void:
+	if not sim.can_rebuild(id):
+		return
+	var e: Dictionary = sim.graph.edges[id]
+	var b: Dictionary = sim.graph.nodes[e.b]
+	var drop: bool = b.kind == B.Kind.CLIENT and not b.big
+	var reach := B.MAX_DROP_M if drop else B.BIG_MAX_LINE_M
+	var sources: Array = [sim.graph.nodes[e.a]]
+	if b.kind == B.Kind.CLIENT:
+		var near: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool:
+			return n.id != e.a and (B.SPLIT_PORTS.has(int(n.kind)) or (b.block or b.big) and n.kind != B.Kind.CLIENT) and n.online \
+				and sim.graph.ports_free(n.id) > 0 and n.pos.distance_to(b.pos) <= reach)
+		near.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.pos.distance_to(b.pos) < q.pos.distance_to(b.pos))
+		sources.append_array(near.slice(0, 3))
+	var a: Dictionary = sources[turn % sources.size()]
+	var own := _own_parcels([a.pos, b.pos])
+	var vs: Array = _variants(a.pos, b.pos, drop, own, []).filter(func(v: Dictionary) -> bool:
+		return a.id != e.a or v.medium != e.medium or absf(v.length - e.length) > 1.0)
+	if vs.is_empty():
+		if turn + 1 < sources.size():
+			start_rebuild(id, turn + 1)
+		else:
+			hud.toast("Nie ma innej trasy dla tego kabla.", "warn")
+		return
+	markers.picked_cable = id
+	markers.picked = a.id
+	show_route({
+		"title": "Przebudowa kabla", "icon": "cable", "index": 0, "variants": vs, "own": own, "drop": drop, "a": a.pos, "b": b.pos,
+		"credit": sim.salvage_of(id),
+		"note": "Od: %s. Stary kabel działa, dopóki nowy nie jest gotowy." % a.name,
+		"margin": func(l: float) -> float: return sim.graph.predict_margin(a.id, l) - sim.graph.pass_loss_db(b.kind),
+		"extra": [["Inna mufa", func() -> void: start_rebuild(id, turn + 1)]] if sources.size() > 1 else [],
+		"confirm": func(r: Dictionary) -> void:
+			if sim.rebuild_cable(id, a.id, r) != 0:
+				play("build")
+				cancel_tool(),
+	})
+
+
+# --- duzi klienci ---
+
+func accept_offer(id: int) -> void:
+	if not sim.contracts.accept(id, sim):
+		return
+	play("level")
+	if sim.contracts.offers.has(id):
+		connect_big(id)
+	else:
+		dialogs.big_client(id)
+
+
+## Dedykowany kabel: najblizszy dzialajacy HUB, POP albo mufa z wolnym portem.
+func connect_big(id: int, turn := 0) -> void:
+	cancel_tool()
+	var c: Dictionary = map.clients[id]
+	var near: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool:
+		return n.kind != B.Kind.CLIENT and n.online and sim.graph.ports_free(n.id) > 0 and n.pos.distance_to(c.pos) <= B.BIG_MAX_LINE_M \
+			and sim.graph.predict_margin(n.id, n.pos.distance_to(c.pos) * 1.3) > 0.0)
+	near.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.pos.distance_to(c.pos) < q.pos.distance_to(c.pos))
+	near = near.slice(0, 5)
+	if near.is_empty():
+		hud.toast("W zasięgu %d m nie ma wolnego portu z sygnałem. Rozbuduj HUB albo zawieś bliżej mufę." % int(B.BIG_MAX_LINE_M), "warn")
+		dialogs.offer(id)
+		return
+	var n: Dictionary = near[turn % near.size()]
+	var own := _own_parcels([n.pos])
+	own.append(c.parcel)
+	markers.picked = n.id
+	show_route({
+		"title": "Łącze: " + sim.contracts.offers[id].name, "icon": "contract", "index": 0, "variants": _variants(n.pos, c.pos, false, own, []), "own": own,
+		"drop": false, "a": n.pos, "b": c.pos, "note": "Od: %s." % n.name,
+		"margin": func(l: float) -> float: return sim.graph.predict_margin(n.id, l),
+		"extra": [["Inny węzeł", func() -> void: connect_big(id, turn + 1)]] if near.size() > 1 else [],
+		"confirm": func(r: Dictionary) -> void:
+			if sim.connect_big(id, n.id, r) != 0:
+				play("build")
+				cancel_tool(),
+	})

@@ -7,6 +7,7 @@ const NetworkGraph := preload("res://core/network_graph.gd")
 const JobManager := preload("res://core/job_manager.gd")
 const IncidentManager := preload("res://core/incident_manager.gd")
 const ConsentService := preload("res://core/consent_service.gd")
+const Contracts := preload("res://core/contracts.gd")
 const LocalEvents := preload("res://core/local_events.gd")
 const Missions := preload("res://core/missions.gd")
 
@@ -32,6 +33,7 @@ var graph := NetworkGraph.new()
 var jobs := JobManager.new()
 var incidents: IncidentManager
 var events := LocalEvents.new()
+var contracts := Contracts.new()
 var consents := ConsentService.new()
 ## Dane swiata: clients (Dictionary id -> dane), clients_near(pos, r), regions (Array).
 var world: Object
@@ -108,6 +110,7 @@ func _step(dt: float) -> void:
 	_tick_weather()
 	_tick_usage()
 	events.tick(dt, self)
+	contracts.tick(dt, self)
 	incidents.tick(dt, {
 		"age": time_s, "clients": subscribers.size(), "storm": weather == "storm",
 		"blizzard": weather == "blizzard", "frost": season() == 3,
@@ -288,6 +291,13 @@ func earn(amount: float, reason: String) -> void:
 	money_changed.emit(amount, reason)
 
 
+## Obciaza konto bez pytania, takze ponizej zera (kary umowne).
+func charge(amount: float, reason: String) -> void:
+	money -= amount
+	stats.spent += amount
+	money_changed.emit(-amount, reason)
+
+
 func add_xp(v: int) -> void:
 	xp += v
 	while xp >= B.xp_for_level(level):
@@ -318,6 +328,8 @@ func refresh_economy() -> void:
 
 
 func price_of(s: Dictionary) -> float:
+	if s.has("big"):
+		return Contracts.pay_of(s, graph)
 	if s.has("flats"):
 		var sum := 0.0
 		for i in s.flats.size():
@@ -419,7 +431,7 @@ func spawn_request() -> int:
 		var src: Dictionary = sources[rng.randi() % sources.size()]
 		var near: Array = world.clients_near(src.pos, B.REQUEST_RANGE_M * (0.45 if attempt < 2 else 1.0))
 		var free := near.filter(func(id: int) -> bool:
-			return not subscribers.has(id) and not requests.has(id) and not pending.has(id) \
+			return not subscribers.has(id) and not requests.has(id) and not pending.has(id) and not contracts.offers.has(id) \
 				and world.clients[id].region in unlocked)
 		if free.is_empty():
 			continue
@@ -502,7 +514,7 @@ func lose_client(id: int) -> void:
 	graph.recompute()
 	stats.lost += 1
 	client_lost.emit(id)
-	message.emit("Klient zrezygnował z powodu słabej usługi.", "bad")
+	message.emit("%s rozwiązuje umowę z powodu słabej usługi." % s.big.name if s.has("big") else "Klient zrezygnował z powodu słabej usługi.", "bad")
 
 
 func plan_demand_mbps(plan: int, units: int) -> float:
@@ -549,17 +561,6 @@ func place_node(kind: int, pos: Vector2, region: int) -> int:
 	add_xp(5)
 	node_added.emit(id)
 	return id
-
-
-## Usuwa urzadzenie bez kabli i oddaje polowe ceny.
-func remove_unused_node(id: int) -> bool:
-	var n: Dictionary = graph.nodes[id]
-	if not graph.adjacency[id].is_empty() or n.kind == B.Kind.HUB:
-		return false
-	graph.remove_node(id)
-	graph.recompute()
-	earn(B.NODE_COST[n.kind] / 2.0, "Zwrot za sprzęt")
-	return true
 
 
 ## Wymiana splittera w istniejacej mufie, bez ruszania kabli.
@@ -659,6 +660,9 @@ func _on_job_finished(job: Dictionary) -> void:
 		return
 	var e: Dictionary = graph.edges[job.ref]
 	e.state = NetworkGraph.EdgeState.OK
+	if e.replaces != 0:
+		_finish_rebuild(e)
+		return
 	var n: Dictionary = graph.nodes[e.b]
 	if n.kind == B.Kind.CLIENT and pending.has(n.ref):
 		_activate_client(n)
@@ -673,6 +677,10 @@ func _activate_client(n: Dictionary) -> void:
 	var c: Dictionary = world.clients[n.ref]
 	var p: Dictionary = pending[n.ref]
 	pending.erase(n.ref)
+	if p.has("big"):
+		contracts.start(n.ref, n.id, self)
+		client_connected.emit(n.ref)
+		return
 	if c.kind == 1:
 		subscribers[n.ref] = {"node": n.id, "plan": 0, "sat": 80.0, "units": 0, "kind": 1, "free_until": 0.0,
 			"flats": [0, 0, 0, 0], "wait": [_random_plan(), _random_plan()], "total": c.units, "cab": 1}
@@ -690,6 +698,229 @@ func _activate_client(n: Dictionary) -> void:
 	earn(B.ACTIVATION_FEE * units, "Aktywacja")
 	add_xp(mini(10 * units, 60))
 	client_connected.emit(n.ref)
+
+
+# --- duzi klienci ---
+
+## Osobny kabel do duzego klienta z HUB, POP albo mufy.
+func connect_big(id: int, source: int, route: Dictionary) -> int:
+	if not contracts.offers.has(id) or contracts.offers[id].state != "signed":
+		message.emit("Ta umowa jest już nieaktualna.", "bad")
+		return 0
+	var c: Dictionary = world.clients[id]
+	var node := graph.add_node(B.Kind.CLIENT, c.pos, {"ref": id, "region": c.region, "big": true})
+	var edge := build_edge(source, node, route)
+	if edge == 0:
+		graph.remove_node(node)
+		graph.recompute()
+		return 0
+	pending[id] = {"plan": 0, "free": false, "big": true}
+	node_added.emit(node)
+	return edge
+
+
+# --- usuwanie i przebudowa kabli ---
+
+## Kabel jako trasa, tak jak liczy ja planer.
+func _route_of(e: Dictionary) -> Dictionary:
+	var n: Dictionary = graph.nodes[e.b]
+	return {"length": e.length, "medium": e.medium, "own_poles": e.own_poles, "drop": n.kind == B.Kind.CLIENT and not n.big}
+
+
+## Zwrot po zdjeciu kabla: polowa materialu, a przed rozpoczeciem budowy calosc.
+func salvage_of(id: int) -> int:
+	var e: Dictionary = graph.edges[id]
+	var r := _route_of(e)
+	if e.state == NetworkGraph.EdgeState.BUILDING and not jobs.find("edge", id).get("active", false):
+		return route_cost(r)
+	r.own_poles = 0
+	return int(route_cost(r) * B.SALVAGE)
+
+
+## Ilu klientow zostanie bez internetu po usunieciu kabla (linie zapasowe przejma, co sie da).
+func removal_impact(id: int) -> int:
+	var e: Dictionary = graph.edges[id]
+	if e.state != NetworkGraph.EdgeState.OK:
+		return 0
+	var before := graph.online_clients()
+	graph.set_block_signals(true)
+	e.state = NetworkGraph.EdgeState.CUT
+	graph.recompute()
+	var lost: int = before - graph.online_clients()
+	if lost > 0:
+		lost -= int(graph.best_backup_for_outage().gain)
+	e.state = NetworkGraph.EdgeState.OK
+	graph.recompute()
+	graph.set_block_signals(false)
+	return maxi(lost, 0)
+
+
+## Czy po usunieciu tego kabla budynek traci jedyne przylacze.
+func is_only_line(id: int) -> bool:
+	var e: Dictionary = graph.edges[id]
+	return e.replaces == 0 and graph.nodes[e.b].kind == B.Kind.CLIENT and graph.inputs_used(e.b) < 2
+
+
+func remove_cable(id: int) -> bool:
+	if not graph.edges.has(id):
+		return false
+	var e: Dictionary = graph.edges[id]
+	var refund := salvage_of(id)
+	var only := is_only_line(id)
+	var client: Dictionary = graph.nodes[e.b]
+	var goal := graph.online_clients() - (int(client.online) * int(client.weight) if only else 0)
+	_detach(id)
+	if only:
+		_release_client(client)
+	graph.recompute()
+	_promote_backups(goal)
+	earn(refund, "Zwrot za kabel")
+	_dirty = true
+	return true
+
+
+## Zdejmuje kabel ze wszystkich list. Zaplanowana przebudowa tego kabla staje sie zwykla budowa.
+func _detach(id: int) -> void:
+	jobs.cancel("edge", id)
+	incidents.forget_edge(id)
+	for o in graph.edges.values():
+		if o.replaces == id:
+			o.replaces = 0
+	graph.remove_edge(id)
+	edge_removed.emit(id)
+
+
+## Budynek zostaje bez kabla: umowa sie konczy, a niedokonczone przylacze wraca na liste zgloszen.
+func _release_client(n: Dictionary) -> void:
+	if pending.has(n.ref):
+		var p: Dictionary = pending[n.ref]
+		pending.erase(n.ref)
+		if not p.has("big"):
+			add_request(n.ref, int(p.plan), bool(p.free))
+	elif subscribers.has(n.ref):
+		subscribers.erase(n.ref)
+		client_lost.emit(n.ref)
+	graph.remove_node(n.id)
+	requests_changed.emit()
+
+
+## Linie zapasowe, ktore po zmianie przywracaja sygnal, staja sie na stale podstawowymi.
+func _promote_backups(goal: int) -> void:
+	for e in graph.edges.values():
+		if e.standby and e.activated:
+			var inner: int = e.b if graph.nodes[e.b].feed == e.id else (e.a if graph.nodes[e.a].feed == e.id else 0)
+			if inner != 0 and not graph.adjacency[inner].any(func(eid: int) -> bool:
+				var o: Dictionary = graph.edges[eid]
+				return eid != e.id and not o.standby and o.b == inner):
+				e.standby = false
+				e.activated = false
+				for s in subscribers.values():
+					if s.has("big") and int(s.big.auto) == e.id:
+						s.big.auto = 0
+	for i in 8:
+		if graph.online_clients() >= goal:
+			break
+		var best: Dictionary = graph.best_backup_for_outage()
+		if best.edge == 0:
+			break
+		graph.edges[best.edge].standby = false
+		graph.recompute()
+		message.emit("Linia zapasowa przejęła ruch i jest teraz podstawową.", "good")
+	graph.recompute()
+
+
+## Dokladana kwota za przebudowe: nowy kabel minus zwrot za stary.
+func rebuild_cost(old: int, route: Dictionary) -> int:
+	return maxi(0, route_cost(route) - salvage_of(old))
+
+
+func can_rebuild(id: int) -> bool:
+	if not graph.edges.has(id):
+		return false
+	var e: Dictionary = graph.edges[id]
+	return e.state != NetworkGraph.EdgeState.BUILDING and not graph.edges.values().any(func(o: Dictionary) -> bool: return o.replaces == id)
+
+
+## Buduje nowy kabel w miejsce starego. Stary dziala, dopoki nowy nie jest gotowy. source: wezel poczatkowy (moze byc inny niz dotad).
+func rebuild_cable(old: int, source: int, route: Dictionary) -> int:
+	if not can_rebuild(old):
+		message.emit("Tego kabla nie da się teraz przebudować.", "bad")
+		return 0
+	var e: Dictionary = graph.edges[old]
+	if route.medium == B.Medium.BURIED and level < B.BURIED_LEVEL:
+		message.emit("Przekopy odblokujesz na poziomie %d." % B.BURIED_LEVEL, "bad")
+		return 0
+	if source != e.a and graph.ports_free(source) < 1:
+		message.emit("%s nie ma wolnych portów." % B.KIND_NAME[int(graph.nodes[source].kind)], "bad")
+		return 0
+	if not consents.missing(route.parcels, route.medium).is_empty():
+		message.emit("Najpierw potrzebna jest zgoda właścicieli działek.", "bad")
+		return 0
+	if not spend(rebuild_cost(old, route), "Przebudowa kabla"):
+		return 0
+	var path: PackedVector2Array = route.path
+	if path[0].distance_squared_to(graph.nodes[source].pos) > path[path.size() - 1].distance_squared_to(graph.nodes[source].pos):
+		path = path.duplicate()
+		path.reverse()
+	var id := graph.add_edge(source, e.b, route.medium, path, {
+		"standby": e.standby, "poles": route.poles, "own_poles": route.own_poles, "replaces": old,
+	})
+	jobs.add_job("aerial" if route.medium == B.Medium.AERIAL else "ground", "edge", id, path[0], build_time(route), path, not route.drop)
+	graph.recompute()
+	edge_added.emit(id)
+	return id
+
+
+func _finish_rebuild(e: Dictionary) -> void:
+	var old: int = e.replaces
+	if graph.edges.has(old):
+		var o: Dictionary = graph.edges[old]
+		# Przebudowa przecietego kabla konczy tez jego awarie, wiec objazdy przestaja byc potrzebne.
+		for i in incidents.active.values():
+			if i.edge == old:
+				for eid in i.rerouted:
+					if graph.edges.has(eid):
+						graph.edges[eid].activated = false
+		e.standby = o.standby
+		e.activated = o.activated
+		e.parked = o.parked
+		for i in incidents.active.values():
+			for list in [i.rerouted, i.parked]:
+				var at: int = list.find(old)
+				if at >= 0:
+					list[at] = e.id
+		for s in subscribers.values():
+			if s.has("big") and int(s.big.auto) == old:
+				s.big.auto = e.id
+		_detach(old)
+	e.replaces = 0
+	add_xp(4)
+	message.emit("Nowy kabel działa, stary zdjęty.", "good")
+	graph.recompute()
+
+
+## Usuwa urzadzenie, do ktorego dochodzi najwyzej kabel zasilajacy. HUB tylko wtedy, gdy jest drugi.
+func can_remove_node(id: int) -> bool:
+	var n: Dictionary = graph.nodes[id]
+	if n.kind == B.Kind.CLIENT or graph.ports_used(id) > 0:
+		return false
+	return n.kind != B.Kind.HUB or count_nodes([B.Kind.HUB]) > 1
+
+
+func remove_device(id: int) -> bool:
+	if not can_remove_node(id):
+		return false
+	var n: Dictionary = graph.nodes[id]
+	for i in incidents.active.keys():
+		if incidents.active[i].node == id:
+			incidents.resolve(i)
+	for eid in graph.adjacency[id].duplicate():
+		remove_cable(eid)
+	graph.remove_node(id)
+	graph.recompute()
+	earn(B.NODE_COST[n.kind] / 2.0, "Zwrot za sprzęt")
+	_dirty = true
+	return true
 
 
 # --- zgody ---
@@ -797,9 +1028,9 @@ func to_dict() -> Dictionary:
 		"mode": mode, "company": company, "money": money, "xp": xp, "level": level, "time": time_s,
 		"unlocked": unlocked, "subs": _keys_out(subscribers), "requests": _keys_out(requests),
 		"pending": _keys_out(pending), "dispatcher": dispatcher, "campaign": campaign_until,
-		"mission": mission_index, "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
+		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
-		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(),
+		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
 	}
 
 
@@ -866,7 +1097,8 @@ func from_dict(d: Dictionary) -> void:
 	pending = _keys_in(d.pending, ["plan"])
 	dispatcher = bool(d.dispatcher)
 	campaign_until = float(d.campaign)
-	mission_index = int(d.mission)
+	var m: int = int(d.mission)
+	mission_index = Missions.index_of(d.get("mission_id", Missions.OLD_ORDER[m] if m < Missions.OLD_ORDER.size() else "end"))
 	weather = str(d.weather)
 	weather_until = float(d.weather_until)
 	debt_s = float(d.debt)
@@ -879,6 +1111,8 @@ func from_dict(d: Dictionary) -> void:
 	for s in subscribers.values():
 		if s.has("flats"):
 			_sync_block(s)
+		elif s.has("big"):
+			graph.demand[s.node] = s.big.mbps
 		else:
 			graph.demand[s.node] = plan_demand_mbps(s.plan, s.units)
 	incidents.from_dict(d.incidents)
@@ -889,5 +1123,6 @@ func from_dict(d: Dictionary) -> void:
 		consents.records[p] = {"s": str(r.s), "m": int(r.m), "until": float(r.until), "tries": int(r.tries)}
 	_season = season()
 	events.from_dict(d.get("events", {}), self)
+	contracts.from_dict(d.get("contracts", {}), self)
 	graph.recompute()
 	refresh_economy()

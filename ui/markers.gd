@@ -14,6 +14,7 @@ var zoom := 1.0
 var preview := PackedVector2Array()
 var preview_ok := true
 var picked := 0
+var picked_cable := 0
 var hidden_incident := 0
 var _t := 0.0
 var _floats: Array = []
@@ -79,6 +80,12 @@ func _draw() -> void:
 			pts.append(to_screen(v))
 		draw_polyline(pts, Color(0, 0, 0, 0.4), 9.0, true)
 		draw_polyline(pts, Color(S.CYAN if preview_ok else S.RED, 0.95), 4.5, true)
+	if picked_cable != 0 and sim.graph.edges.has(picked_cable):
+		var e: Dictionary = sim.graph.edges[picked_cable]
+		var line := PackedVector2Array()
+		for v in e.path:
+			line.append(to_screen(v, 6.5 if e.medium == B.Medium.AERIAL else 0.0))
+		draw_polyline(line, Color(1, 1, 1, 0.35 + 0.2 * sin(_t * 4.0)), 13.0, true)
 	_draw_places(screen)
 	_draw_pois(screen)
 	if zoom > 1.0:
@@ -86,6 +93,7 @@ func _draw() -> void:
 	_draw_devices(screen)
 	_draw_work(screen)
 	_draw_requests(screen)
+	_draw_offers()
 	_draw_incidents(screen)
 	_draw_event(screen)
 	for f in _floats:
@@ -133,7 +141,9 @@ func _draw_clients(screen: Rect2) -> void:
 			col = S.RED
 		elif n.rerouted or n.margin < B.WEAK_MARGIN_DB or s.sat < 45.0:
 			col = Color("e09a1e")
-		if r < 8.0:
+		if s.has("big"):
+			badge(p, "contract" if n.online else "close", maxf(r, 10.0) + 3.0, Color("7a4fc0") if n.online else S.RED, Color.WHITE)
+		elif r < 8.0:
 			draw_circle(p, r * 0.7, col, true, -1.0, true)
 		else:
 			badge(p, "wifi" if n.online else "close", r, col, Color.WHITE)
@@ -229,3 +239,25 @@ func _draw_event(screen: Rect2) -> void:
 	if screen.has_point(p):
 		badge(p, "party", 19.0, Color("7a4fc0"), Color.WHITE)
 		plate(p + Vector2(0, 36), LocalEvents.TYPES[e.type].title, 18, Color(S.NAVY, 0.94), Color("e2d0ff"))
+
+
+## Miejsce teczki z oferta. Poza ekranem znacznik trzyma sie krawedzi.
+func offer_point(id: int) -> Vector2:
+	var p := to_screen(map.clients[id].pos, 14.0) - Vector2(0, 24)
+	if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(p):
+		return p
+	var m := size * 0.5
+	var d := p - m
+	return m + d * minf((m.x - 60.0) / maxf(absf(d.x), 1.0), (m.y - 140.0) / maxf(absf(d.y), 1.0))
+
+
+func _draw_offers() -> void:
+	for id in sim.contracts.offers:
+		if sim.pending.has(id):
+			continue
+		var o: Dictionary = sim.contracts.offers[id]
+		var p := offer_point(id) + Vector2(0, sin(_t * 2.6 + id % 5) * 3.0)
+		badge(p, "contract", 21.0, Color("7a4fc0"), Color.WHITE)
+		var total := B.BIG_OFFER_S if o.state == "new" else B.BIG_BUILD_S
+		draw_arc(p, 23.0, -PI / 2, -PI / 2 + TAU * clampf((o.until - sim.time_s) / total, 0.0, 1.0), 30, S.AMBER, 3.5, true)
+		plate(p + Vector2(0, 38), o.name + (" · umowa" if o.state == "new" else " · podłącz"), 17, Color(S.NAVY, 0.94), Color("e2d0ff"))

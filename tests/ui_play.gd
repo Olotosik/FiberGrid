@@ -432,6 +432,85 @@ func _initialize() -> void:
 	ok(g.save.exists(), "zapis istnieje")
 	g.fly_to(g.map.regions[1].center, 0.6)
 	await settle()
+	# Przebudowa i usuwanie kabla dotykiem na mapie.
+	for k in g.sim.incidents.active.keys():
+		g.sim.incidents.resolve(k)
+	g.sim.time_s = B.MONTH_S * 12 + 40
+	g.sim.money = 90000.0
+	var main_id := 0
+	for e in g.sim.graph.edges.values():
+		if e.state == 1 and not e.standby and e.length > 60.0 and g.sim.graph.nodes[e.b].kind != 4 and (main_id == 0 or e.length > g.sim.graph.edges[main_id].length):
+			main_id = e.id
+	var mid: Vector2 = g.sim.jobs.point_at(g.sim.graph.edges[main_id].path, 0.5)
+	g.cancel_tool()
+	g.fly_to(mid, 5.0)
+	await settle()
+	for k in [0.5, 0.45, 0.55, 0.4, 0.6]:
+		await tap(g.markers.to_screen(g.sim.jobs.point_at(g.sim.graph.edges[main_id].path, k), 6.5))
+		await wait(10)
+		if g.dialogs.kind == "cable":
+			break
+	ok(g.dialogs.kind == "cable", "dotknięcie kabla otwiera jego kartę")
+	await wait(20)
+	await shot("30_kabel")
+	var line_id: int = g.markers.picked_cable
+	await press("Przebuduj")
+	await wait(30)
+	await shot("31_przebudowa")
+	await consents_and_build(true)
+	await wait(10)
+	var swap: Array = g.sim.graph.edges.values().filter(func(e: Dictionary) -> bool: return e.replaces == line_id)
+	ok(swap.size() == 1, "przebudowa ruszyła")
+	for t in 160:
+		await sim_run(4)
+		for k in g.sim.incidents.active.keys():
+			g.sim.incidents.resolve(k)
+		if not g.sim.graph.edges.has(line_id):
+			break
+	ok(not g.sim.graph.edges.has(line_id), "stary kabel zdjęty po przebudowie")
+	g.open_cable_card(swap[0].id)
+	await wait(10)
+	await press("Usuń (+")
+	await wait(20)
+	await shot("32_usuwanie")
+	await press("Zostaw")
+	await wait(10)
+	ok(g.sim.graph.edges.has(swap[0].id), "kabel został po rezygnacji")
+	# Duzy klient.
+	var big_id := 0
+	for k in g.map.big_places:
+		if g.map.clients[k].region == 0 and not g.sim.subscribers.has(k) and (big_id == 0 or g.map.clients[k].pos.distance_to(mid) < g.map.clients[big_id].pos.distance_to(mid)):
+			big_id = k
+	g.sim.contracts.offers = {}
+	g.dialogs.close()
+	g.sim.contracts.offer(big_id, g.sim)
+	g.fly_to(g.map.clients[big_id].pos, 2.6)
+	await settle()
+	await wait(30)
+	await shot("33_oferta_mapa")
+	await tap(g.markers.offer_point(big_id))
+	await wait(20)
+	ok(g.dialogs.kind == "offer", "teczka otwiera ofertę")
+	await shot("34_oferta")
+	await press("Podpisz umowę")
+	await wait(40)
+	await shot("35_lacze")
+	await consents_and_build(true)
+	await wait(10)
+	ok(g.sim.pending.has(big_id) or g.sim.subscribers.has(big_id), "łącze do dużego klienta w budowie")
+	for t in 160:
+		await sim_run(4)
+		for k in g.sim.incidents.active.keys():
+			g.sim.incidents.resolve(k)
+		if g.sim.subscribers.has(big_id):
+			break
+	ok(g.sim.subscribers.has(big_id), "duży klient podłączony")
+	if g.sim.subscribers.has(big_id):
+		g.dialogs.client(big_id)
+		await wait(40)
+		await shot("36_duzy_klient")
+	g.dialogs.close()
+	g.cancel_tool()
 	await shot("16_oddalenie")
 	for k in g.sim.incidents.active.keys():
 		g.sim.incidents.resolve(k)

@@ -43,6 +43,8 @@ func _init() -> void:
 	test_block_and_vat()
 	test_day_and_events()
 	test_self_repair()
+	test_cables()
+	test_contracts()
 	test_modes()
 	test_save_and_offline()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
@@ -429,6 +431,144 @@ func test_self_repair() -> void:
 		ok(not s.can_self_repair(inc.id), "gdy jedzie ekipa, nie ma trybu montera")
 	near(Simulation.self_repair_bonus(0.03), 300.0, "premia za mistrzowski spaw")
 	near(Simulation.self_repair_bonus(0.2), 0.0, "słaby spaw bez premii")
+
+
+## Trasa testowa po prostej, bez zgod.
+func flat_route(a: Vector2, b: Vector2, medium := 0, drop := false) -> Dictionary:
+	return {"path": PackedVector2Array([a, b]), "length": a.distance_to(b), "medium": medium, "poles": 0, "own_poles": 0, "drop": drop, "parcels": []}
+
+
+func run(s: Simulation, seconds: float) -> void:
+	for i in int(seconds * 2):
+		s.time_s += 0.5
+		s.jobs.tick(0.5)
+		s.contracts.tick(0.5, s)
+
+
+func reload(s: Simulation) -> Simulation:
+	var t := new_sim(s.mode)
+	t.from_dict(JSON.parse_string(JSON.stringify(s.to_dict())))
+	return t
+
+
+func test_cables() -> void:
+	var s := new_sim(B.Mode.CALM)
+	s.level = 5
+	s.money = 90000.0
+	var at := {"h": Vector2.ZERO, "a": Vector2(400, 0), "b": Vector2(400, 300)}
+	var h: int = s.graph.add_node(B.Kind.HUB, at.h)
+	var a: int = s.graph.add_node(B.Kind.SPLIT8, at.a)
+	var b: int = s.graph.add_node(B.Kind.SPLIT8, at.b)
+	s.graph.recompute()
+	var ha: int = s.build_edge(h, a, flat_route(at.h, at.a))
+	var hb: int = s.build_edge(h, b, flat_route(at.h, at.b))
+	ok(s.salvage_of(hb) in [Simulation.route_cost(flat_route(at.h, at.b)), Simulation.route_cost(flat_route(at.h, at.b)) / 2], "zwrot za kabel w budowie")
+	run(s, 200)
+	var ids: Array = map.clients.keys().filter(func(i: int) -> bool: return map.clients[i].kind == 0).slice(0, 4)
+	for i in 4:
+		var c: int = s.graph.add_node(B.Kind.CLIENT, Vector2(420 + i, 10), {"ref": ids[i]})
+		s.graph.recompute()
+		link(s.graph, a, c, 30)
+		s.subscribers[ids[i]] = {"node": c, "plan": 0, "units": 1, "sat": 80.0, "kind": 0, "free_until": 0.0}
+	var ab: int = s.build_edge(a, b, flat_route(at.a, at.b))
+	run(s, 120)
+	ok(s.graph.edges[ab].standby and s.graph.online_clients() == 4, "pętla gotowa, 4 klientów")
+	ok(s.removal_impact(ha) == 0 and s.graph.edges[ha].state == 1, "zapas przejmie ruch, podgląd niczego nie psuje")
+	# Przebudowa na przekop: stary kabel dziala do konca.
+	var ports: int = s.graph.ports_used(h)
+	var cash: float = s.money
+	var r := flat_route(at.h, at.a, B.Medium.BURIED)
+	var price: int = s.rebuild_cost(ha, r)
+	ok(price == Simulation.route_cost(r) - s.salvage_of(ha), "przebudowa kosztuje różnicę")
+	var fresh: int = s.rebuild_cable(ha, h, r)
+	near(cash - s.money, price, "pobrano koszt przebudowy", 0.5)
+	ok(s.graph.ports_used(h) == ports and not s.can_rebuild(ha), "przebudowa nie zajmuje drugiego portu")
+	ok(s.graph.online_clients() == 4, "stary kabel działa w trakcie prac")
+	s = reload(s)
+	ok(s.graph.edges[fresh].replaces == ha, "przebudowa przeżywa zapis i wczytanie")
+	run(s, 300)
+	ok(not s.graph.edges.has(ha) and s.graph.edges[fresh].medium == B.Medium.BURIED and s.graph.edges[fresh].replaces == 0, "nowy kabel zastąpił stary")
+	ok(s.graph.online_clients() == 4 and s.graph.ports_used(h) == ports, "klienci mają internet po przebudowie")
+	# Przebudowa przecietego kabla konczy awarie.
+	s.incidents.start_cut(fresh, "excavator")
+	ok(s.graph.online_clients() == 0, "awaria odcina klientów")
+	var again: int = s.rebuild_cable(fresh, h, flat_route(at.h, at.a))
+	run(s, 200)
+	ok(s.incidents.active.is_empty() and s.graph.online_clients() == 4 and s.graph.edges.has(again), "przebudowa usuwa też awarię")
+	# Usuniecie: zapas zostaje linia podstawowa.
+	cash = s.money
+	var back: int = s.salvage_of(again)
+	ok(s.remove_cable(again), "kabel usunięty")
+	near(s.money - cash, back, "zwrot za kabel", 0.5)
+	ok(s.graph.online_clients() == 4 and not s.graph.edges[ab].standby, "linia zapasowa jest teraz podstawową")
+	var c0: int = s.subscribers[ids[0]].node
+	var drop: int = s.graph.adjacency[c0][0]
+	ok(s.is_only_line(drop) and s.remove_cable(drop) and not s.subscribers.has(ids[0]) and not s.graph.nodes.has(c0), "usunięcie przyłącza kończy umowę")
+	ok(not s.remove_device(a), "mufy z klientami nie da się usunąć")
+	# Przepiecie domu do innej mufy.
+	var c1: int = s.subscribers[ids[1]].node
+	var free_a: int = s.graph.ports_free(a)
+	ok(s.rebuild_cable(s.graph.adjacency[c1][0], b, flat_route(at.b, s.graph.nodes[c1].pos, 0, true)) != 0, "dom przepinany do drugiej mufy")
+	run(s, 120)
+	ok(s.graph.ports_free(a) == free_a + 1 and s.graph.other_end(s.graph.edges[s.graph.adjacency[c1][0]], c1) == b and s.graph.nodes[c1].online, "dom działa z drugiej mufy")
+	ok(s.removal_impact(s.graph.adjacency[b].filter(func(e: int) -> bool: return s.graph.other_end(s.graph.edges[e], b) == h)[0]) == 3, "ostrzeżenie: 3 klientów straci internet")
+	for id in [ids[2], ids[3]]:
+		s.remove_cable(s.graph.adjacency[s.subscribers[id].node][0])
+	s.remove_cable(ab)
+	ok(s.can_remove_node(a) and s.remove_device(a) and not s.graph.nodes.has(a), "pusta mufa usunięta")
+	ok(not s.can_remove_node(h), "jedynego HUB-a nie da się usunąć")
+	# Przerwana budowa przylacza oddaje zgloszenie.
+	s.add_request(ids[3], 1, false)
+	var e: int = s.connect_client(ids[3], b, flat_route(at.b, map.clients[ids[3]].pos, 0, true))
+	ok(e != 0 and s.pending.has(ids[3]) and s.remove_cable(e) and s.requests.has(ids[3]) and not s.pending.has(ids[3]), "przerwana budowa oddaje zgłoszenie")
+
+
+func test_contracts() -> void:
+	print("duże miejsca na mapie: ", map.big_places.size(), ", w Skołyszynie: ", map.big_places.keys().filter(func(i: int) -> bool: return map.clients[i].region == 0).map(func(i: int) -> String: return map.big_places[i]))
+	ok(map.big_places.size() > 30, "są duzi klienci na mapie")
+	for mode in [B.Mode.CALM, B.Mode.HARD]:
+		var s := new_sim(mode)
+		s.level = 5
+		s.money = 200000.0
+		var id: int = map.big_places.keys().filter(func(i: int) -> bool: return map.big_places[i] in ["Urząd", "Przychodnia", "Ośrodek zdrowia", "Straż pożarna"])[0]
+		var p: Vector2 = map.clients[id].pos
+		var h: int = s.graph.add_node(B.Kind.HUB, p + Vector2(200, 0))
+		var h2: int = s.graph.add_node(B.Kind.HUB, p + Vector2(0, 250))
+		s.graph.recompute()
+		s.contracts.offer(id, s)
+		ok(s.contracts.accept(id, s) and s.contracts.offers[id].state == "signed", "umowa podpisana")
+		var e1: int = s.connect_big(id, h, flat_route(p + Vector2(200, 0), p))
+		ok(e1 != 0 and s.pending.has(id), "kabel do dużego klienta w budowie")
+		s = reload(s)
+		run(s, 120)
+		ok(s.subscribers.has(id) and s.subscribers[id].has("big") and s.contracts.offers.is_empty(), "umowa działa")
+		var u: Dictionary = s.subscribers[id]
+		near(s.price_of(u), u.big.pay * 0.5, "bez linii zapasowej płaci połowę", 0.5)
+		var e2: int = s.build_edge(h2, u.node, flat_route(p + Vector2(0, 250), p))
+		ok(e2 != 0 and s.graph.edges[e2].standby, "drugi kabel jest zapasem")
+		run(s, 120)
+		near(s.price_of(u), u.big.pay, "z linią zapasową płaci całość", 0.5)
+		var inc: Dictionary = s.incidents.start_cut(e1, "line_break")
+		ok(not s.graph.nodes[u.node].online, "awaria głównego kabla")
+		run(s, 1)
+		ok(s.graph.nodes[u.node].online and int(u.big.auto) == e2, "sam przełączył się na zapas")
+		s = reload(s)
+		u = s.subscribers[id]
+		s.incidents.resolve(inc.id)
+		run(s, 1)
+		ok(s.graph.nodes[u.node].online and int(u.big.auto) == 0 and not s.graph.edges[e2].activated, "po naprawie wraca na główny kabel")
+		s.graph.edges[e1].state = 2
+		s.graph.edges[e2].state = 2
+		s.graph.recompute()
+		var cash: float = s.money
+		run(s, B.MONTH_S + 1)
+		near(cash - s.money, u.big.pay * B.BIG_FINE if mode == B.Mode.HARD else 0.0, "kara tylko w trybie trudnym", 0.5)
+	var t := new_sim(B.Mode.CALM)
+	var d := t.to_dict()
+	d.erase("mission_id")
+	d.mission = 9
+	t.from_dict(JSON.parse_string(JSON.stringify(d)))
+	ok(t.mission().id == "reg2", "stary zapis zachowuje bieżące zadanie")
 
 
 func test_modes() -> void:

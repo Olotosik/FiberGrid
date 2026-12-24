@@ -11,16 +11,29 @@ const LIST := [
 	{"id": "loop", "text": "Zbuduj linię zapasową (pętlę)", "kind": "backups", "goal": 1, "reward": 4000},
 	{"id": "c40", "text": "Obsługuj 40 klientów", "kind": "clients", "goal": 40, "reward": 10000},
 	{"id": "blok", "text": "Podłącz 5 mieszkań w bloku", "kind": "flats", "goal": 5, "reward": 6000},
+	{"id": "big1", "text": "Podłącz pierwszego dużego klienta", "kind": "big", "goal": 1, "reward": 8000},
 	{"id": "reg2", "text": "Odblokuj drugą miejscowość", "kind": "regions", "goal": 2, "reward": 10000},
 	{"id": "pop", "text": "Uruchom stację POP", "kind": "pops", "goal": 1, "reward": 12000},
 	{"id": "c100", "text": "Obsługuj 100 klientów", "kind": "clients", "goal": 100, "reward": 25000},
 	{"id": "inc", "text": "Osiągnij 15 000 zł miesięcznie", "kind": "income", "goal": 15000, "reward": 30000},
+	{"id": "big4", "text": "Miej 4 umowy z dużymi klientami", "kind": "big", "goal": 4, "reward": 35000},
 	{"id": "reg4", "text": "Działaj w 4 obszarach", "kind": "regions", "goal": 4, "reward": 60000},
 	{"id": "c400", "text": "Obsługuj 400 klientów", "kind": "clients", "goal": 400, "reward": 120000},
 	{"id": "jaslo", "text": "Wejdź do Jasła", "kind": "regions", "goal": 6, "reward": 250000},
 	{"id": "c1500", "text": "Obsługuj 1500 klientów", "kind": "clients", "goal": 1500, "reward": 600000},
 	{"id": "all", "text": "Połącz całą mapę: 9 obszarów", "kind": "regions", "goal": 9, "reward": 2000000},
 ]
+
+
+## Kolejnosc sprzed wprowadzenia identyfikatorow w zapisie gry.
+const OLD_ORDER := ["hub", "c1", "c6", "s3", "c15", "r1", "loop", "c40", "blok", "reg2", "pop", "c100", "inc", "reg4", "c400", "jaslo", "c1500", "all"]
+
+
+static func index_of(id: String) -> int:
+	for i in LIST.size():
+		if LIST[i].id == id:
+			return i
+	return LIST.size()
 
 
 static func progress(kind: String, sim: RefCounted) -> int:
@@ -39,6 +52,8 @@ static func progress(kind: String, sim: RefCounted) -> int:
 				if s.has("flats"):
 					f += s.units
 			return f
+		"big":
+			return sim.subscribers.values().filter(func(s: Dictionary) -> bool: return s.has("big")).size()
 		"repairs":
 			return sim.stats.repairs
 		"backups":
