@@ -44,6 +44,7 @@ var _fly := {}
 var _save_t := 0.0
 var _coin_t := 0.0
 var _emergency := false
+var _start := Callable()
 var _weather_rect := ColorRect.new()
 var _sounds: Dictionary = {}
 var _rain := AudioStreamPlayer.new()
@@ -80,17 +81,18 @@ func _ready() -> void:
 
 ## Po aktualizacji najpierw "Co nowego?", potem ekran startowy. Nowy gracz widzi od razu start.
 func _show_news_or_start() -> void:
-	var start := func() -> void: dialogs.start(save.exists(), "%s · %s" % [version_text(), map.attribution])
+	_start = func() -> void:
+		if not playing and not dialogs.is_open():
+			dialogs.start(save.exists(), "%s · %s" % [version_text(), map.attribution])
 	var all := changelog()
 	var seen := int(config.news)
 	var fresh := all.filter(func(e: Dictionary) -> bool: return int(e.id) > seen)
 	if not all.is_empty() and not fresh.is_empty():
 		set_option("news", int(all[0].id))
 		if save.exists():
-			dialogs.closed.connect(func() -> void: start.call_deferred(), CONNECT_ONE_SHOT)
 			dialogs.news(fresh.slice(0, 3))
 			return
-	start.call()
+	_start.call()
 
 
 ## Lista zmian, od najnowszej.
@@ -130,6 +132,8 @@ func _build_overlay() -> void:
 	hud.menu_picked.connect(_on_menu)
 	hud.speed_picked.connect(set_speed)
 	dialogs.closed.connect(func() -> void:
+		if not playing and dialogs.kind == "" and _start.is_valid():
+			_start.call_deferred()
 		if not dialogs.is_open() and tool == "":
 			view.set_route([], 0)
 			markers.preview = PackedVector2Array())
@@ -242,6 +246,35 @@ func new_game() -> void:
 	playing = false
 	save.erase()
 	get_tree().change_scene_to_file("res://game/game.tscn")
+
+
+func copy_save() -> void:
+	save_now()
+	var code := save.export_code()
+	if code == "":
+		dialogs.transfer("Nie ma jeszcze czego kopiować.")
+		return
+	DisplayServer.clipboard_set(code)
+	play("coin")
+	dialogs.transfer("Skopiowano. Otwórz teraz drugą aplikację i wklej zapis.")
+
+
+func paste_save() -> void:
+	var code := DisplayServer.clipboard_get()
+	var d := save.decode(code)
+	if d.is_empty():
+		play("error")
+		dialogs.transfer("W schowku nie ma zapisu FiberGrid. Skopiuj go jeszcze raz.")
+	elif save.exists() or playing:
+		dialogs.confirm_paste(str(d.sim.company), code)
+	else:
+		apply_save(code)
+
+
+func apply_save(code: String) -> void:
+	playing = false
+	if save.import_code(code):
+		get_tree().change_scene_to_file("res://game/game.tscn")
 
 
 func save_now() -> void:
@@ -365,7 +398,7 @@ func _process(delta: float) -> void:
 	if not playing:
 		return
 	net.set_zoom(camera.zoom.x)
-	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news"]:
+	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news", "transfer"]:
 		sim.tick(minf(delta, 0.25) * speed)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:

@@ -329,6 +329,18 @@ func test_save_and_offline() -> void:
 	near(r.money, s.money, "pieniądze", 1.0)
 	near(r.income_month, s.income_month, "przychód po wczytaniu", 1.0)
 	ok(r.graph.online_clients() == s.graph.online_clients(), "ta sama liczba klientów online")
+	var code := save.export_code()
+	ok(code.length() > 100 and code.length() < 300000, "kod zapisu ma %d znaków" % code.length())
+	var other := SaveSystem.new()
+	other.path = "user://test_import.json"
+	ok(other.import_code("  " + code + "\n"), "import zapisu")
+	var moved := new_sim(B.Mode.HARD)
+	other.load_into(moved, 1010.0)
+	ok(moved.subscribers.size() == s.subscribers.size() and moved.company == s.company, "przeniesiona gra jest taka sama")
+	for bad in ["", "abc", "FIBERGRID1:%%%", "FIBERGRID1:AAAA", code.left(200)]:
+		ok(not other.import_code(bad), "odrzuca zły kod")
+	ok(not other.read().is_empty(), "zły kod nie psuje zapisu")
+	other.erase()
 	var hits := 0
 	var cap := 0.0
 	for k in 40:

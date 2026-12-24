@@ -54,9 +54,14 @@ jobs:
       - name: Klucz podpisu
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            if ! keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass "$KEYSTORE_PASSWORD" -alias fibergrid > /dev/null; then
+              echo "::error::Sekret KEYSTORE_BASE64 albo KEYSTORE_PASSWORD jest nieprawidłowy. Zobacz docs/KLUCZ.md."
+              exit 1
+            fi
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
           fi
       - name: Budowanie

@@ -60,6 +60,41 @@ func _read(p: String) -> Dictionary:
 	return d if d.has("sim") and int(d.get("version", 0)) <= VERSION else {}
 
 
+const CODE_PREFIX := "FIBERGRID1:"
+
+
+## Zapis jako tekst do schowka, zeby przeniesc gre na inny telefon lub do innej wersji aplikacji.
+func export_code() -> String:
+	var d := read()
+	if d.is_empty():
+		return ""
+	return CODE_PREFIX + Marshalls.raw_to_base64(JSON.stringify(d).to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP))
+
+
+func decode(code: String) -> Dictionary:
+	code = code.strip_edges()
+	if not code.begins_with(CODE_PREFIX) or code.length() > 4000000:
+		return {}
+	var raw := Marshalls.base64_to_raw(code.substr(CODE_PREFIX.length()))
+	if raw.is_empty():
+		return {}
+	var json := JSON.new()
+	if json.parse(raw.decompress_dynamic(30000000, FileAccess.COMPRESSION_GZIP).get_string_from_utf8()) != OK:
+		return {}
+	var d = json.data
+	if not d is Dictionary or not d.get("sim") is Dictionary or int(d.get("version", 0)) > VERSION:
+		return {}
+	return d if d.sim.has_all(["company", "money", "graph", "subs", "jobs", "incidents"]) else {}
+
+
+func import_code(code: String) -> bool:
+	var d := decode(code)
+	if d.is_empty():
+		return false
+	finish()
+	return _write(JSON.stringify(d))
+
+
 func erase() -> void:
 	finish()
 	for p in [path, path + ".bak", path + ".tmp"]:

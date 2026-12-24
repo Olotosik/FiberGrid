@@ -611,7 +611,7 @@ func settings() -> void:
 	_toggle("Wibracja przy awarii", ["Włączona", "Wyłączona"], 0 if c.vibration else 1, func(i: int) -> void: game.set_option("vibration", i == 0))
 	_line("Wersja gry", game.version_text())
 	_body.add_child(S.wrap("Mapa: %s. Dane uproszczone. Właściciele działek, decyzje i firmy w grze są zmyślone." % sim.world.attribution, 18))
-	_footer([S.button("Nowa gra", confirm_new, 64), S.button("Co nowego?", func() -> void: news(game.changelog()), 64), _primary("Gotowe", close)])
+	_footer([S.button("Nowa gra", confirm_new, 64), S.button("Przenieś zapis", transfer, 64), S.button("Co nowego?", func() -> void: news(game.changelog()), 64), _primary("Gotowe", close)])
 
 
 func _toggle(title: String, names: Array, now: int, cb: Callable) -> void:
@@ -625,6 +625,24 @@ func _toggle(title: String, names: Array, now: int, cb: Callable) -> void:
 			S.tint_button(b, Color("1f7f97"))
 		items.append(b)
 	_body.add_child(S.row(items))
+
+
+func transfer(note := "") -> void:
+	_open("transfer", "Przenieś zapis", "reroute", true, 660)
+	_body.add_child(S.wrap("W starej aplikacji dotknij „Kopiuj zapis”. Potem otwórz nową na tym samym telefonie i dotknij „Wklej zapis”.", 21, S.TEXT))
+	if note != "":
+		_body.add_child(S.wrap(note, 21, S.AMBER))
+	var row: Array = []
+	if game.save.exists() or game.playing:
+		row.append(S.button("Kopiuj zapis", game.copy_save, 68))
+	row.append(_primary("Wklej zapis", game.paste_save))
+	_footer(row)
+
+
+func confirm_paste(company: String, code: String) -> void:
+	_open("transfer", "Zastąpić obecną grę?", "alert", true, 600)
+	_body.add_child(S.wrap("Wczytam firmę %s. Obecny zapis w tej aplikacji zostanie usunięty i nie da się go odzyskać." % company, 22, S.TEXT))
+	_footer([S.button("Wróć", close, 68), S.tint_button(S.button("Zastąp", func() -> void: game.apply_save(code), 68), Color("a5302f"))])
 
 
 func confirm_new() -> void:
@@ -682,4 +700,6 @@ func start(has_save: bool, note: String) -> void:
 		b.add_child(v)
 		modes.append(b)
 	_body.add_child(S.row(modes))
+	if not has_save:
+		_body.add_child(S.button("Mam zapis z innej wersji", transfer, 56))
 	_body.add_child(S.wrap(note, 17))
