@@ -4,6 +4,16 @@ Bez klucza GitHub buduje **FiberGrid Test**, podpisany za każdym razem innym kl
 
 Klucz tworzysz raz, na swoim komputerze z Windows.
 
+## Najprościej: jedno polecenie
+
+Otwórz PowerShell (menu Start, wpisz `powershell`) i wklej:
+
+    irm https://raw.githubusercontent.com/Olotosik/FiberGrid/main/docs/klucz.ps1 | iex
+
+[Skrypt](klucz.ps1) tworzy klucz i losowe hasło, zapisuje je w folderze `FiberGrid-klucz` i prowadzi przez dwa wklejenia na GitHubie. Niczego sam nie wysyła. Potem przejdź do punktu 6.
+
+## Ręcznie
+
 1. Zainstaluj [Javę Temurin 17](https://adoptium.net/temurin/releases/?version=17) (plik `.msi`, wszystkie opcje bez zmian).
 2. Otwórz **nowe** okno PowerShell i wklej:
 
