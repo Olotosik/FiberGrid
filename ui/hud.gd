@@ -15,7 +15,7 @@ signal event_picked
 const TOOLS := [
 	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["mufa", "mufa", "Mufa"], ["pop", "pop", "POP"],
 ]
-const MENUS := [["crews", "crew", "Ekipy"], ["ads", "ads", "Reklama"], ["consents", "consent", "Zgody"], ["regions", "map", "Obszary"], ["stats", "stats", "Statystyki"]]
+const MENUS := [["crews", "crew", "Ekipy"], ["services", "tv", "Usługi"], ["ads", "ads", "Reklama"], ["consents", "consent", "Zgody"], ["regions", "map", "Obszary"], ["stats", "stats", "Statystyki"]]
 const WEATHER := {"clear": "Pogodnie", "rain": "Deszcz", "storm": "Wichura", "snow": "Śnieg", "blizzard": "Śnieżyca"}
 
 var sim: RefCounted

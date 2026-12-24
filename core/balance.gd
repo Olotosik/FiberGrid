@@ -82,6 +82,32 @@ const CREW_HIRE_COST := { "aerial": 6000, "ground": 9000, "service": 7000 }
 const CREW_WAGE_MONTH := 40.0
 const CREW_SPEED_MPS := 32.0
 const CREW_MAX := 6
+## Doswiadczenie potrzebne na kolejne poziomy montera, przyrost tempa i podwyzka na poziom.
+const STAFF_EXP := [0, 12, 40, 100, 220]
+const STAFF_PACE := 0.12
+const STAFF_RAISE := 10.0
+## O ile drozszy jest kandydat za kazdy poziom, ktory juz ma.
+const STAFF_SKILL_PRICE := 0.45
+
+# --- telewizja i telefon ---
+## Ceny jak u lokalnego dostawcy. fee: czesc ceny oddawana nadawcom, share: ilu klientow na 100 chce uslugi.
+const SERVICES := {
+	"tel": {"name": "Telefon", "title": "Centrala telefoniczna", "level": 2, "cost": 2500, "upkeep": 20.0, "fee": 0.2, "share": 45, "packages": [
+		{"name": "Oszczędny", "info": "bez darmowych minut", "price": 5, "weight": 0.35},
+		{"name": "Domowy", "info": "200 darmowych minut", "price": 20, "weight": 0.45},
+		{"name": "Rodzinny", "info": "600 darmowych minut", "price": 50, "weight": 0.2}]},
+	"tv": {"name": "Telewizja", "title": "Stacja telewizyjna", "level": 3, "cost": 9000, "upkeep": 60.0, "fee": 0.4, "share": 65, "packages": [
+		{"name": "Oszczędny", "info": "86 kanałów", "price": 35, "weight": 0.55},
+		{"name": "Standard", "info": "138 kanałów", "price": 69, "weight": 0.3},
+		{"name": "Ultra", "info": "172 kanały", "price": 85, "weight": 0.15}]},
+}
+const TV_MBPS := 6.0
+const SERVICE_EVERY_S := 22.0
+const SERVICE_WANT_FROM := 70.0
+const SERVICE_QUIT_BELOW := 45.0
+
+# --- cel gry ---
+const COVERED_CLIENTS := 10
 const DISPATCHER_LEVEL := 5
 const DISPATCHER_COST := 40000
 

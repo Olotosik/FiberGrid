@@ -9,6 +9,9 @@ const IncidentManager := preload("res://core/incident_manager.gd")
 const ConsentService := preload("res://core/consent_service.gd")
 const Contracts := preload("res://core/contracts.gd")
 const LocalEvents := preload("res://core/local_events.gd")
+const Staff := preload("res://core/staff.gd")
+const Services := preload("res://core/services.gd")
+const Achievements := preload("res://core/achievements.gd")
 const Missions := preload("res://core/missions.gd")
 
 signal message(text: String, tone: String)
@@ -26,6 +29,8 @@ signal node_added(id: int)
 signal edge_added(id: int)
 signal edge_removed(id: int)
 signal flats_changed(building: int)
+## Klienci sa juz we wszystkich obszarach.
+signal finished
 
 const STEP := 0.5
 
@@ -34,6 +39,8 @@ var jobs := JobManager.new()
 var incidents: IncidentManager
 var events := LocalEvents.new()
 var contracts := Contracts.new()
+var services := Services.new()
+var achievements := Achievements.new()
 var consents := ConsentService.new()
 ## Dane swiata: clients (Dictionary id -> dane), clients_near(pos, r), regions (Array).
 var world: Object
@@ -62,12 +69,18 @@ var grant_at := 0.0
 var over := false
 ## Zwrot po ostatniej poprawce mapy (0, gdy nic sie nie zmienilo).
 var map_refund := 0.0
-var stats := {"repairs": 0, "lost": 0, "earned": 0.0, "spent": 0.0, "outages": 0}
+var stats := {"repairs": 0, "lost": 0, "earned": 0.0, "spent": 0.0, "outages": 0, "self_repairs": 0, "perfect": 0, "events_won": 0}
+## Miesiac, w ktorym gracz osiagnal cel gry (0: jeszcze nie).
+var finished_month := 0
 
 var satisfaction := 75.0
 var income_month := 0.0
 var upkeep_month := 0.0
 var client_units := 0
+## Klienci i budynki w kazdym obszarze.
+var region_units: Dictionary = {}
+var _region_subs: Dictionary = {}
+var _region_total: Dictionary = {}
 var _acc := 0.0
 var _request_t := 3.0
 var _slice := 0
@@ -79,6 +92,7 @@ var _season := 0
 func _init() -> void:
 	incidents = IncidentManager.new(graph, jobs)
 	incidents.spend = spend
+	jobs.promoted.connect(func(_c: Dictionary) -> void: _dirty = true)
 	incidents.incident_started.connect(_on_incident_started)
 	jobs.job_finished.connect(_on_job_finished)
 	events.finished.connect(_on_event_finished)
@@ -111,6 +125,7 @@ func _step(dt: float) -> void:
 	_tick_usage()
 	events.tick(dt, self)
 	contracts.tick(dt, self)
+	services.tick(dt, self)
 	incidents.tick(dt, {
 		"age": time_s, "clients": subscribers.size(), "storm": weather == "storm",
 		"blizzard": weather == "blizzard", "frost": season() == 3,
@@ -126,6 +141,8 @@ func _step(dt: float) -> void:
 	stats.earned += maxf(0.0, income_month * dt / B.MONTH_S)
 	_tick_bankruptcy(dt)
 	_tick_missions()
+	achievements.tick(dt, self)
+	_tick_finish()
 
 
 ## Czas, ktory uplynal od ostatniego kroku. Widok uzywa go do plynnego ruchu miedzy krokami.
@@ -159,6 +176,7 @@ func _tick_usage() -> void:
 
 func _on_event_finished(e: Dictionary) -> void:
 	if e.success:
+		stats.events_won += 1
 		earn(e.reward, "Premia: " + LocalEvents.TYPES[e.type].title)
 		add_xp(20)
 		for s in subscribers.values():
@@ -193,6 +211,9 @@ func self_repair(id: int, loss_db: float) -> bool:
 	if bonus > 0.0:
 		earn(bonus, "Premia za spaw")
 	stats.repairs += 1
+	stats.self_repairs += 1
+	if loss_db < B.SELF_REPAIR_BONUS[0][0]:
+		stats.perfect += 1
 	add_xp(15 if bonus > 0.0 else 8)
 	incidents.resolve(id)
 	return true
@@ -265,6 +286,37 @@ func _tick_missions() -> void:
 		mission_done.emit(m)
 
 
+## Cel gry: co najmniej kilku klientow w kazdym obszarze mapy.
+func _tick_finish() -> void:
+	if finished_month == 0 and world != null and not world.regions.is_empty() and covered_regions() >= world.regions.size():
+		finished_month = month()
+		finished.emit()
+
+
+func covered_regions() -> int:
+	var c := 0
+	for v in region_units.values():
+		if v >= B.COVERED_CLIENTS:
+			c += 1
+	return c
+
+
+## Ile budynkow w obszarze ma juz lacze, a ile jest ich wszystkich.
+func buildings_in(region: int) -> int:
+	return _region_subs.get(region, 0)
+
+
+func region_buildings(region: int) -> int:
+	if _region_total.is_empty() and world != null:
+		for c in world.clients.values():
+			_region_total[c.region] = int(_region_total.get(c.region, 0)) + 1
+	return _region_total.get(region, 0)
+
+
+func mark_dirty() -> void:
+	_dirty = true
+
+
 func mission() -> Dictionary:
 	if mission_index >= Missions.LIST.size():
 		return {}
@@ -310,13 +362,25 @@ func refresh_economy() -> void:
 	_dirty = false
 	var inc := 0.0
 	var units := 0
-	for s in subscribers.values():
+	var fees := 0.0
+	region_units = {}
+	_region_subs = {}
+	for id in subscribers:
+		var s: Dictionary = subscribers[id]
 		units += s.units
-		if graph.nodes[s.node].online and time_s >= s.free_until:
-			inc += price_of(s)
+		if world != null and world.clients.has(id):
+			var r: int = world.clients[id].region
+			region_units[r] = int(region_units.get(r, 0)) + s.units
+			_region_subs[r] = int(_region_subs.get(r, 0)) + 1
+		if graph.nodes[s.node].online:
+			# Darmowy okres dotyczy internetu, telewizja i telefon sa platne zawsze.
+			inc += price_of(s) if time_s >= s.free_until else services_price(s)
+			fees += Services.fees_of(s)
 	income_month = inc
 	client_units = units
-	var up: float = jobs.crews.size() * B.CREW_WAGE_MONTH
+	var up: float = fees + services.upkeep()
+	for c in jobs.crews:
+		up += Staff.wage(c.who)
 	for n in graph.nodes.values():
 		up += B.NODE_UPKEEP.get(n.kind, 0.0) * n.level
 	for s in subscribers.values():
@@ -327,7 +391,16 @@ func refresh_economy() -> void:
 	upkeep_month = up
 
 
+func services_price(s: Dictionary) -> float:
+	return Services.income_of(s) * (1.0 + B.VAT if s.kind in B.VAT_KINDS else 1.0)
+
+
+## Wszystko, co klient placi co miesiac.
 func price_of(s: Dictionary) -> float:
+	return internet_price(s) + services_price(s)
+
+
+func internet_price(s: Dictionary) -> float:
 	if s.has("big"):
 		return Contracts.pay_of(s, graph)
 	if s.has("flats"):
@@ -411,9 +484,18 @@ func _sync_block(s: Dictionary) -> void:
 	var mbps := 0.0
 	for i in s.flats.size():
 		mbps += plan_demand_mbps(i, s.flats[i])
-	graph.demand[s.node] = mbps
+	graph.demand[s.node] = mbps + Services.demand_mbps(s)
 	graph.nodes[s.node].weight = s.units
 	graph.recompute()
+
+
+## Przelicza ruch klienta po zmianie jego uslug.
+func sync_demand(s: Dictionary) -> void:
+	if s.has("flats"):
+		_sync_block(s)
+	elif not s.has("big"):
+		graph.demand[s.node] = plan_demand_mbps(s.plan, s.units) + Services.demand_mbps(s)
+		graph.recompute()
 
 
 func max_requests() -> int:
@@ -496,6 +578,7 @@ func _lose_flat(s: Dictionary) -> void:
 		if s.flats[i] > 0:
 			s.flats[i] -= 1
 			s.units -= 1
+			Services.trim(s)
 			s.sat = 45.0
 			stats.lost += 1
 			_sync_block(s)
@@ -979,10 +1062,25 @@ func hire_cost(type: String) -> int:
 	return int(B.CREW_HIRE_COST[type] * pow(1.7, jobs.count(type) - 1))
 
 
-func hire(type: String) -> bool:
-	if jobs.count(type) >= B.CREW_MAX or not spend(hire_cost(type), B.CREW_NAME[type]):
+## Kandydaci do pracy na ten miesiac.
+func candidates(type: String) -> Array:
+	return Staff.candidates("%s.%s.%d.%d" % [company, type, month(), jobs.crews.size()], jobs.names())
+
+
+func candidate_cost(type: String, who: Dictionary) -> int:
+	return int(round(hire_cost(type) * (1.0 + (Staff.level_of(who) - 1) * B.STAFF_SKILL_PRICE) / 100.0) * 100.0)
+
+
+func dismiss(id: int) -> bool:
+	_dirty = true
+	return jobs.dismiss(id)
+
+
+func hire(type: String, who := {}) -> bool:
+	var cost := hire_cost(type) if who.is_empty() else candidate_cost(type, who)
+	if jobs.count(type) >= B.CREW_MAX or not spend(cost, "Nowy monter"):
 		return false
-	jobs.hire(type)
+	jobs.hire(type, who)
 	_dirty = true
 	return true
 
@@ -1031,6 +1129,7 @@ func to_dict() -> Dictionary:
 		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
+		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month,
 	}
 
 
@@ -1090,7 +1189,7 @@ func from_dict(d: Dictionary) -> void:
 	unlocked = (d.unlocked as Array).map(func(v: Variant) -> int: return int(v))
 	subscribers = _keys_in(d.subs, ["node", "plan", "units", "kind", "total", "cab"])
 	for s in subscribers.values():
-		for k in ["flats", "wait"]:
+		for k in ["flats", "wait", "tv", "tel"]:
 			if s.has(k):
 				s[k] = (s[k] as Array).map(func(v: Variant) -> int: return int(v))
 	requests = _keys_in(d.requests, ["plan"])
@@ -1114,7 +1213,7 @@ func from_dict(d: Dictionary) -> void:
 		elif s.has("big"):
 			graph.demand[s.node] = s.big.mbps
 		else:
-			graph.demand[s.node] = plan_demand_mbps(s.plan, s.units)
+			graph.demand[s.node] = plan_demand_mbps(s.plan, s.units) + Services.demand_mbps(s)
 	incidents.from_dict(d.incidents)
 	jobs.from_dict(d.jobs, graph)
 	consents.records = {}
@@ -1124,5 +1223,8 @@ func from_dict(d: Dictionary) -> void:
 	_season = season()
 	events.from_dict(d.get("events", {}), self)
 	contracts.from_dict(d.get("contracts", {}), self)
+	services.from_dict(d.get("services", {}))
+	achievements.from_dict(d.get("achievements", {}))
+	finished_month = int(d.get("finished", 0))
 	graph.recompute()
 	refresh_economy()

@@ -12,6 +12,7 @@ const LIST := [
 	{"id": "c40", "text": "Obsługuj 40 klientów", "kind": "clients", "goal": 40, "reward": 10000},
 	{"id": "blok", "text": "Podłącz 5 mieszkań w bloku", "kind": "flats", "goal": 5, "reward": 6000},
 	{"id": "big1", "text": "Podłącz pierwszego dużego klienta", "kind": "big", "goal": 1, "reward": 8000},
+	{"id": "tv", "text": "Uruchom telewizję w menu Usługi", "kind": "tv", "goal": 1, "reward": 7000},
 	{"id": "reg2", "text": "Odblokuj drugą miejscowość", "kind": "regions", "goal": 2, "reward": 10000},
 	{"id": "pop", "text": "Uruchom stację POP", "kind": "pops", "goal": 1, "reward": 12000},
 	{"id": "c100", "text": "Obsługuj 100 klientów", "kind": "clients", "goal": 100, "reward": 25000},
@@ -22,6 +23,7 @@ const LIST := [
 	{"id": "jaslo", "text": "Wejdź do Jasła", "kind": "regions", "goal": 6, "reward": 250000},
 	{"id": "c1500", "text": "Obsługuj 1500 klientów", "kind": "clients", "goal": 1500, "reward": 600000},
 	{"id": "all", "text": "Połącz całą mapę: 9 obszarów", "kind": "regions", "goal": 9, "reward": 2000000},
+	{"id": "finish", "text": "Miej po 10 klientów w każdym z 9 obszarów", "kind": "covered", "goal": 9, "reward": 1000000},
 ]
 
 
@@ -54,6 +56,10 @@ static func progress(kind: String, sim: RefCounted) -> int:
 			return f
 		"big":
 			return sim.subscribers.values().filter(func(s: Dictionary) -> bool: return s.has("big")).size()
+		"tv":
+			return int(sim.services.owned.tv)
+		"covered":
+			return sim.covered_regions()
 		"repairs":
 			return sim.stats.repairs
 		"backups":

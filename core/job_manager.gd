@@ -2,20 +2,29 @@ extends RefCounted
 ## Ekipy i ich zlecenia: dojazd, praca, kolejka. Trzy specjalizacje: aerial, ground, service.
 
 const B := preload("res://core/balance.gd")
+const Staff := preload("res://core/staff.gd")
 
 signal job_finished(job: Dictionary)
 signal job_started(job: Dictionary)
+signal promoted(crew: Dictionary)
 
 var crews: Array = []
 var queue: Array = []
 var next_id := 1
+var rng := RandomNumberGenerator.new()
 var base_pos := Vector2.ZERO
 ## Callable(from: Vector2, to: Vector2) -> PackedVector2Array; dostarcza planer tras.
 var path_finder := Callable()
 
 
-func hire(type: String) -> Dictionary:
-	var c := {"id": next_id, "type": type, "state": "idle", "pos": base_pos, "path": PackedVector2Array(),
+func names() -> Array:
+	return crews.map(func(c: Dictionary) -> String: return Staff.full_name(c.who))
+
+
+func hire(type: String, who := {}) -> Dictionary:
+	if who.is_empty():
+		who = Staff.person(rng, names(), 1)
+	var c := {"who": who, "id": next_id, "type": type, "state": "idle", "pos": base_pos, "path": PackedVector2Array(),
 		"t": 0.0, "dur": 0.0, "job": {}}
 	next_id += 1
 	crews.append(c)
@@ -46,6 +55,23 @@ func add_job(crew_type: String, kind: String, ref: int, pos: Vector2, work_s: fl
 		queue.append(j)
 	_assign()
 	return j
+
+
+func dismiss(id: int) -> bool:
+	for c in crews:
+		if c.id == id and c.job.is_empty() and count(c.type) > 1:
+			crews.erase(c)
+			return true
+	return false
+
+
+## Doswiadczenie za skonczone zlecenie. Linie glowne i awarie ucza dwa razy wiecej niz przylacza.
+func _learn(c: Dictionary) -> void:
+	var before := Staff.level_of(c.who)
+	c.who.exp += (2.0 if c.job.urgent or c.job.kind == "incident" else 1.0) * (1.5 if c.who.trait == "learner" else 1.0)
+	c.who.jobs += 1
+	if Staff.level_of(c.who) > before:
+		promoted.emit(c)
 
 
 func cancel(kind: String, ref: int) -> void:
@@ -95,9 +121,9 @@ func _send(c: Dictionary, j: Dictionary) -> void:
 	c.state = "travel"
 	c.path = _travel_path(c.pos, j.pos)
 	c.t = 0.0
-	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, 1.5, 28.0)
+	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, 1.5, 28.0) / Staff.drive(c.who)
 	j.active = true
-	j.eta = c.dur + j.work
+	j.eta = c.dur + j.work / Staff.pace(c.who)
 
 
 func _free_crew(c: Dictionary) -> void:
@@ -118,11 +144,11 @@ func tick(dt: float) -> void:
 		match c.state:
 			"travel":
 				c.pos = point_at(c.path, k)
-				c.job.eta = maxf(0.0, c.dur - c.t) + c.job.work
+				c.job.eta = maxf(0.0, c.dur - c.t) + c.job.work / Staff.pace(c.who)
 				if k >= 1.0:
 					c.state = "work"
 					c.t = 0.0
-					c.dur = c.job.work
+					c.dur = c.job.work / Staff.pace(c.who)
 					job_started.emit(c.job)
 			"work":
 				c.job.progress = k
@@ -131,6 +157,7 @@ func tick(dt: float) -> void:
 					c.pos = point_at(c.job.path, k)
 				if k >= 1.0:
 					finished.append(c.job)
+					_learn(c)
 					_free_crew(c)
 			"return":
 				c.pos = point_at(c.path, k)
@@ -175,15 +202,17 @@ static func point_at(p: PackedVector2Array, k: float) -> Vector2:
 
 func to_dict() -> Dictionary:
 	var cs := []
+	var people := []
 	for c in crews:
 		cs.append(c.type)
+		people.append(c.who)
 	var js := []
 	for c in crews:
 		if not c.job.is_empty():
 			js.append(_job_out(c.job, 1.0 - float(c.job.progress)))
 	for j in queue:
 		js.append(_job_out(j, 1.0))
-	return {"crews": cs, "jobs": js, "base": [base_pos.x, base_pos.y]}
+	return {"crews": cs, "people": people, "jobs": js, "base": [base_pos.x, base_pos.y]}
 
 
 func _job_out(j: Dictionary, left: float) -> Array:
@@ -194,8 +223,12 @@ func from_dict(d: Dictionary, graph: RefCounted) -> void:
 	crews.clear()
 	queue.clear()
 	base_pos = Vector2(d.base[0], d.base[1])
-	for t in d.crews:
-		hire(str(t))
+	var people: Array = d.get("people", [])
+	for i in d.crews.size():
+		var who: Dictionary = people[i].duplicate() if i < people.size() else {}
+		if not who.is_empty():
+			who.jobs = int(who.jobs)
+		hire(str(d.crews[i]), who)
 	for a in d.jobs:
 		var path := PackedVector2Array()
 		if a[1] == "edge":

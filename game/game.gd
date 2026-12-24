@@ -8,6 +8,7 @@ const MapData := preload("res://world/map_data.gd")
 const Planner := preload("res://world/route_planner.gd")
 const MapView := preload("res://view/map_view.gd")
 const LocalEvents := preload("res://core/local_events.gd")
+const Staff := preload("res://core/staff.gd")
 const NetworkView := preload("res://view/network_view.gd")
 const Iso := preload("res://view/iso.gd")
 const S := preload("res://ui/style.gd")
@@ -65,6 +66,8 @@ func _ready() -> void:
 		return
 	sim.world = map
 	sim.jobs.path_finder = planner.crew_path
+	sim.jobs.rng.randomize()
+	sim.services.rng.randomize()
 	RenderingServer.set_default_clear_color(Color("9cc26f"))
 	view = MapView.new()
 	add_child(view)
@@ -241,6 +244,19 @@ func _connect_sim() -> void:
 			Input.vibrate_handheld(350)
 		if not dialogs.is_open() and tool == "" and _touches.is_empty():
 			open_incident(i.id, false))
+	sim.jobs.promoted.connect(func(c: Dictionary) -> void:
+		play("level")
+		hud.toast("%s awansuje: %s. Pracuje szybciej." % [Staff.full_name(c.who), Staff.title(c.who).to_lower()], "good"))
+	sim.services.sold.connect(func(id: int, kind: String, package: int) -> void:
+		var s: Dictionary = B.SERVICES[kind]
+		markers.float_text(map.clients[id].pos, "%s +%d zł" % [s.name, s.packages[package].price], Color("d9b8ff")))
+	sim.achievements.unlocked.connect(func(a: Dictionary) -> void:
+		play("level")
+		hud.toast("Osiągnięcie: %s, +%s" % [a.name, B.money_text(a.reward)], "good"))
+	sim.finished.connect(func() -> void:
+		cancel_tool()
+		play("level")
+		dialogs.summary(true))
 	sim.contracts.offered.connect(func(id: int) -> void:
 		play("connect")
 		hud.toast("%s proponuje umowę za %s miesięcznie. Szukaj fioletowej teczki." % [sim.contracts.offers[id].name, B.money_text(sim.contracts.offers[id].pay)], "good"))
@@ -270,6 +286,9 @@ func _level_text(l: int) -> String:
 	for p in B.PLANS:
 		if p.level == l and l > 1:
 			news.append("pakiet " + p.name)
+	for k in B.SERVICES:
+		if B.SERVICES[k].level == l:
+			news.append(B.SERVICES[k].name.to_lower())
 	if l == B.DISPATCHER_LEVEL:
 		news.append("dyspozytor")
 	return "Poziom %d. %s" % [l, "Nowe: " + ", ".join(news) if not news.is_empty() else "Zgłoszenia przychodzą szybciej."]
@@ -436,7 +455,7 @@ func _process(delta: float) -> void:
 		_night = night
 		view.set_night(night)
 		net.set_night(night)
-	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news", "transfer", "repair"]:
+	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news", "transfer", "repair", "summary"]:
 		sim.tick(minf(delta, 0.25) * speed * B.TIME_SCALE)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:

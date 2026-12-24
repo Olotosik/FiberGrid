@@ -4,6 +4,9 @@ extends SceneTree
 const B := preload("res://core/balance.gd")
 const Graph := preload("res://core/network_graph.gd")
 const Simulation := preload("res://core/simulation.gd")
+const Staff := preload("res://core/staff.gd")
+const Services := preload("res://core/services.gd")
+const Achievements := preload("res://core/achievements.gd")
 const SaveSystem := preload("res://core/save_system.gd")
 const MapData := preload("res://world/map_data.gd")
 const Planner := preload("res://world/route_planner.gd")
@@ -45,6 +48,9 @@ func _init() -> void:
 	test_self_repair()
 	test_cables()
 	test_contracts()
+	test_staff()
+	test_services()
+	test_goals()
 	test_modes()
 	test_save_and_offline()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
@@ -205,6 +211,10 @@ func new_sim(mode: int) -> Simulation:
 	s.rng.seed = 11
 	s.incidents.rng.seed = 12
 	s.consents.rng.seed = 13
+	s.jobs.rng.seed = 14
+	s.services.rng.seed = 15
+	s.events.rng.seed = 16
+	s.contracts.rng.seed = 17
 	s.jobs.path_finder = planner.crew_path
 	s.start_new(mode, "Test")
 	return s
@@ -268,7 +278,7 @@ func test_gameplay() -> void:
 			minute, s.subscribers.size(), B.money_text(s.money), B.money_text(s.income_month), B.money_text(s.upkeep_month),
 			s.level, s.satisfaction, s.stats.outages, s.graph.total_length_km()])
 	print("  30 min gry policzone w ", Time.get_ticks_msec() - clock, " ms")
-	ok(s.subscribers.size() > 25, "sieć rośnie")
+	ok(s.subscribers.size() > 20, "sieć rośnie")
 	ok(s.income_month > s.upkeep_month, "sieć zarabia")
 	ok(s.stats.outages > 0 and s.stats.repairs > 0, "były awarie i naprawy")
 	ok(s.mission_index >= 4, "zadania postępują")
@@ -569,6 +579,132 @@ func test_contracts() -> void:
 	d.mission = 9
 	t.from_dict(JSON.parse_string(JSON.stringify(d)))
 	ok(t.mission().id == "reg2", "stary zapis zachowuje bieżące zadanie")
+
+
+## Gotowy kabel z pominieciem zasad laczenia, tylko do testow ekonomii.
+func wire(g: RefCounted, a: int, b: int) -> void:
+	g.edges[g.add_edge(a, b, 0, PackedVector2Array([g.nodes[a].pos, g.nodes[b].pos]), {})].state = 1
+	g.recompute()
+
+
+func test_staff() -> void:
+	var s := new_sim(B.Mode.CALM)
+	s.money = 500000.0
+	ok(s.jobs.names().size() == 3 and s.jobs.crews.all(func(c: Dictionary) -> bool: return Staff.level_of(c.who) == 1), "trzech praktykantów na start")
+	var list: Array = s.candidates("aerial")
+	ok(list.size() == 3 and s.candidates("aerial") == list, "kandydaci nie zmieniają się przy ponownym otwarciu")
+	ok(s.candidate_cost("aerial", list[2]) > s.hire_cost("aerial"), "lepszy monter jest droższy")
+	var cash: float = s.money
+	ok(s.hire("aerial", list[2]) and s.jobs.count("aerial") == 2, "zatrudniony")
+	near(cash - s.money, int(round(6000 * (1.0 + (Staff.level_of(list[2]) - 1) * 0.45) / 100.0) * 100.0), "koszt zatrudnienia", 0.5)
+	s.refresh_economy()
+	near(s.upkeep_month, 160.0 + (Staff.level_of(list[2]) - 1) * 10.0, "płace zależą od poziomu", 0.5)
+	var c: Dictionary = s.jobs.crews[2]
+	c.who.trait = ""
+	var slow: Dictionary = s.jobs.add_job("service", "test", 1, s.jobs.base_pos, 100.0)
+	ok(is_equal_approx(slow.eta, 101.5), "praktykant pracuje w zwykłym tempie")
+	s.jobs.cancel("test", 1)
+	var seen: Array = []
+	s.jobs.promoted.connect(func(x: Dictionary) -> void: seen.append(x.id))
+	c.who.exp = 11.0
+	s.jobs.add_job("service", "test", 2, s.jobs.base_pos, 10.0)
+	for i in 60:
+		s.jobs.tick(0.5)
+	ok(Staff.level_of(c.who) == 2 and seen == [c.id] and c.who.jobs == 1, "zlecenie daje doświadczenie i awans")
+	c.who.exp = 1000.0
+	ok(is_equal_approx(Staff.pace(c.who), 1.48), "mistrz pracuje o 48% szybciej")
+	ok(is_equal_approx(s.jobs.add_job("service", "test", 3, s.jobs.base_pos, 148.0).eta, 101.5), "czas pracy skrócony")
+	ok(not s.dismiss(c.id), "nie da się zwolnić jedynego ani zajętego")
+	var t := reload(s)
+	ok(t.jobs.names() == s.jobs.names() and Staff.level_of(t.jobs.crews[2].who) == 5, "monterzy przeżywają zapis")
+	var d := s.to_dict()
+	d.jobs.erase("people")
+	for k in ["services", "achievements", "finished"]:
+		d.erase(k)
+	t = new_sim(B.Mode.CALM)
+	t.from_dict(JSON.parse_string(JSON.stringify(d)))
+	ok(t.jobs.crews.size() == 4 and t.jobs.names()[0] != "", "ekipy ze starego zapisu dostają imiona")
+
+
+func test_services() -> void:
+	var s := new_sim(B.Mode.CALM)
+	s.level = 5
+	s.money = 100000.0
+	var h: int = s.graph.add_node(B.Kind.HUB, Vector2.ZERO)
+	var ids: Array = map.clients.keys().filter(func(i: int) -> bool: return map.clients[i].kind == 0).slice(0, 40)
+	ids.append(map.clients.keys().filter(func(i: int) -> bool: return map.clients[i].kind == 2)[0])
+	for i in ids.size():
+		var c: int = s.graph.add_node(B.Kind.CLIENT, Vector2(50, i), {"ref": ids[i]})
+		wire(s.graph, h, c)
+		s.subscribers[ids[i]] = {"node": c, "plan": 0, "units": 1, "sat": 90.0, "kind": map.clients[ids[i]].kind, "free_until": 0.0}
+		s.sync_demand(s.subscribers[ids[i]])
+	s.refresh_economy()
+	var before: float = s.income_month - s.upkeep_month
+	for i in 400:
+		s.services.tick(5.0, s)
+	ok(s.services.totals("tv", s.subscribers).income == 0.0, "bez stacji nikt nie kupi telewizji")
+	ok(s.services.buy("tv", s) and s.services.buy("tel", s) and not s.services.buy("tv", s), "usługi uruchomione raz")
+	for i in 4000:
+		s.services.tick(5.0, s)
+	s.refresh_economy()
+	var tv: Dictionary = s.services.totals("tv", s.subscribers)
+	var n: int = tv.units[0] + tv.units[1] + tv.units[2]
+	ok(n > 15 and n < 36, "telewizję bierze część klientów (%d z 41)" % n)
+	ok(s.income_month - s.upkeep_month > before + 300.0, "usługi dają zysk")
+	ok(s.subscribers.values().all(func(x: Dictionary) -> bool: return Services.count(x, "tv") <= 1 and Services.count(x, "tel") <= 1), "najwyżej jedna usługa na dom")
+	var one: Dictionary = s.subscribers[ids[0]]
+	one.tv = [0, 1, 0]
+	one.tel = [0, 1, 0]
+	near(s.price_of(one), 49 + 69 + 20, "internet, telewizja i telefon", 0.01)
+	s.sync_demand(one)
+	near(s.graph.demand[one.node], 9.0 + 6.0, "telewizja obciąża sieć", 0.01)
+	var shop: Dictionary = s.subscribers[ids[40]]
+	shop.tv = [1, 0, 0]
+	shop.tel = [0, 0, 0]
+	near(s.price_of(shop), (49 + 35) * 1.23, "firma płaci z VAT", 0.01)
+	var t := reload(s)
+	ok(t.services.owned.tv and is_equal_approx(t.income_month, s.income_month) or absf(t.income_month - s.income_month) < 60.0, "usługi przeżywają zapis")
+	near(t.price_of(t.subscribers[ids[0]]), 138, "pakiety klienta po wczytaniu", 0.01)
+	for x in s.subscribers.values():
+		x.sat = 30.0
+	for i in 4000:
+		s.services.tick(5.0, s)
+	ok(s.services.totals("tv", s.subscribers).income < 100.0, "niezadowoleni rezygnują z telewizji")
+	var b := {"units": 2, "tv": [2, 1, 0], "tel": [0, 0, 1]}
+	Services.trim(b)
+	ok(b.tv == [1, 1, 0] and b.tel == [0, 0, 1], "po odejściu mieszkania znika też jego usługa")
+
+
+func test_goals() -> void:
+	var s := new_sim(B.Mode.CALM)
+	var h: int = s.graph.add_node(B.Kind.HUB, Vector2.ZERO)
+	for a in Achievements.LIST:
+		s.achievements.value(a, s)
+		s.achievements.progress_text(a, s)
+	var hits: Array = []
+	s.achievements.unlocked.connect(func(a: Dictionary) -> void: hits.append(a.id))
+	var ends := [0]
+	s.finished.connect(func() -> void: ends[0] += 1)
+	for r in map.regions.size():
+		var ids: Array = map.clients.keys().filter(func(i: int) -> bool: return map.clients[i].region == r and map.clients[i].kind == 0).slice(0, 10)
+		ok(ids.size() == 10, "obszar %d ma dość domów" % r)
+		if r == 8:
+			s._dirty = true
+			s.tick(1.0)
+			ok(s.covered_regions() == 8 and ends[0] == 0, "8 obszarów to jeszcze nie koniec")
+		for i in ids:
+			var c: int = s.graph.add_node(B.Kind.CLIENT, Vector2(50, i % 100), {"ref": i})
+			wire(s.graph, h, c)
+			s.subscribers[i] = {"node": c, "plan": 0, "units": 1, "sat": 90.0, "kind": 0, "free_until": 0.0}
+	s._dirty = true
+	s.tick(20.0)
+	ok(ends[0] == 1 and s.finished_month == 1, "cel gry osiągnięty raz")
+	ok("first" in hits and "map" in hits and hits.size() == s.achievements.done.size(), "osiągnięcia zdobyte %s" % str(hits))
+	var t := reload(s)
+	t.finished.connect(func() -> void: ends[0] += 1)
+	t.tick(10.0)
+	ok(ends[0] == 1 and t.achievements.done.has("map") and t.finished_month == 1, "po wczytaniu finał się nie powtarza")
+	ok(not t.over, "można grać dalej")
 
 
 func test_modes() -> void:

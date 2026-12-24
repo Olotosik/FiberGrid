@@ -187,10 +187,9 @@ func _draw_work(screen: Rect2) -> void:
 		var p := to_screen(m.pos, 12.0) - Vector2(0, 14)
 		if not screen.has_point(p):
 			continue
-		var label := "Wieszanie kabla" if c.type == "aerial" else "Przekop"
 		var r := Rect2(p - Vector2(80, 24), Vector2(160, 46))
 		draw_style_box(_box(Color(S.NAVY, 0.94), 8, S.LINE), r)
-		draw_string(S.F_SEMI, r.position + Vector2(10, 21), "%s  %d%%" % [label, int(m.k * 100)], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, S.TEXT)
+		draw_string(S.F_SEMI, r.position + Vector2(10, 21), "%s  %d%%" % [c.who.first + ": " + ("kabel" if c.type == "aerial" else "przekop"), int(m.k * 100)], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, S.TEXT)
 		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140, 7)), Color(0, 0, 0, 0.4))
 		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140 * m.k, 7)), S.AMBER)
 

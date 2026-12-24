@@ -7,6 +7,10 @@ const RepairTool := preload("res://ui/repair_tool.gd")
 const LocalEvents := preload("res://core/local_events.gd")
 const Simulation := preload("res://core/simulation.gd")
 const Incidents := preload("res://core/incident_manager.gd")
+const Staff := preload("res://core/staff.gd")
+const Services := preload("res://core/services.gd")
+const Achievements := preload("res://core/achievements.gd")
+const Confetti := preload("res://ui/confetti.gd")
 const Consent := preload("res://core/consent_service.gd")
 
 signal closed
@@ -20,7 +24,7 @@ const GUIDE := [
 	{"art": "block", "title": "Blok i firmy", "text": "Do bloku prowadzisz jeden kabel, a w piwnicy staje szafa serwerowa. Mieszkania podłączasz potem po kolei, bez kabla z ulicy. Szafę można rozbudować. Firmy płacą zwykły cennik plus 23% VAT. Szkoły, urzędy i markety czasem proponują większą umowę: szukaj fioletowej teczki na mapie."},
 	{"art": "pop", "title": "Stacja POP", "text": "Odnawia sygnał i daje 8 nowych portów. Przydaje się w kolejnych miejscowościach, gdy zapas sygnału zbliża się do 0 dB. Odblokujesz ją na poziomie 4."},
 	{"art": "signal", "title": "Kolory i awarie", "text": "Przy awarii wyślij ekipę serwisową. Jeśli wcześniej połączysz kablem dwie działające mufy (jedna musi mieć wolny port), powstanie linia zapasowa i ruch puścisz objazdem."},
-	{"art": "rest", "title": "Pozostałe przyciski", "text": "Ekipy: ludzie do budowy i napraw. Reklama: więcej zgłoszeń przez chwilę. Zgody: pokazuje na mapie, kto się zgodził, a kto odmówił. Obszary: kolejne miejscowości. Ten poradnik jest zawsze pod znakiem zapytania."},
+	{"art": "rest", "title": "Pozostałe przyciski", "text": "Ekipy: zatrudniasz monterów, którzy z czasem pracują szybciej. Usługi: telewizja i telefon dla Twoich klientów. Reklama: więcej zgłoszeń przez chwilę. Zgody: pokazuje na mapie, kto się zgodził, a kto odmówił. Obszary: kolejne miejscowości. Ten poradnik jest zawsze pod znakiem zapytania."},
 ]
 
 var game: Node
@@ -430,6 +434,7 @@ func block(id: int) -> void:
 	_open("block", "Blok, działka " + str(c.parcel).get_slice(".", 2), "block")
 	_line("Mieszkania", "%d z %d" % [s.units, s.total])
 	_line("Porty szafy", "%d z %d" % [s.units, sim.cabinet_ports(s)])
+	_service_lines(s)
 	_line("Płacą razem", B.money_text(sim.price_of(s)) + " / mies.", S.GREEN)
 	var sat := _line("Zadowolenie", "")
 	var sig := _line("Sygnał w piwnicy", "")
@@ -483,10 +488,11 @@ func client(id: int) -> void:
 		return
 	var names := ["Dom", "Blok", "Firma", "Zakład", "Instytucja", "Parafia"]
 	_open("client", names[c.kind] + ", działka " + str(c.parcel).get_slice(".", 2), "wifi")
-	_line("Pakiet", B.PLANS[s.plan].name)
+	_line("Internet", "%s, %d zł" % [B.PLANS[s.plan].name, B.PLANS[s.plan].price])
+	_service_lines(s)
 	if s.units > 1:
 		_line("Lokale", str(s.units))
-	_line("Płaci", "darmowy okres" if sim.time_s < s.free_until else B.money_text(sim.price_of(s)) + " / mies." + (" z VAT" if s.kind in B.VAT_KINDS else ""))
+	_line("Płaci", ("internet za darmo" if sim.services_price(s) == 0.0 else B.money_text(sim.services_price(s)) + ", internet gratis") if sim.time_s < s.free_until else B.money_text(sim.price_of(s)) + " / mies." + (" z VAT" if s.kind in B.VAT_KINDS else ""))
 	var sat := _line("Zadowolenie", "")
 	var sig := _line("Sygnał", "")
 	_live = func() -> void:
@@ -760,19 +766,40 @@ func guide(page := 0) -> void:
 func crews() -> void:
 	_open("crews", "Ekipy techniczne", "crew")
 	var text := {"aerial": "wiesza kable po słupach", "ground": "kopie i układa kable w ziemi", "service": "usuwa awarie"}
+	var status: Array = []
 	for t in ["aerial", "ground", "service"]:
 		var type: String = t
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_theme_constant_override("separation", -2)
-		v.add_child(S.label("%s ×%d" % [B.CREW_NAME[t], sim.jobs.count(t)], 22, S.TEXT, S.F_SEMI))
-		v.add_child(S.label("%s, wolne: %d" % [text[t], sim.jobs.idle_count(t)], 18, S.MUTED))
+		v.add_child(S.label(B.CREW_NAME[t], 22, S.CYAN, S.F_BOLD))
+		v.add_child(S.label(text[t], 18, S.MUTED))
 		var full: bool = sim.jobs.count(t) >= B.CREW_MAX
-		var b := _primary("Maks." if full else "Zatrudnij %s" % B.money_text(sim.hire_cost(t)), func() -> void:
-			if sim.hire(type):
-				game.play("coin")
-			crews(), not full and sim.money >= sim.hire_cost(t))
-		_body.add_child(S.row([v, b]))
+		_body.add_child(S.row([v, _primary("Maks. %d" % B.CREW_MAX if full else "Zatrudnij", func() -> void: recruits(type), not full)]))
+		for c in sim.jobs.crews:
+			if c.type == t:
+				var id: int = c.id
+				var b := S.button("", func() -> void: worker(id), 62)
+				var who := VBoxContainer.new()
+				who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				who.add_theme_constant_override("separation", -4)
+				who.add_child(S.label(Staff.full_name(c.who), 20, S.TEXT, S.F_SEMI))
+				who.add_child(S.label("%s, poziom %d" % [Staff.title(c.who), Staff.level_of(c.who)], 17, S.MUTED))
+				var now := S.label("", 18)
+				status.append([c, now])
+				var r := S.row([S.icon("crew", 28, S.AMBER), who, now], 10)
+				r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				r.offset_left = 12
+				r.offset_right = -14
+				_ignore_mouse(r)
+				b.add_child(r)
+				_body.add_child(b)
+	_live = func() -> void:
+		for x in status:
+			var s := _status(x[0])
+			x[1].text = s[0]
+			x[1].add_theme_color_override("font_color", s[1])
+	_live.call()
 	_line("Zlecenia w kolejce", str(sim.jobs.queue.size()))
 	_body.add_child(S.label("Dyspozytor", 22, S.CYAN, S.F_BOLD))
 	if sim.dispatcher:
@@ -785,6 +812,188 @@ func crews() -> void:
 				if sim.buy_dispatcher():
 					game.play("level")
 				crews(), open and sim.money >= B.DISPATCHER_COST))
+
+
+func _ignore_mouse(n: Control) -> void:
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for c in n.get_children():
+		_ignore_mouse(c)
+
+
+func _status(c: Dictionary) -> Array:
+	return {"travel": ["jedzie", S.AMBER], "work": ["pracuje", S.CYAN], "return": ["wraca", S.MUTED]}.get(c.state, ["wolny" if not Staff.is_woman(c.who) else "wolna", S.GREEN])
+
+
+## Karta montera.
+func worker(id: int) -> void:
+	var found: Array = sim.jobs.crews.filter(func(x: Dictionary) -> bool: return x.id == id)
+	if found.is_empty():
+		crews()
+		return
+	var c: Dictionary = found[0]
+	var w: Dictionary = c.who
+	_open("worker", Staff.full_name(w), "crew")
+	_line("Stanowisko", "%s, poziom %d" % [Staff.title(w), Staff.level_of(w)])
+	_line("Specjalizacja", B.CREW_NAME[c.type].to_lower())
+	if w.trait != "":
+		_line(Staff.TRAITS[w.trait][0], Staff.TRAITS[w.trait][1], S.CYAN)
+	_line("Tempo pracy", "+%d%%" % roundi((Staff.pace(w) - 1.0) * 100.0), S.GREEN)
+	_line("Płaca", B.money_text(Staff.wage(w)) + " / mies.")
+	_line("Wykonane zlecenia", str(w.jobs))
+	var state := _line("Teraz", "")
+	var top: bool = Staff.level_of(w) >= B.STAFF_EXP.size()
+	_body.add_child(S.label("Najwyższy poziom" if top else "Doświadczenie do następnego poziomu", 18, S.MUTED))
+	_body.add_child(S.bar(Staff.progress(w), Color("9d7bff"), 12))
+	_live = func() -> void:
+		var s := _status(c)
+		state.text = s[0]
+		state.add_theme_color_override("font_color", s[1])
+	_live.call()
+	var foot: Array = [S.button("Wróć", crews, 64), S.button("Pokaż na mapie", func() -> void: game.fly_to(c.pos, 3.0), 64)]
+	if sim.jobs.count(c.type) > 1:
+		foot.append(S.tint_button(S.button("Zwolnij", func() -> void:
+			if sim.dismiss(id):
+				game.play("tap")
+				crews()
+			else:
+				game.hud.toast("Najpierw musi skończyć pracę.", "warn"), 64), Color("6b2a2e")))
+	_footer(foot)
+
+
+## Kandydaci do pracy.
+func recruits(type: String) -> void:
+	_open("recruits", "Kandydaci: " + B.CREW_NAME[type].to_lower(), "crew")
+	_body.add_child(S.wrap("Lepszy monter pracuje szybciej, ale więcej kosztuje. Każdy zdobywa doświadczenie w pracy. Nowi kandydaci zgłoszą się w przyszłym miesiącu.", 19))
+	for w in sim.candidates(type):
+		var who: Dictionary = w
+		var cost: int = sim.candidate_cost(type, w)
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", -3)
+		v.add_child(S.label(Staff.full_name(w), 21, S.TEXT, S.F_SEMI))
+		v.add_child(S.label("%s, %s / mies." % [Staff.title(w), B.money_text(Staff.wage(w))], 18, S.MUTED))
+		if w.trait != "":
+			v.add_child(S.label(Staff.TRAITS[w.trait][1], 18, S.CYAN))
+		_body.add_child(S.row([v, _primary(B.money_text(cost), func() -> void:
+			if sim.hire(type, who):
+				game.play("coin")
+				crews()
+			else:
+				recruits(type), sim.money >= cost)]))
+	_footer([S.button("Wróć", crews, 64)])
+
+
+# --- telewizja i telefon ---
+
+func services() -> void:
+	_open("services", "Usługi", "tv")
+	_body.add_child(S.wrap("Dodatkowe usługi na tej samej sieci. Zadowoleni klienci domawiają je sami, a niezadowoleni z nich rezygnują.", 20))
+	var watch: Array = []
+	for k in ["tv", "tel"]:
+		var kind_id: String = k
+		var d: Dictionary = B.SERVICES[k]
+		var own: bool = sim.services.owned[k]
+		_body.add_child(S.row([S.icon("tv" if k == "tv" else "phone", 28, S.CYAN), S.label(d.name, 23, S.CYAN, S.F_BOLD)]))
+		for i in 3:
+			var p: Dictionary = d.packages[i]
+			var l := _line("%s, %s" % [p.name, p.info], "%d zł" % p.price)
+			if own:
+				watch.append([k, i, l, p.price])
+		if own:
+			watch.append([k, -1, _line("Zysk z usługi", "", S.GREEN), 0])
+		else:
+			_body.add_child(S.wrap("Utrzymanie %s miesięcznie, a %d%% ceny idzie do %s." % [B.money_text(d.upkeep), int(d.fee * 100), "nadawców" if k == "tv" else "innych operatorów"], 18))
+			var open: bool = sim.level >= d.level
+			_body.add_child(_primary("%s: %s" % [d.title, B.money_text(d.cost)] if open else "%s: od poziomu %d" % [d.title, d.level], func() -> void:
+				if sim.services.buy(kind_id, sim):
+					game.play("level")
+				services(), open and sim.money >= d.cost))
+	_live = func() -> void:
+		for x in watch:
+			var t: Dictionary = sim.services.totals(x[0], sim.subscribers)
+			if x[1] < 0:
+				var net: float = t.income - t.fees - B.SERVICES[x[0]].upkeep
+				x[2].text = B.money_text(net) + " / mies."
+				x[2].add_theme_color_override("font_color", S.GREEN if net >= 0.0 else S.RED)
+			else:
+				x[2].text = "%d zł  ×  %d" % [x[3], t.units[x[1]]]
+	_live.call()
+
+
+## Uslugi jednego klienta albo calego bloku.
+func _service_lines(s: Dictionary) -> void:
+	for k in ["tv", "tel"]:
+		var n: int = Services.count(s, k)
+		if s.has("flats"):
+			if sim.services.owned[k]:
+				_line(B.SERVICES[k].name, "%d z %d mieszkań" % [n, s.units])
+		elif n > 0:
+			var p: Dictionary = B.SERVICES[k].packages[(s[k] as Array).find(1)]
+			_line(B.SERVICES[k].name, "%s, %d zł" % [p.name, p.price])
+
+
+# --- osiagniecia i final ---
+
+func achievements() -> void:
+	var a: RefCounted = sim.achievements
+	_open("achievements", "Osiągnięcia: %d z %d" % [a.done.size(), Achievements.LIST.size()], "trophy", true, 760)
+	var list: Array = Achievements.LIST.filter(func(x: Dictionary) -> bool: return not a.done.has(x.id))
+	list.append_array(Achievements.LIST.filter(func(x: Dictionary) -> bool: return a.done.has(x.id)))
+	for x in list:
+		var got: bool = a.done.has(x.id)
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", -2)
+		v.add_child(S.label(x.name, 21, S.TEXT, S.F_SEMI))
+		v.add_child(S.wrap(x.text, 18))
+		if not got:
+			v.add_child(S.bar(clampf(float(a.value(x, sim)) / x.goal, 0.0, 1.0), S.CYAN, 8))
+		var side := VBoxContainer.new()
+		side.custom_minimum_size.x = 170
+		side.add_theme_constant_override("separation", -2)
+		for l in [S.label("miesiąc %d" % a.done[x.id] if got else a.progress_text(x, sim), 18, S.GREEN if got else S.TEXT, S.F_SEMI), S.label("+" + B.money_text(x.reward), 18, S.MUTED)]:
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			side.add_child(l)
+		_body.add_child(S.row([S.icon("trophy" if got else "lock", 32, S.AMBER if got else Color(S.MUTED, 0.7)), v, side], 14))
+	_footer([S.button("Wróć", stats, 64)])
+
+
+## Podsumowanie firmy po osiagnieciu celu gry.
+func summary(party := false) -> void:
+	_open("summary", sim.company, "trophy", true, 860)
+	var got: int = sim.achievements.done.size()
+	var rank: String = "Legenda światłowodów" if got >= 18 else ("Lider regionu" if got >= 12 else "Solidny operator")
+	_body.add_child(S.label(rank, 32, S.AMBER, S.F_BOLD))
+	_body.add_child(S.wrap("Od pierwszego kabla w Skołyszynie do sieci w całej okolicy. Cel osiągnięty w %d. miesiącu." % sim.finished_month, 21, S.TEXT))
+	var flats := 0
+	var big := 0
+	for s in sim.subscribers.values():
+		flats += s.units if s.has("flats") else 0
+		big += int(s.has("big"))
+	var best := {}
+	for c in sim.jobs.crews:
+		if best.is_empty() or c.who.jobs > best.jobs:
+			best = c.who
+	var tv: Dictionary = sim.services.totals("tv", sim.subscribers)
+	var tel: Dictionary = sim.services.totals("tel", sim.subscribers)
+	var cols := [[
+		["Klienci", str(sim.client_units)], ["W tym mieszkania w blokach", str(flats)], ["Duzi klienci", str(big)],
+		["Telewizja", str(tv.units[0] + tv.units[1] + tv.units[2])], ["Telefon", str(tel.units[0] + tel.units[1] + tel.units[2])], ["Zadowolenie", "%d%%" % int(sim.satisfaction)],
+	], [
+		["Kable", "%.1f km" % Achievements.cable_km(sim)], ["Zarobiono łącznie", B.money_text(sim.stats.earned)], ["Usunięte awarie", str(sim.stats.repairs)],
+		["Naprawione własną ręką", str(sim.stats.self_repairs)], ["Osiągnięcia", "%d z %d" % [got, Achievements.LIST.size()]], ["Monter roku", Staff.full_name(best) if not best.is_empty() else "brak"],
+	]]
+	var row := S.row([], 40)
+	for col in cols:
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for x in col:
+			v.add_child(S.row([S.label(x[0], 20, S.MUTED), S.spacer(), S.label(x[1], 20, S.TEXT, S.F_SEMI)]))
+		row.add_child(v)
+	_body.add_child(row)
+	_footer([S.button("Osiągnięcia", achievements, 68), _primary("Graj dalej", close)])
+	if party:
+		add_child(Confetti.new())
 
 
 func ads() -> void:
@@ -816,7 +1025,7 @@ func regions() -> void:
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_theme_constant_override("separation", -2)
 		v.add_child(S.label(r.name, 21, S.TEXT, S.F_SEMI))
-		v.add_child(S.label("%d lokali" % r.units, 18, S.MUTED))
+		v.add_child(S.label("klienci: %d z %d" % [sim.region_units.get(i, 0), r.units] if own else "%d lokali" % r.units, 18, S.MUTED))
 		var go := S.button("Pokaż", func() -> void: game.fly_to(r.center, 1.1), 56)
 		if own:
 			_body.add_child(S.row([S.icon("check", 26, S.GREEN), v, go]))
@@ -855,6 +1064,15 @@ func stats() -> void:
 			_line("Pakiet " + B.PLANS[i].name, str(plans[i]))
 	_line("Awarie / naprawy", "%d / %d" % [sim.stats.outages, sim.stats.repairs])
 	_line("Utraceni klienci", str(sim.stats.lost))
+	for k in ["tv", "tel"]:
+		if sim.services.owned[k]:
+			var t: Dictionary = sim.services.totals(k, sim.subscribers)
+			_line(B.SERVICES[k].name, "%d, %s / mies." % [t.units[0] + t.units[1] + t.units[2], B.money_text(t.income)])
+	_line("Cel gry: obszary z %d klientami" % B.COVERED_CLIENTS, "%d z %d" % [sim.covered_regions(), sim.world.regions.size()], S.CYAN)
+	var foot: Array = [_primary("Osiągnięcia: %d z %d" % [sim.achievements.done.size(), Achievements.LIST.size()], achievements)]
+	if sim.finished_month > 0:
+		foot.push_front(S.button("Podsumowanie", summary, 68))
+	_footer(foot)
 
 
 const REPAIR_TEXT := {

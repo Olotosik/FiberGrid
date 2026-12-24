@@ -23,6 +23,9 @@
 - **Kable:** dotknięcie kabla otwiera kartę z usunięciem i przebudową. Zwrot to połowa kosztu, a za kabel przed startem prac całość. Przebudowany kabel powstaje obok starego (`replaces`) i zastępuje go po ukończeniu, bez zajmowania drugiego portu.
 - **Duzi klienci:** `core/contracts.gd`. Miejsca z mapy proponują umowy na 12 miesięcy z własnym kablem. Część wymaga linii zapasowej (bez niej płaci połowę). Kary tylko w trybie trudnym.
 - **Tempo:** `Balance.TIME_SCALE` skaluje czas gry przy prędkości 1x i 2x.
+- **Monterzy:** `core/staff.gd`. Każda ekipa to osoba ze zmyślonym nazwiskiem, cechą i doświadczeniem (5 poziomów, +12% tempa i +10 zł płacy na poziom). Ulubione imiona autora są w `FAVORITE`.
+- **Telewizja i telefon:** `core/services.gd`, ceny w `Balance.SERVICES` wzorowane na publicznym cenniku lokalnego dostawcy (TV 35/69/85 zł, telefon 5/20/50 zł, sprawdzone 24.12.2026). Klienci domawiają usługi sami, zależnie od zadowolenia.
+- **Osiągnięcia i cel:** `core/achievements.gd`. Cel gry to 10 klientów w każdym z 9 obszarów, potem podsumowanie i dalsza gra.
 - **Obszary:** 9, od Skołyszyna do Jasła, odblokowywane za opłatą.
 
 ## Aktualizacje: rozważone sposoby

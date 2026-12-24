@@ -92,12 +92,12 @@ func _draw() -> void:
 				_cable([Vector2(0.06, y), Vector2(0.4, y)], rows[i][0], 6.0 if i < 2 else 5.0, 0.0, i < 2)
 				draw_string(S.F_SEMI, Vector2(0.45, y) * size + Vector2(0, 8), rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, S.NAVY)
 		"rest":
-			var items := [["crew", "Ekipy"], ["ads", "Reklama"], ["consent", "Zgody"], ["map", "Obszary"]]
-			for i in 4:
-				var c := Vector2(0.14 + i * 0.24, 0.42) * size
+			var items := [["crew", "Ekipy"], ["tv", "Usługi"], ["ads", "Reklama"], ["consent", "Zgody"], ["map", "Obszary"]]
+			for i in 5:
+				var c := Vector2(0.1 + i * 0.2, 0.42) * size
 				draw_circle(c, 44, S.NAVY, true, -1.0, true)
 				Icon.paint(self, items[i][0], c - Vector2(27, 27), 54.0 / 24.0, S.CYAN)
-				_tag(Vector2(0.14 + i * 0.24, 0.84), items[i][1])
+				_tag(Vector2(0.1 + i * 0.2, 0.84), items[i][1])
 
 
 func _at(rel: Vector2, k: float, paint: Callable) -> void:

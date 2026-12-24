@@ -255,7 +255,7 @@ func _initialize() -> void:
 	await shot("17_zgody")
 	await press("Zgody")
 	ok(not g.view.show_consents, "filtr wyłączony")
-	for m in [["Ekipy", "crews"], ["Reklama", "ads"], ["Obszary", "regions"], ["Statystyki", "stats"]]:
+	for m in [["Ekipy", "crews"], ["Usługi", "services"], ["Reklama", "ads"], ["Obszary", "regions"], ["Statystyki", "stats"]]:
 		await press(m[0])
 		ok(g.dialogs.kind == m[1], "menu " + m[0])
 		await shot("10_" + m[1])
@@ -511,6 +511,53 @@ func _initialize() -> void:
 		await shot("36_duzy_klient")
 	g.dialogs.close()
 	g.cancel_tool()
+	# Monterzy.
+	g.sim.money = 200000.0
+	g.sim.level = maxi(g.sim.level, 5)
+	await press("Ekipy")
+	await press("Zatrudnij")
+	ok(g.dialogs.kind == "recruits", "lista kandydatów")
+	await wait(20)
+	await shot("40_kandydaci")
+	var staff_now: int = g.sim.jobs.crews.size()
+	if g.sim.jobs.count("aerial") < B.CREW_MAX:
+		await tap(g.dialogs._body.get_child(1).get_child(1).get_global_rect().get_center())
+		ok(g.sim.jobs.crews.size() == staff_now + 1, "monter zatrudniony dotykiem")
+	g.dialogs.worker(g.sim.jobs.crews[0].id)
+	await wait(20)
+	await shot("41_monter")
+	# Uslugi.
+	await press("Usługi")
+	await press("Stacja telewizyjna")
+	ok(g.sim.services.owned.tv, "telewizja uruchomiona")
+	g.sim.services.buy("tel", g.sim)
+	for t in 500:
+		g.sim.services.tick(5.0, g.sim)
+	g.sim.refresh_economy()
+	g.dialogs.services()
+	await wait(20)
+	await shot("42_uslugi")
+	for sid in g.sim.subscribers:
+		if g.sim.subscribers[sid].has("tv") and not g.sim.subscribers[sid].has("flats"):
+			g.dialogs.client(sid)
+			await wait(20)
+			await shot("43_klient_tv")
+			break
+	# Osiagniecia i final.
+	await press("Statystyki")
+	await wait(20)
+	await shot("44_statystyki")
+	await press("Osiągnięcia:")
+	await wait(20)
+	ok(g.dialogs.kind == "achievements", "lista osiągnięć")
+	await shot("45_osiagniecia")
+	g.sim.finished_month = 14
+	g.sim.finished.emit()
+	await wait(70)
+	ok(g.dialogs.kind == "summary", "podsumowanie firmy")
+	await shot("46_final")
+	await press("Graj dalej")
+	ok(not g.dialogs.is_open(), "po finale gra toczy się dalej")
 	await shot("16_oddalenie")
 	for k in g.sim.incidents.active.keys():
 		g.sim.incidents.resolve(k)

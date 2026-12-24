@@ -1,5 +1,16 @@
 [
   {
+    "id": 10,
+    "date": "24 grudnia 2026",
+    "title": "Monterzy, telewizja i osiągnięcia",
+    "items": [
+      "Monterzy mają imiona i zdobywają doświadczenie. Lepszy pracuje szybciej, a kandydatów wybierasz w menu Ekipy.",
+      "Nowe menu Usługi: telewizja i telefon na tej samej sieci. Zadowoleni klienci domawiają je sami.",
+      "22 osiągnięcia z nagrodami. Znajdziesz je w Statystykach.",
+      "Cel gry: po 10 klientów w każdym z 9 obszarów. Na koniec podsumowanie firmy, a potem możesz grać dalej."
+    ]
+  },
+  {
     "id": 9,
     "date": "24 grudnia 2026",
     "title": "Przebudowa kabli i duzi klienci",

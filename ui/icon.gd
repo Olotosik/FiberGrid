@@ -158,6 +158,18 @@ static func paint(ci: CanvasItem, name: String, o: Vector2, s: float, c: Color) 
 			for a in 8:
 				var v := Vector2.from_angle(a * TAU / 8)
 				line.call([12 + v.x * 7, 12 + v.y * 7, 12 + v.x * 10, 12 + v.y * 10])
+		"tv":
+			line.call([3, 7, 21, 7, 21, 18, 3, 18, 3, 7])
+			line.call([8, 2.5, 12, 7, 16, 2.5])
+			line.call([8, 21, 16, 21])
+		"phone":
+			line.call([5, 4, 9, 4, 10.5, 9, 8, 11, 13, 16, 15, 13.5, 20, 15, 20, 19, 18, 20.5, 12, 18.5, 5.5, 12, 3.5, 6, 5, 4])
+		"trophy":
+			fill.call([7, 3, 17, 3, 16.2, 10, 14, 13, 10, 13, 7.8, 10])
+			ring.call(7, 6.5, 3.2, PI * 0.5, PI * 1.5)
+			ring.call(17, 6.5, 3.2, -PI * 0.5, PI * 0.5)
+			line.call([12, 13, 12, 18])
+			fill.call([7.5, 18, 16.5, 18, 16.5, 21, 7.5, 21])
 		"contract":
 			line.call([5, 8, 19, 8, 19, 19, 5, 19, 5, 8])
 			line.call([9, 8, 9, 5, 15, 5, 15, 8])
