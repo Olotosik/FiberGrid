@@ -497,6 +497,13 @@ func no_splitter(id: int) -> void:
 	_line("Działka", str(c.parcel).get_slice(".", 2))
 	_line("Pakiet", B.PLANS[sim.requests[id].plan].name)
 	_body.add_child(S.wrap("W zasięgu %d m nie ma mufy z wolnym portem i sygnałem. Zawieś ją na słupie obok tego domu." % int(B.MAX_DROP_M)))
+	if not game.free_source_exists():
+		_body.add_child(S.wrap("Najpierw zrób miejsce na nowy kabel: HUB nie ma wolnych portów.", 20, S.AMBER))
+		for n in sim.graph.nodes.values():
+			if n.kind == B.Kind.HUB:
+				var hub_id: int = n.id
+				_footer([_primary("Otwórz HUB", func() -> void: node(hub_id))])
+				return
 	_footer([_primary("Zawieś mufę na słupie", func() -> void: game.place_near(c.pos))])
 
 

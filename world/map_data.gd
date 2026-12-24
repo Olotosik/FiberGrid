@@ -215,7 +215,7 @@ func poles_near_path(path: PackedVector2Array, max_dist: float) -> Array:
 
 
 ## Najblizszy istniejacy slup: {pos, exact, dist} albo {}. exact mowi, czy polozenie pochodzi z pomiaru.
-func nearest_pole(pos: Vector2, max_dist: float) -> Dictionary:
+func nearest_pole(pos: Vector2, max_dist: float, taken: Array = []) -> Dictionary:
 	var best := {}
 	var bd := max_dist
 	var a := Vector2i(((pos - Vector2(max_dist, max_dist)) / chunk_m).floor())
@@ -225,7 +225,7 @@ func nearest_pole(pos: Vector2, max_dist: float) -> Dictionary:
 			parcels_in_chunk(Vector2i(x, y))
 			for p in _pole_cache.get(Vector2i(x, y), PackedVector2Array()):
 				var d: float = p.distance_to(pos)
-				if d <= bd:
+				if d <= bd and not taken.any(func(t: Vector2) -> bool: return t.distance_to(p) < 2.0):
 					bd = d
 					best = {"pos": p, "exact": not approx_poles.has(p), "dist": d}
 	return best

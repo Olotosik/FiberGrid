@@ -200,7 +200,15 @@ func _initialize() -> void:
 			blok = q
 	g.sim.money = 90000.0
 	g.sim.add_request(blok, 0, false)
+	if not g.free_source_exists():
+		g.dialogs.no_splitter(blok)
+		await wait(6)
+		await press("Otwórz HUB")
+		await wait(6)
+		await press("Rozbuduj")
+		ok(g.free_source_exists(), "po rozbudowie HUB ma wolne porty")
 	g.place_near(g.map.clients[blok].pos)
+	ok(g.net.ghost.ok, "gra proponuje wolny słup")
 	g.confirm_placement()
 	if g.dialogs.kind == "route":
 		await consents_and_build(true)

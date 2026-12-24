@@ -1,5 +1,13 @@
 [
   {
+    "id": 5,
+    "date": "24 grudnia 2026",
+    "title": "Poprawki",
+    "items": [
+      "Gra proponuje mufę na wolnym słupie i podpowiada, gdy w HUB-ie skończą się porty."
+    ]
+  },
+  {
     "id": 4,
     "date": "24 grudnia 2026",
     "title": "Prawdziwy Skołyszyn",

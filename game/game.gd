@@ -620,7 +620,12 @@ func place_near(pos: Vector2) -> void:
 	tool = "mufa"
 	hud.set_tool(tool)
 	_mark_poles(pos)
-	_aim(_splitter, pos)
+	var taken: Array = []
+	for n in sim.graph.nodes.values():
+		if n.kind != B.Kind.CLIENT:
+			taken.append(n.pos)
+	var pole := map.nearest_pole(pos, 140.0, taken)
+	_aim(_splitter, pole.pos if not pole.is_empty() else pos)
 
 
 func choose_splitter(kind: int) -> void:
@@ -711,9 +716,15 @@ func confirm_placement() -> void:
 		return
 	var src := _best_source(id)
 	if src == 0:
-		hud.toast("Teraz połącz go kablem z centralą lub innym węzłem.", "warn")
+		hud.toast("Teraz połącz mufę kablem." if free_source_exists() else "HUB nie ma wolnych portów. Dotknij go i rozbuduj.", "warn")
 		return
 	_open_cable(src, id)
+
+
+## Czy gdziekolwiek w sieci zostal wolny port do nowej linii.
+func free_source_exists() -> bool:
+	return sim.graph.nodes.values().any(func(n: Dictionary) -> bool:
+		return n.kind != B.Kind.CLIENT and sim.graph.ports_free(n.id) > 0 and sim.graph.has_feed(n.id))
 
 
 ## Najblizszy zasilany wezel z wolnym portem i wystarczajacym zapasem mocy.
