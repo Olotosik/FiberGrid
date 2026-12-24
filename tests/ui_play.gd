@@ -341,6 +341,69 @@ func _initialize() -> void:
 	for k in g.sim.incidents.active.keys():
 		g.sim.incidents.resolve(k)
 	g.dialogs.close()
+	var self_cut: Dictionary = g.sim.incidents.start_cut(target, "excavator")
+	g.open_incident(self_cut.id, true)
+	await wait(20)
+	await press("Napraw sam")
+	await wait(30)
+	var rt: Control = g._repair_tool
+	var stopped: float = g.sim.time_s
+	var drag := func(p: Vector2, d: Vector2) -> void:
+		var o: Vector2 = rt.get_global_rect().position
+		for k in 9:
+			var ev: InputEvent
+			if k in [0, 8]:
+				ev = InputEventMouseButton.new()
+				ev.button_index = MOUSE_BUTTON_LEFT
+				ev.pressed = k == 0
+			else:
+				ev = InputEventMouseMotion.new()
+				ev.relative = d / 7.0
+				ev.button_mask = MOUSE_BUTTON_MASK_LEFT
+			ev.position = o + p + d * minf(k / 7.0, 1.0)
+			ev.global_position = ev.position
+			root.push_input(ev)
+			await process_frame
+	var tx := func(m: float) -> float: return 40.0 + m / rt.length * (rt.size.x - 62.0)
+	await drag.call(Vector2(tx.call(rt.cursor), 120), Vector2(8, 0))
+	await press("Jedź na miejsce")
+	await wait(200)
+	ok(rt.step == "measure" and rt.note.begins_with("Tu kabel"), "zły pomiar odsyła do miernika")
+	await drag.call(Vector2(tx.call(rt.cursor), 120), Vector2(tx.call(rt.cut_at) - tx.call(rt.cursor), 0))
+	ok(rt.on_target(), "kursor na przerwie")
+	await shot("25_pomiar")
+	await press("Jedź na miejsce")
+	for k in 60:
+		await wait(5)
+		if rt.step == "strip":
+			break
+	await drag.call(Vector2(90, 130), Vector2(rt.size.x * 0.3, 0))
+	await wait(30)
+	await shot("26_oslona")
+	await drag.call(Vector2(90, 130), Vector2(rt.size.x * 0.45, 0))
+	ok(rt.step == "cut", "osłona zdjęta")
+	for k in 400:
+		await process_frame
+		if absf(rt._angle) < 4.0:
+			break
+	await shot("27_ciecie")
+	await press("Utnij")
+	await drag.call(Vector2(400, 130), -rt._off / 0.7 + Vector2(-4, 0))
+	ok(rt._touching, "włókna się stykają")
+	await press("Dalej")
+	rt.hold(true)
+	for k in 900:
+		await process_frame
+		if rt._heat > 0.7:
+			break
+	await shot("28_luk")
+	rt.hold(false)
+	await wait(20)
+	await shot("29_wynik")
+	ok(rt.step == "done" and not g.sim.incidents.active.has(self_cut.id), "naprawione własnymi rękami")
+	ok(absf(g.sim.time_s - stopped) < 0.01, "czas stał podczas naprawy")
+	await press("Gotowe")
+	ok(not g.dialogs.is_open(), "okno naprawy zamknięte")
 	g.sim.time_s = B.MONTH_S * 9 + 5
 	g.sim.weather = "blizzard"
 	g.sim.weather_until = g.sim.time_s + 60
@@ -370,6 +433,30 @@ func _initialize() -> void:
 	g.fly_to(g.map.regions[1].center, 0.6)
 	await settle()
 	await shot("16_oddalenie")
+	for k in g.sim.incidents.active.keys():
+		g.sim.incidents.resolve(k)
+	g.sim.weather = "clear"
+	g._apply_weather("clear")
+	g.sim.weather_until = g.sim.time_s + 9999
+	g.sim.events.current = {}
+	for x in [["22_noc", 4, 0.86, 3.4, 0], ["23_mecz", 4, 0.70, 5.0, 1], ["24_zmierzch", 7, 0.735, 2.6, 0]]:
+		g.sim.time_s = B.MONTH_S * (x[1] + x[2])
+		g._apply_season(0.01)
+		g.dialogs.close()
+		var at: Vector2 = g.sim.graph.nodes[1].pos
+		if x[4] == 1:
+			var pl: Dictionary = g.map.pois.filter(func(p: Dictionary) -> bool: return p.name == "Stadion" and g.map.region_at(p.pos) == 0)[0]
+			g.sim.events.open("match", pl, g.sim.events._audience(g.sim, pl.pos), g.sim.time_s - 29.0)
+			at = pl.pos
+			await wait(60)
+			ok(g.sim.events.current.phase == "on", "wydarzenie trwa")
+		g.fly_to(at, x[3])
+		await settle()
+		if x[4] == 1:
+			g.dialogs.event()
+		await wait(40)
+		await shot(x[0])
+	g.dialogs.close()
 	g.set_option("news", 0)
 	var old: int = g.get_instance_id()
 	change_scene_to_file("res://game/game.tscn")

@@ -5,6 +5,7 @@ const S := preload("res://ui/style.gd")
 const Icon := preload("res://ui/icon.gd")
 const Iso := preload("res://view/iso.gd")
 const B := preload("res://core/balance.gd")
+const LocalEvents := preload("res://core/local_events.gd")
 
 var sim: RefCounted
 var map: RefCounted
@@ -13,6 +14,7 @@ var zoom := 1.0
 var preview := PackedVector2Array()
 var preview_ok := true
 var picked := 0
+var hidden_incident := 0
 var _t := 0.0
 var _floats: Array = []
 var _boxes: Dictionary = {}
@@ -85,6 +87,7 @@ func _draw() -> void:
 	_draw_work(screen)
 	_draw_requests(screen)
 	_draw_incidents(screen)
+	_draw_event(screen)
 	for f in _floats:
 		var p := to_screen(f.pos, 10.0) - Vector2(0, 30.0 * f.t)
 		if screen.has_point(p):
@@ -203,6 +206,8 @@ func _draw_requests(screen: Rect2) -> void:
 
 func _draw_incidents(screen: Rect2) -> void:
 	for i in sim.incidents.active.values():
+		if i.id == hidden_incident:
+			continue
 		var p := to_screen(i.pos, 18.0) - Vector2(0, 26)
 		if not screen.has_point(p):
 			var m := size * 0.5
@@ -214,3 +219,13 @@ func _draw_incidents(screen: Rect2) -> void:
 			var j: Dictionary = sim.jobs.find("incident", i.id)
 			if not j.is_empty():
 				plate(p + Vector2(0, 38), "Ekipa " + (S.time_text(j.eta) if j.active else "czeka"), 17, Color(S.NAVY, 0.94), S.AMBER)
+
+
+func _draw_event(screen: Rect2) -> void:
+	var e: Dictionary = sim.events.current
+	if e.is_empty():
+		return
+	var p := to_screen(Vector2(e.x, e.y), 16.0) - Vector2(0, 22)
+	if screen.has_point(p):
+		badge(p, "party", 19.0, Color("7a4fc0"), Color.WHITE)
+		plate(p + Vector2(0, 36), LocalEvents.TYPES[e.type].title, 18, Color(S.NAVY, 0.94), Color("e2d0ff"))

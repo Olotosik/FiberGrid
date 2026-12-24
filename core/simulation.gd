@@ -7,6 +7,7 @@ const NetworkGraph := preload("res://core/network_graph.gd")
 const JobManager := preload("res://core/job_manager.gd")
 const IncidentManager := preload("res://core/incident_manager.gd")
 const ConsentService := preload("res://core/consent_service.gd")
+const LocalEvents := preload("res://core/local_events.gd")
 const Missions := preload("res://core/missions.gd")
 
 signal message(text: String, tone: String)
@@ -30,6 +31,7 @@ const STEP := 0.5
 var graph := NetworkGraph.new()
 var jobs := JobManager.new()
 var incidents: IncidentManager
+var events := LocalEvents.new()
 var consents := ConsentService.new()
 ## Dane swiata: clients (Dictionary id -> dane), clients_near(pos, r), regions (Array).
 var world: Object
@@ -77,6 +79,7 @@ func _init() -> void:
 	incidents.spend = spend
 	incidents.incident_started.connect(_on_incident_started)
 	jobs.job_finished.connect(_on_job_finished)
+	events.finished.connect(_on_event_finished)
 	graph.topology_changed.connect(func() -> void: _dirty = true)
 
 
@@ -103,6 +106,8 @@ func _step(dt: float) -> void:
 	time_s += dt
 	jobs.tick(dt)
 	_tick_weather()
+	_tick_usage()
+	events.tick(dt, self)
 	incidents.tick(dt, {
 		"age": time_s, "clients": subscribers.size(), "storm": weather == "storm",
 		"blizzard": weather == "blizzard", "frost": season() == 3,
@@ -123,6 +128,71 @@ func _step(dt: float) -> void:
 ## Czas, ktory uplynal od ostatniego kroku. Widok uzywa go do plynnego ruchu miedzy krokami.
 func step_offset() -> float:
 	return _acc
+
+
+## Godzina na zegarze gry, 0-24.
+func hour() -> float:
+	var p := fmod(time_s, B.MONTH_S) / B.MONTH_S
+	var h := 7.0 + 13.0 * p / B.DAY_SHARE if p < B.DAY_SHARE else 20.0 + 11.0 * (p - B.DAY_SHARE) / (1.0 - B.DAY_SHARE)
+	return fmod(h, 24.0)
+
+
+## 0 w dzien, 1 w srodku nocy, plynnie o swicie i zmierzchu.
+func darkness() -> float:
+	var h := hour()
+	return smoothstep(18.8, 20.6, h) if h > 12.0 else 1.0 - smoothstep(5.2, 7.0, h)
+
+
+func _tick_usage() -> void:
+	var h := hour()
+	var u := 1.0
+	for r in B.USAGE_BY_HOUR:
+		if h >= r[0]:
+			u = r[1]
+	if u != graph.usage:
+		graph.usage = u
+		graph.recompute()
+
+
+func _on_event_finished(e: Dictionary) -> void:
+	if e.success:
+		earn(e.reward, "Premia: " + LocalEvents.TYPES[e.type].title)
+		add_xp(20)
+		for s in subscribers.values():
+			if s.node in e.nodes:
+				s.sat = minf(100.0, s.sat + 4.0)
+
+
+func can_self_repair(id: int) -> bool:
+	return incidents.active.has(id) and not incidents.active[id].dispatched \
+		and incidents.active[id].type in B.SELF_REPAIR_TYPES and graph.edges.has(incidents.active[id].edge)
+
+
+static func self_repair_bonus(loss_db: float) -> float:
+	for b in B.SELF_REPAIR_BONUS:
+		if loss_db < b[0]:
+			return b[1]
+	return 0.0
+
+
+## Gracz sam zespawal kabel. W trybie spokojnym sygnal jest taki jak przed awaria,
+## w trudnym slaby spaw zostawia na kablu dodatkowa strate.
+func self_repair(id: int, loss_db: float) -> bool:
+	if not can_self_repair(id):
+		return false
+	var e: Dictionary = graph.edges[incidents.active[id].edge]
+	if mode == B.Mode.HARD:
+		e.splice_db = minf(1.0, e.splice_db + maxf(0.0, loss_db - B.SPLICE_DB))
+	money -= B.SELF_REPAIR_COST
+	stats.spent += B.SELF_REPAIR_COST
+	money_changed.emit(-float(B.SELF_REPAIR_COST), "Materiały do spawu")
+	var bonus := self_repair_bonus(loss_db)
+	if bonus > 0.0:
+		earn(bonus, "Premia za spaw")
+	stats.repairs += 1
+	add_xp(15 if bonus > 0.0 else 8)
+	incidents.resolve(id)
+	return true
 
 
 func season() -> int:
@@ -729,7 +799,7 @@ func to_dict() -> Dictionary:
 		"pending": _keys_out(pending), "dispatcher": dispatcher, "campaign": campaign_until,
 		"mission": mission_index, "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
-		"incidents": incidents.to_dict(), "consents": consents.records,
+		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(),
 	}
 
 
@@ -818,5 +888,6 @@ func from_dict(d: Dictionary) -> void:
 		var r: Dictionary = d.consents[p]
 		consents.records[p] = {"s": str(r.s), "m": int(r.m), "until": float(r.until), "tries": int(r.tries)}
 	_season = season()
+	events.from_dict(d.get("events", {}), self)
 	graph.recompute()
 	refresh_economy()

@@ -4,6 +4,7 @@ shader_type canvas_item;
 uniform float snow = 0.0;
 uniform float autumn = 0.0;
 uniform float emergency = 0.0;
+uniform float night = 0.0;
 uniform sampler2D atlas : source_color, filter_linear_mipmap;
 uniform sampler2D mask : filter_linear_mipmap;
 varying vec4 data;
@@ -21,10 +22,22 @@ void fragment() {
 	float a = data.a;
 	float take_snow = UV.x;
 	float take_autumn = UV.y;
+	float window = 0.0;
+	float lit = 0.0;
+	if (UV.x < -0.5) {
+		// Szyba w zwyklej scianie: UV.y to losowa liczba budynku.
+		window = 1.0;
+		lit = UV.y;
+		take_snow = 0.0;
+		take_autumn = 0.0;
+	}
 	if (UV.x > 1.5) {
 		vec2 uv = vec2(UV.x - 2.0, UV.y);
 		vec4 t = texture(atlas, uv);
-		vec3 m = texture(mask, uv).rgb;
+		vec4 mm = texture(mask, uv);
+		vec3 m = mm.rgb;
+		window = 1.0 - mm.a;
+		lit = fract(dot(data, vec4(41.3, 17.7, 73.1, 5.3)));
 		c = t.rgb;
 		c = mix(c, c * data.rgb * 1.22, m.r);
 		c = mix(c, c * WALLS[int(data.a * 7.0 + 0.5)] * 1.06, m.g);
@@ -41,5 +54,10 @@ void fragment() {
 	c = mix(c, vec3(0.93, 0.95, 0.99) * (0.72 + 0.35 * l), snow * take_snow);
 	l = dot(c, vec3(0.3, 0.59, 0.11));
 	vec3 dark = mix(vec3(l), c, 0.35) * vec3(0.25, 0.33, 0.44) + vec3(0.015, 0.03, 0.06);
-	COLOR = vec4(mix(c, dark, emergency), a);
+	c = mix(c, c * vec3(0.33, 0.41, 0.66), night);
+	c = mix(c, dark, emergency * (1.0 - 0.6 * night));
+	// Zmierzch: okna zapalaja sie po kolei, czesc domow zostaje ciemna.
+	float on = smoothstep(lit * 0.75, lit * 0.75 + 0.12, night) * step(lit, 0.72);
+	c = mix(c, vec3(1.0, 0.80, 0.42), window * on * 0.95);
+	COLOR = vec4(c, a);
 }

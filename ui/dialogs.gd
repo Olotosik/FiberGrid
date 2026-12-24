@@ -3,6 +3,8 @@ extends Control
 
 const S := preload("res://ui/style.gd")
 const B := preload("res://core/balance.gd")
+const RepairTool := preload("res://ui/repair_tool.gd")
+const LocalEvents := preload("res://core/local_events.gd")
 const Simulation := preload("res://core/simulation.gd")
 const Incidents := preload("res://core/incident_manager.gd")
 const Consent := preload("res://core/consent_service.gd")
@@ -546,6 +548,8 @@ func incident(id: int) -> void:
 	_live.call()
 	if not i.dispatched:
 		var cost: int = sim.incidents.repair_cost(i)
+		if sim.can_self_repair(id):
+			_body.add_child(S.button("Napraw sam  %s" % B.money_text(B.SELF_REPAIR_COST), func() -> void: game.start_repair(id), 64))
 		_body.add_child(_primary("Wyślij ekipę  %s" % B.money_text(cost), func() -> void:
 			if sim.incidents.dispatch(id):
 				game.play("tap")
@@ -704,6 +708,90 @@ func stats() -> void:
 	_line("Utraceni klienci", str(sim.stats.lost))
 
 
+const REPAIR_TEXT := {
+	"measure": ["Gdzie jest przerwa?", "Miernik wysłał błysk światła w kabel. Przesuń kursor tam, gdzie sygnał spada do zera.", "Jedź na miejsce"],
+	"drive": ["Jedziesz do awarii", "Czas w grze stoi, dopóki nie skończysz.", ""],
+	"strip": ["Zdejmij osłonę", "Przeciągnij szczypce w prawo i odsłoń szklane włókno.", ""],
+	"cut": ["Utnij prosto", "Stuknij, gdy ostrze stoi pionowo.", "Utnij"],
+	"align": ["Zetknij włókna", "Przeciągnij prawe włókno do lewego.", "Dalej"],
+	"arc": ["Spawaj łukiem", "Przytrzymaj przycisk. Puść, gdy wskaźnik jest w zielonym polu.", "Przytrzymaj łuk"],
+	"done": ["Internet wrócił", "", "Gotowe"],
+}
+
+
+## Tryb montera. Narzedzie rysuje kroki, tu sa tytuly, przycisk i wynik.
+func repair(length: float, cut_m: float, source: String) -> Control:
+	_open("repair", "Naprawa kabla", "crew", false, 600)
+	var title: Label = _panel.get_meta("outer").get_child(0).get_child(1)
+	var text := S.wrap("", 20)
+	text.custom_minimum_size.y = 54
+	var tool := RepairTool.new()
+	tool.setup(length, cut_m)
+	tool.vibrate = game.config.vibration
+	var b := _primary("", func() -> void: pass)
+	for c in b.pressed.get_connections():
+		b.pressed.disconnect(c.callable)
+	for n in [text, tool, b]:
+		_body.add_child(n)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.pressed.connect(func() -> void:
+		if tool.step == "measure":
+			game.repair_drive()
+		elif tool.step == "done":
+			close()
+		else:
+			tool.act())
+	b.button_down.connect(func() -> void: tool.hold(true))
+	b.button_up.connect(func() -> void: tool.hold(false))
+	var show := func() -> void:
+		var t: Array = REPAIR_TEXT[tool.step]
+		title.text = t[0]
+		text.text = tool.note if tool.note != "" else t[1]
+		if tool.step == "measure" and tool.note == "":
+			text.text += " Odległość liczymy od: %s." % source
+		b.text = t[2]
+		b.modulate.a = 1.0 if t[2] != "" else 0.0
+		b.disabled = t[2] == ""
+	tool.step_changed.connect(show)
+	show.call()
+	return tool
+
+
+func event() -> void:
+	var e: Dictionary = sim.events.current
+	if e.is_empty():
+		return
+	var t: Dictionary = LocalEvents.TYPES[e.type]
+	_open("event", t.title, "party")
+	_body.add_child(S.wrap(t.text, 21, S.TEXT))
+	_line("Klienci w okolicy", str(e.units))
+	_line("Ruch w sieci", "+%d%%" % roundi((t.boost - 1.0) * 100.0), S.AMBER)
+	_line("Premia", B.money_text(sim.events.reward_for(e.units)), S.GREEN)
+	var when := _line("Start za", "")
+	var quality := _line("Jakość", "", S.GREEN)
+	_body.add_child(S.wrap("Premia czeka, jeśli jakość do końca wyniesie co najmniej %d%%. Psują ją awarie i przeciążony HUB." % int(B.EVENT_GOAL * 100), 20))
+	var hubs := {}
+	for id in e.nodes:
+		var h: int = sim.graph.root_of(id)
+		if h != 0:
+			hubs[h] = float(hubs.get(h, 0.0)) + sim.graph.nodes[id].load
+	for h in hubs:
+		var n: Dictionary = sim.graph.nodes[h]
+		var need: float = n.load + (hubs[h] * (t.boost - 1.0) if e.phase == "soon" else 0.0)
+		var cap: float = sim.graph.capacity_gbps(n)
+		_line("%s w szczycie" % n.name, "ok. %s z %s" % [B.bandwidth_text(need), B.bandwidth_text(cap)], S.GREEN if need <= cap else S.RED)
+	_live = func() -> void:
+		var c: Dictionary = sim.events.current
+		if c.is_empty():
+			close()
+			return
+		when.get_parent().get_child(0).text = "Start za" if c.phase == "soon" else "Koniec za"
+		when.text = S.time_text((c.starts if c.phase == "soon" else c.ends) - sim.time_s)
+		quality.text = "%d%%" % int(sim.events.quality() * 100.0)
+		quality.add_theme_color_override("font_color", S.GREEN if sim.events.quality() >= B.EVENT_GOAL else S.RED)
+	_live.call()
+
+
 func settings() -> void:
 	_open("settings", "Ustawienia", "gear", true, 640)
 	var c: Dictionary = game.config
@@ -711,6 +799,7 @@ func settings() -> void:
 	_body.add_child(S.wrap("Najpłynniej jest przy 120, ale szybciej ubywa baterii. 30 oszczędza ją najbardziej.", 18))
 	_toggle("Dźwięk", ["Włączony", "Wyłączony"], 0 if c.sound else 1, func(i: int) -> void: game.set_option("sound", i == 0))
 	_toggle("Wibracja przy awarii", ["Włączona", "Wyłączona"], 0 if c.vibration else 1, func(i: int) -> void: game.set_option("vibration", i == 0))
+	_toggle("Noc na mapie", ["Włączona", "Wyłączona"], 0 if c.night else 1, func(i: int) -> void: game.set_option("night", i == 0))
 	_line("Wersja gry", game.version_text())
 	_body.add_child(S.wrap("Mapa: %s. Dane uproszczone. Właściciele działek, decyzje i firmy w grze są zmyślone." % sim.world.attribution, 18))
 	_footer([S.button("Nowa gra", confirm_new, 64), S.button("Przenieś zapis", transfer, 64), S.button("Co nowego?", func() -> void: news(game.changelog()), 64), _primary("Gotowe", close)])

@@ -20,6 +20,8 @@ var _mutex := Mutex.new()
 var _fog_nodes: Dictionary = {}
 var _tick := 0
 var pending := 0
+var models: Dictionary = {}
+signal models_changed
 var _mood: Dictionary = {}
 var _consent := Node2D.new()
 var consents: RefCounted
@@ -137,6 +139,9 @@ func _collect() -> void:
 		map.store_lookup(c, item[1].lookup)
 		if show_consents:
 			_consent.queue_redraw()
+	if not item[1].get("models", {}).is_empty():
+		models.merge(item[1].models)
+		models_changed.emit()
 	var nodes: Array = []
 	for pair in [["ground", _ground], ["objects", _objects]]:
 		var arrays: Array = item[1].get(pair[0], [])
@@ -160,6 +165,10 @@ func set_mood(key: String, value: float, time := 1.2) -> void:
 	var from: float = _mood.get(key, 0.0)
 	_mood[key] = value
 	create_tween().tween_method(func(v: float) -> void: material_map.set_shader_parameter(key, v), from, value, time)
+
+
+func set_night(v: float) -> void:
+	material_map.set_shader_parameter("night", v)
 
 
 func set_consents(c: RefCounted) -> void:

@@ -158,6 +158,14 @@ static func paint(ci: CanvasItem, name: String, o: Vector2, s: float, c: Color) 
 			for a in 8:
 				var v := Vector2.from_angle(a * TAU / 8)
 				line.call([12 + v.x * 7, 12 + v.y * 7, 12 + v.x * 10, 12 + v.y * 10])
+		"moon":
+			fill.call([14.5, 2.5, 9, 4.2, 5.4, 8.6, 5, 13.6, 7.4, 18.2, 12, 20.8, 17, 20.4, 20.6, 17.4, 15.6, 16.8, 12.2, 13, 11.6, 8])
+		"party":
+			for a in 5:
+				var u := Vector2.from_angle(-PI / 2 + a * TAU / 5)
+				var w1 := Vector2.from_angle(-PI / 2 + (a + 0.5) * TAU / 5)
+				var w0 := Vector2.from_angle(-PI / 2 + (a - 0.5) * TAU / 5)
+				fill.call([12, 12, 12 + w0.x * 4.4, 12 + w0.y * 4.4, 12 + u.x * 10, 12 + u.y * 10, 12 + w1.x * 4.4, 12 + w1.y * 4.4])
 		"rain", "storm", "snow", "blizzard":
 			dot.call(8, 10, 4)
 			dot.call(14, 8.5, 5)

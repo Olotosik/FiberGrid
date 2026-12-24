@@ -1,5 +1,16 @@
 [
   {
+    "id": 7,
+    "date": "24 grudnia 2026",
+    "title": "Noc, wydarzenia i tryb montera",
+    "items": [
+      "Tryb montera: przy przerwanym kablu wybierz „Napraw sam”. Znajdź przerwę miernikiem, dojedź i zespawaj włókno. Czas w grze stoi, a dobry spaw daje premię.",
+      "Zapada noc. W oknach zapala się światło, a domy z Twoim internetem świecą na niebiesko. Noc można wyłączyć w ustawieniach.",
+      "Wieczorem ludzie oglądają filmy i ruch w sieci rośnie, a w nocy spada. Godzinę widać na górnym pasku.",
+      "Wydarzenia z okolicy: mecz na stadionie, lekcje zdalne, dożynki, festyn strażacki i kolędowanie. Utrzymaj dobry internet do końca, a dostaniesz premię."
+    ]
+  },
+  {
     "id": 6,
     "date": "24 grudnia 2026",
     "title": "Nowa grafika",

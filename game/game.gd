@@ -7,6 +7,7 @@ const SaveSystem := preload("res://core/save_system.gd")
 const MapData := preload("res://world/map_data.gd")
 const Planner := preload("res://world/route_planner.gd")
 const MapView := preload("res://view/map_view.gd")
+const LocalEvents := preload("res://core/local_events.gd")
 const NetworkView := preload("res://view/network_view.gd")
 const Iso := preload("res://view/iso.gd")
 const S := preload("res://ui/style.gd")
@@ -20,7 +21,7 @@ const CONFIG_PATH := "user://settings.cfg"
 const KIND_OF_TOOL := {"hub": 0, "pop": 1, "mufa": 2}
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 
-var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0}
+var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0, "night": true}
 var sim := Simulation.new()
 var save := SaveSystem.new()
 var map: MapData
@@ -46,6 +47,9 @@ var _fly := {}
 var _save_t := 0.0
 var _coin_t := 0.0
 var _emergency := false
+var _repair_id := 0
+var _repair_tool: Control
+var _night := -1.0
 var _start := Callable()
 var _weather_rect := ColorRect.new()
 var _sounds: Dictionary = {}
@@ -139,6 +143,11 @@ func _build_overlay() -> void:
 		if not dialogs.is_open() and tool == "":
 			view.set_route([], 0)
 			markers.preview = PackedVector2Array())
+	hud.event_picked.connect(func() -> void:
+		if not sim.events.current.is_empty():
+			cancel_tool()
+			fly_to(Vector2(sim.events.current.x, sim.events.current.y), maxf(camera.zoom.x, 2.8))
+			dialogs.event())
 	hud.incident_picked.connect(func(id: int) -> void: open_incident(id, true))
 	markers.map = map
 
@@ -168,7 +177,10 @@ func begin(mode: int, company: String) -> void:
 	net = NetworkView.new()
 	add_child(net)
 	net.map_material = view.material_map
+	net.models = view.models
 	net.setup(sim, map)
+	view.models_changed.connect(net.mark_glow)
+	sim.client_connected.connect(func(_id: int) -> void: net.mark_glow())
 	markers.sim = sim
 	for i in map.regions.size():
 		if not i in sim.unlocked:
@@ -229,6 +241,17 @@ func _connect_sim() -> void:
 			Input.vibrate_handheld(350)
 		if not dialogs.is_open() and tool == "" and _touches.is_empty():
 			open_incident(i.id, false))
+	sim.events.announced.connect(func(e: Dictionary) -> void:
+		play("connect")
+		hud.toast("Za chwilę: %s. Sieć będzie obciążona." % LocalEvents.TYPES[e.type].title.to_lower(), "warn"))
+	sim.events.finished.connect(func(e: Dictionary) -> void:
+		var t: String = LocalEvents.TYPES[e.type].title
+		if e.success:
+			play("level")
+			hud.toast("%s: internet nie zawiódł, premia %s" % [t, B.money_text(e.reward)], "good")
+		else:
+			play("error")
+			hud.toast("%s: jakość %d%%, tym razem bez premii." % [t, int(e.quality * 100.0)], "bad"))
 	sim.incidents.incident_resolved.connect(func(i: Dictionary) -> void:
 		play("fixed")
 		markers.float_text(i.pos, "Naprawione", Color("8dff9f")))
@@ -405,12 +428,20 @@ func _process(delta: float) -> void:
 	if not playing:
 		return
 	net.set_zoom(camera.zoom.x)
-	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news", "transfer"]:
+	var night: float = sim.darkness() if config.night else 0.0
+	if absf(night - _night) > 0.004 or night != _night and night in [0.0, 1.0]:
+		_night = night
+		view.set_night(night)
+		net.set_night(night)
+	if dialogs.kind not in ["settings", "confirm", "offline", "guide", "news", "transfer", "repair"]:
 		sim.tick(minf(delta, 0.25) * speed)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:
 		_emergency = alarm
 		view.set_mood("emergency", 1.0 if alarm else 0.0, 0.7)
+	if not net.repair.is_empty() and dialogs.kind != "repair":
+		net.repair = {}
+		markers.hidden_incident = 0
 	_coin_t += delta * speed
 	if _coin_t > 2.5 and not sim.subscribers.is_empty() and camera.zoom.x > 1.4:
 		_coin_t = 0.0
@@ -915,3 +946,72 @@ func open_incident(id: int, fly: bool) -> void:
 	if fly:
 		fly_to(sim.incidents.active[id].pos, maxf(camera.zoom.x, 2.4))
 	dialogs.incident(id)
+
+
+# --- tryb montera ---
+
+## Otwiera naprawe wlasnymi rekami. Czas gry stoi, dopoki okno jest otwarte.
+func start_repair(id: int) -> void:
+	if not sim.can_self_repair(id):
+		return
+	cancel_tool()
+	var inc: Dictionary = sim.incidents.active[id]
+	var e: Dictionary = sim.graph.edges[inc.edge]
+	_repair_id = id
+	var from: Dictionary = sim.graph.nodes[e.a]
+	_repair_tool = dialogs.repair(e.length, e.cut_at * e.length, from.name if from.name != "" else B.KIND_NAME[from.kind])
+	net.repair = {"hide": id, "probe": null, "van": null, "dir": Vector2.RIGHT}
+	markers.hidden_incident = id
+	var probe := func(m: float) -> void:
+		net.repair["probe"] = sim.jobs.point_at(e.path, m / e.length)
+	_repair_tool.probe_moved.connect(probe)
+	probe.call(_repair_tool.cursor)
+	_repair_tool.finished.connect(_repair_done)
+	_frame_path(e.path)
+
+
+func repair_drive() -> void:
+	if not sim.can_self_repair(_repair_id):
+		dialogs.close()
+		return
+	var tool := _repair_tool
+	var e: Dictionary = sim.graph.edges[sim.incidents.active[_repair_id].edge]
+	var goal: float = (e.cut_at * e.length if tool.on_target() else tool.cursor) / e.length
+	tool.go("drive")
+	play("tap")
+	var tw := tool.create_tween()
+	tw.tween_method(func(k: float) -> void:
+		if net.repair.is_empty():
+			return
+		var p: Vector2 = sim.jobs.point_at(e.path, goal * k)
+		var q: Vector2 = sim.jobs.point_at(e.path, minf(1.0, goal * k + 0.01))
+		net.repair["van"] = p
+		if q.distance_to(p) > 0.05:
+			net.repair["dir"] = (q - p).normalized(), 0.0, 1.0, clampf(goal * e.length / 160.0, 0.7, 2.2)).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func() -> void:
+		if tool.on_target():
+			net.repair["probe"] = null
+			markers.hidden_incident = 0
+			net.repair["hide"] = 0
+			fly_to(sim.incidents.active[_repair_id].pos, maxf(camera.zoom.x, 3.6))
+			tool.go("strip", "Jest przerwa! Przeciągnij szczypce w prawo i odsłoń szklane włókno.")
+		else:
+			play("error")
+			net.repair["van"] = null
+			tool.go("measure", "Tu kabel jest cały. Przerwa jest %s, spójrz na wykres jeszcze raz." % ("dalej" if tool.cut_at > tool.cursor else "bliżej")))
+
+
+func _repair_done(loss: float) -> void:
+	var bonus: float = sim.self_repair_bonus(loss)
+	if not sim.self_repair(_repair_id, loss):
+		dialogs.close()
+		return
+	var t := "Mistrzowski spaw!" if loss < 0.05 else ("Dobry spaw." if loss < 0.1 else "Spaw trzyma.")
+	if bonus > 0.0:
+		t += " Premia %s." % B.money_text(bonus)
+	if sim.mode == B.Mode.CALM:
+		t += " Sygnał jest taki sam jak przed awarią."
+	elif loss > B.SPLICE_DB:
+		t += " Kabel ma teraz trochę słabszy sygnał."
+	_repair_tool.note = t
+	_repair_tool.step_changed.emit()

@@ -4,11 +4,13 @@ extends Control
 const S := preload("res://ui/style.gd")
 const B := preload("res://core/balance.gd")
 const Incidents := preload("res://core/incident_manager.gd")
+const LocalEvents := preload("res://core/local_events.gd")
 
 signal tool_picked(tool: String)
 signal menu_picked(menu: String)
 signal speed_picked(speed: float)
 signal incident_picked(id: int)
+signal event_picked
 
 const TOOLS := [
 	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["mufa", "mufa", "Mufa"], ["pop", "pop", "POP"],
@@ -26,6 +28,7 @@ var _toasts := VBoxContainer.new()
 var _hint: PanelContainer
 var _acc := 1.0
 var _alert_key := ""
+var _event: Button
 var _money := 0.0
 
 
@@ -122,6 +125,24 @@ func _build_left(safe: Vector4) -> void:
 	p.add_child(inner)
 	_w.mission_panel = p
 	v.add_child(p)
+	_event = S.button("", func() -> void: event_picked.emit(), 66)
+	S.tint_button(_event, Color("4d3475"))
+	_event.custom_minimum_size.x = 300
+	_event.visible = false
+	var ev := VBoxContainer.new()
+	ev.add_theme_constant_override("separation", -3)
+	ev.alignment = BoxContainer.ALIGNMENT_CENTER
+	ev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_w.event = S.label("", 19, S.TEXT, S.F_SEMI)
+	_w.event_sub = S.label("", 17, Color("dcc8ff"))
+	ev.add_child(_w.event)
+	ev.add_child(_w.event_sub)
+	var er := S.row([S.icon("party", 28, Color("d9b8ff")), ev], 9)
+	er.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	er.offset_left = 11
+	er.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_event.add_child(er)
+	v.add_child(_event)
 	_alerts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_alerts)
 
@@ -277,9 +298,10 @@ func refresh() -> void:
 	_w.load.text = "%s / %s" % [B.bandwidth_text(used), B.bandwidth_text(cap)] if cap > 0.0 else "brak HUB"
 	_w.sat.text = "%d%%" % int(sim.satisfaction)
 	_w.date.text = "%s, mies. %d" % [B.SEASONS[sim.season()], sim.month()]
-	_w.date_sub.text = WEATHER[sim.weather]
+	var minutes := int(sim.hour() * 60.0) / 10 * 10
+	_w.date_sub.text = "%d:%02d · %s" % [minutes / 60, minutes % 60, WEATHER[sim.weather]]
 	var wi: Control = _w.date.get_parent().get_parent().get_child(0)
-	wi.icon = "sun" if sim.weather == "clear" else sim.weather
+	wi.icon = ("moon" if sim.darkness() > 0.5 else "sun") if sim.weather == "clear" else sim.weather
 	for t in TOOLS:
 		var kind: int = {"hub": 0, "pop": 1, "mufa": 2}.get(t[0], -1)
 		var b: Button = _tools[t[0]]
@@ -297,6 +319,12 @@ func refresh() -> void:
 		_w.mission.text = m.text
 		_w.mission_bar.value = float(m.now) / m.goal
 		_w.mission_sub.text = "%d / %d" % [m.now, m.goal]
+	var e: Dictionary = sim.events.current
+	_event.visible = not e.is_empty()
+	if not e.is_empty():
+		_w.event.text = LocalEvents.TYPES[e.type].title
+		_w.event_sub.text = "Zacznie się za %s" % S.time_text(e.starts - sim.time_s) if e.phase == "soon" \
+			else "Jakość %d%% · jeszcze %s" % [int(sim.events.quality() * 100.0), S.time_text(e.ends - sim.time_s)]
 	_refresh_alerts()
 
 

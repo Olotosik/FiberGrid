@@ -15,6 +15,13 @@ for name, (units, px) in SPEC.items():
     m = m[..., :3].copy()
     if name[0] == "c":
         m[..., 0] //= 2
+    # Okna: niebieskawe szyby poza dachem, scianami i liscmi. Kanal alfa maski: 0 = okno.
+    b, g, r = (a[..., i].astype(np.float32) for i in range(3))
+    win = np.zeros(al.shape, np.uint8)
+    if name[0] == "h" or name == "pop":
+        q = (al > 200) & (m.max(axis=2) < 40) & (b > r * 1.35) & (b > 45) & (b < 215) & (g < b)
+        win = cv2.morphologyEx(q.astype(np.uint8) * 255, cv2.MORPH_CLOSE, np.ones((2, 2), np.uint8))
+    m = np.dstack([m, 255 - win])
     ys, xs = np.nonzero(al > 3)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     if (x0 == 0 or y0 == 0 or x1 == a.shape[1]) and name[0] != "v":
@@ -42,7 +49,8 @@ for t in it:
     h = max(h, (hh + 1) // 2 * 2)
 H = (y + h + PAD + 63) // 64 * 64
 A = np.zeros((H, W, 4), np.uint8)
-K = np.zeros((H, W, 3), np.uint8)
+K = np.zeros((H, W, 4), np.uint8)
+K[..., 3] = 255
 J = {}
 for t, (x, y) in zip(it, pos):
     hh, ww = t[1].shape[:2]

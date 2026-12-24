@@ -93,6 +93,10 @@ const MARTEN_WEIGHT := 16.0
 const MAX_ACTIVE_INCIDENTS := 4
 const REPAIR_COST := { "excavator": 1800, "line_break": 900, "snowstorm": 1100, "marten": 600, "cabinet": 1400, "overload": 1200 }
 const REROUTE_COST := 400
+## Tryb montera: gracz spawa sam. Materialy, premie [prog straty dB, kwota] i awarie, ktore mozna tak naprawic.
+const SELF_REPAIR_COST := 150
+const SELF_REPAIR_BONUS := [[0.05, 300.0], [0.1, 150.0]]
+const SELF_REPAIR_TYPES := ["excavator", "line_break", "snowstorm", "marten"]
 
 # --- zgody wlascicieli ---
 const CONSENT_CHANCE := { Medium.AERIAL: 0.74, Medium.BURIED: 0.45 }
@@ -113,6 +117,24 @@ const OFFLINE_INCIDENT_CHANCE_PER_H := 0.35
 
 const CAMPAIGN_COST := 800
 const CAMPAIGN_S := 150.0
+# --- doba ---
+## Jeden miesiac gry to jedna doba na ekranie. Dzien (7:00-20:00) trwa dluzej niz noc.
+const DAY_SHARE := 0.72
+## Ruch w sieci zalezy od godziny: [od godziny, mnoznik].
+const USAGE_BY_HOUR := [[0.0, 0.45], [6.0, 0.7], [8.0, 0.85], [16.0, 1.0], [18.0, 1.25], [23.0, 0.8]]
+
+# --- wydarzenia z okolicy ---
+const EVENT_FIRST_S := 420.0
+const EVENT_EVERY_S := [240.0, 420.0]
+const EVENT_NOTICE_S := 30.0
+const EVENT_S := 50.0
+const EVENT_RANGE_M := 700.0
+const EVENT_MIN_CLIENTS := 8
+const EVENT_GOAL := 0.9
+const EVENT_PAY_PER_CLIENT := 30.0
+const EVENT_PAY_MIN := 400.0
+const EVENT_PAY_MAX := 6000.0
+
 const SEASONS := ["Wiosna", "Lato", "Jesień", "Zima"]
 const SEASON_MONTHS := 3
 

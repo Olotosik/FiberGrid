@@ -20,6 +20,8 @@ const GLASS := Color("4b6b86")
 var verts := PackedVector2Array()
 var cols := PackedColorArray()
 var uvs := PackedVector2Array()
+## Domy narysowane obrazkiem: numer budynku -> [model, miejsce, skala]. Noca swieca w nich okna klientow.
+var models: Dictionary = {}
 var _origin := Vector2.ZERO
 
 
@@ -31,7 +33,7 @@ func build(c: Vector2i, chunk_m: float) -> Dictionary:
 	_ground(d, c, chunk_m)
 	var ground := _take()
 	_objects(d)
-	return {"ground": ground, "objects": _take(), "lookup": MapData.parse_lookup(d)}
+	return {"ground": ground, "objects": _take(), "models": models, "lookup": MapData.parse_lookup(d)}
 
 
 func _take() -> Array:
@@ -266,7 +268,10 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 	if gable:
 		var model := Sprites.building(kind, lv, base)
 		if not model.is_empty():
-			sprite(model[0], Iso.at((base[0] + base[2]) * 0.5), model[1], roof, (id / 3) % 8)
+			var at := Iso.at((base[0] + base[2]) * 0.5)
+			sprite(model[0], at, model[1], roof, (id / 3) % 8)
+			if kind == 0:
+				models[id] = [model[0], at, model[1]]
 			return
 	# Cien na ziemi pada w te sama strone, co na obrazkach z Blendera.
 	var cast := Vector2(0.62, -0.28) * hw
@@ -295,7 +300,7 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 		if kind == -2 and l > 5.0:
 			_gate(p, q, l, shade(wall.darkened(0.3), n))
 		elif kind >= 0 and l > 3.0:
-			_windows(p, q, l, hw, lv if kind != 3 else 1, shade(GLASS, n), kind)
+			_windows(p, q, l, hw, lv if kind != 3 else 1, shade(GLASS, n), kind, id)
 	if gable:
 		_gable(base, hw, wall, roof, kind)
 	else:
@@ -321,7 +326,7 @@ func _gate(p: Vector2, q: Vector2, l: float, col: Color) -> void:
 	quad(a + Vector2(-0.07, 0), a + Vector2(0.07, 0), a + Vector2(0.07, -2.6), a + Vector2(-0.07, -2.6), col.darkened(0.35))
 
 
-func _windows(p: Vector2, q: Vector2, l: float, hw: float, lv: int, col: Color, kind: int) -> void:
+func _windows(p: Vector2, q: Vector2, l: float, hw: float, lv: int, col: Color, kind: int, id: int) -> void:
 	var n := clampi(int(l / (3.4 if kind != 3 else 6.0)), 1, 9)
 	var w := 0.62 if kind != 3 else 1.6
 	var fh := hw / lv
@@ -333,7 +338,7 @@ func _windows(p: Vector2, q: Vector2, l: float, hw: float, lv: int, col: Color, 
 			var b := Iso.at(c + d * w)
 			var lo := Vector2(0, -(f * fh + fh * 0.36))
 			var hi := Vector2(0, -(f * fh + fh * 0.78))
-			quad(a + lo, b + lo, b + hi, a + hi, col)
+			quad(a + lo, b + lo, b + hi, a + hi, col, Vector2(-1, fposmod((id * 7 + f * 3 + i) * 0.6180339, 1.0)))
 
 
 func _gable(r: PackedVector2Array, hw: float, wall: Color, roof: Color, kind: int) -> void:

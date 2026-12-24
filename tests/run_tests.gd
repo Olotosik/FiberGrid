@@ -41,6 +41,8 @@ func _init() -> void:
 	test_consents()
 	test_gameplay()
 	test_block_and_vat()
+	test_day_and_events()
+	test_self_repair()
 	test_modes()
 	test_save_and_offline()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
@@ -351,6 +353,82 @@ func test_block_and_vat() -> void:
 	copy.from_dict(data)
 	ok(copy.subscribers[block].flats == s.subscribers[block].flats and copy.graph.online_clients() == s.graph.online_clients(), "zapis bloku")
 	ok(not copy.subscribers.has(5) and copy.map_refund > 0.0, "nieistniejący budynek znika ze zwrotem")
+
+
+func test_day_and_events() -> void:
+	var s := new_sim(B.Mode.CALM)
+	near(s.hour(), 7.0, "dzień zaczyna się o 7:00", 0.01)
+	s.time_s = B.MONTH_S * B.DAY_SHARE * 0.5
+	near(s.hour(), 13.5, "środek dnia", 0.01)
+	near(s.darkness(), 0.0, "w dzień jest jasno", 0.001)
+	s.time_s = B.MONTH_S * 0.92
+	ok(s.hour() < 5.0 and s.darkness() == 1.0, "w nocy jest ciemno (%.1f)" % s.hour())
+	var ev: RefCounted = s.events
+	var hub: int = s.graph.add_node(B.Kind.HUB, Vector2.ZERO)
+	var mufa: int = s.graph.add_node(B.Kind.SPLIT16, Vector2.ZERO)
+	s.graph.recompute()
+	link(s.graph, hub, mufa, 100)
+	for i in 10:
+		var c: int = s.graph.add_node(B.Kind.CLIENT, Vector2(i, 0))
+		s.graph.recompute()
+		link(s.graph, mufa, c, 50)
+		s.subscribers[-1 - i] = {"node": c, "plan": 0, "units": 1, "sat": 80.0, "kind": 0, "free_until": 0.0}
+		s.graph.demand[c] = 100.0
+	s.graph.usage = 1.0
+	s.graph.recompute()
+	near(s.graph.nodes[hub].load, 1.0, "ruch bez wydarzenia")
+	ok(s.graph.root_of(s.subscribers[-1].node) == hub, "klient wie, z której centrali ma sygnał")
+	for good in [true, false]:
+		s.time_s = 1000.0
+		ev.open("match", {"name": "Stadion", "pos": Vector2.ZERO}, ev._audience(s, Vector2.ZERO), s.time_s)
+		var got: Array = []
+		ev.finished.connect(func(e: Dictionary) -> void: got.append(e), CONNECT_ONE_SHOT)
+		var before: float = s.money
+		s.time_s += B.EVENT_NOTICE_S + 0.1
+		ev.tick(0.5, s)
+		near(s.graph.nodes[hub].load, 1.9, "mecz podnosi ruch o 90%")
+		var kept: Dictionary = JSON.parse_string(JSON.stringify(ev.to_dict()))
+		ev.from_dict(kept, s)
+		s.graph.recompute()
+		near(s.graph.nodes[hub].load, 1.9, "wydarzenie przeżywa zapis i wczytanie")
+		if not good:
+			for e in s.graph.edges.values():
+				if e.b == mufa:
+					e.state = Graph.EdgeState.CUT
+			s.graph.recompute()
+		for k in 120:
+			s.time_s += 0.5
+			if not ev.current.is_empty():
+				ev.tick(0.5, s)
+		ok(got.size() == 1 and got[0].success == good, "wydarzenie rozliczone: %s" % good)
+		near(s.money - before, 400.0 if good else 0.0, "premia za wydarzenie", 0.5)
+		ok(s.graph.boost.is_empty(), "po wydarzeniu ruch wraca do normy")
+
+
+func test_self_repair() -> void:
+	for mode in [B.Mode.CALM, B.Mode.HARD]:
+		var s := new_sim(mode)
+		var hub: int = s.graph.add_node(B.Kind.HUB, Vector2.ZERO)
+		var mufa: int = s.graph.add_node(B.Kind.SPLIT8, Vector2(500, 0))
+		s.graph.recompute()
+		var e := link(s.graph, hub, mufa, 500)
+		var before: float = s.graph.nodes[mufa].loss
+		var inc: Dictionary = s.incidents.start_cut(e, "line_break")
+		ok(not s.graph.nodes[mufa].online and s.can_self_repair(inc.id), "przerwę można naprawić samemu")
+		var cash: float = s.money
+		ok(s.self_repair(inc.id, 0.3), "spaw gotowy")
+		near(s.money, cash - B.SELF_REPAIR_COST, "tylko koszt materiałów", 0.5)
+		near(s.graph.nodes[mufa].loss - before, 0.0 if mode == B.Mode.CALM else 0.2, "strata po słabym spawie, tryb %d" % mode, 0.001)
+		ok(s.incidents.active.is_empty() and s.graph.nodes[mufa].online, "internet wrócił")
+		var g := Graph.new()
+		g.from_dict(JSON.parse_string(JSON.stringify(s.graph.to_dict())))
+		g.recompute()
+		near(g.nodes[mufa].loss, s.graph.nodes[mufa].loss, "strata spawu zapisuje się", 0.002)
+		inc = s.incidents.start_cut(e, "marten")
+		s.incidents.dispatch(inc.id)
+		ok(not s.can_self_repair(inc.id), "gdy jedzie ekipa, nie ma trybu montera")
+	near(Simulation.self_repair_bonus(0.03), 300.0, "premia za mistrzowski spaw")
+	near(Simulation.self_repair_bonus(0.2), 0.0, "słaby spaw bez premii")
 
 
 func test_modes() -> void:

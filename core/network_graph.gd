@@ -14,6 +14,9 @@ var adjacency: Dictionary = {}
 var next_id := 1
 ## Zapotrzebowanie klientow w Mbps: id wezla klienta -> Mbps.
 var demand: Dictionary = {}
+## Mnoznik ruchu od pory dnia i osobne mnozniki wezlow podczas wydarzen.
+var usage := 1.0
+var boost: Dictionary = {}
 ## Kolejnosc odwiedzania wezlow z ostatniej propagacji (od centrali w dol).
 var _order: Array = []
 
@@ -39,7 +42,7 @@ func add_edge(a: int, b: int, medium: int, path: PackedVector2Array, props: Dict
 	var e := {
 		"id": id, "a": a, "b": b, "medium": medium, "path": path, "length": length,
 		"state": EdgeState.BUILDING, "standby": false, "activated": false, "parked": false,
-		"poles": 0, "own_poles": 0, "cut_at": 0.5,
+		"poles": 0, "own_poles": 0, "cut_at": 0.5, "splice_db": 0.0,
 	}
 	e.merge(props, true)
 	e["signal"] = "building"
@@ -245,7 +248,7 @@ func recompute() -> void:
 			var o := other_end(e, id)
 			if done.has(o) or not is_passable(e):
 				continue
-			_heap_push(heap, [base + edge_loss_db(e.length), o, eid, n.rerouted or e.activated])
+			_heap_push(heap, [base + edge_loss_db(e.length) + e.splice_db, o, eid, n.rerouted or e.activated])
 	for e in edges.values():
 		e.load = 0.0
 	for i in range(_order.size() - 1, -1, -1):
@@ -253,7 +256,7 @@ func recompute() -> void:
 		if not n.online:
 			continue
 		if n.kind == B.Kind.CLIENT:
-			n.load = float(demand.get(n.id, 0.0)) / 1000.0
+			n.load = float(demand.get(n.id, 0.0)) / 1000.0 * usage * float(boost.get(n.id, 1.0))
 			n.clients = n.weight
 		if n.feed != 0:
 			var e: Dictionary = edges[n.feed]
@@ -302,6 +305,20 @@ func subtree(root: int) -> Dictionary:
 			out[c] = true
 			stack.append(c)
 	return out
+
+
+## Centrala, z ktorej wezel bierze sygnal, albo 0.
+func root_of(id: int) -> int:
+	for i in nodes.size():
+		if not nodes.has(id):
+			return 0
+		var n: Dictionary = nodes[id]
+		if n.kind == B.Kind.HUB:
+			return id
+		if n.feed == 0:
+			return 0
+		id = other_end(edges[n.feed], id)
+	return 0
 
 
 func online_clients() -> int:
@@ -431,7 +448,7 @@ func to_dict() -> Dictionary:
 			p.append(snappedf(v.x, 0.1))
 			p.append(snappedf(v.y, 0.1))
 		es.append([e.id, e.a, e.b, e.medium, e.state, int(e.standby), int(e.activated), int(e.parked),
-			e.poles, e.own_poles, snappedf(e.cut_at, 0.001), p])
+			e.poles, e.own_poles, snappedf(e.cut_at, 0.001), p, snappedf(e.splice_db, 0.001)])
 	return {"next": next_id, "nodes": ns, "edges": es}
 
 
@@ -454,5 +471,6 @@ func from_dict(d: Dictionary) -> void:
 		add_edge(int(a[1]), int(a[2]), int(a[3]), path, {
 			"state": int(a[4]), "standby": bool(int(a[5])), "activated": bool(int(a[6])), "parked": bool(int(a[7])),
 			"poles": int(a[8]), "own_poles": int(a[9]), "cut_at": float(a[10]),
+			"splice_db": float(a[12]) if a.size() > 12 else 0.0,
 		})
 	next_id = int(d.next)

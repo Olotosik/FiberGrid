@@ -5,6 +5,8 @@ const Iso := preload("res://view/iso.gd")
 const Shapes := preload("res://view/shapes.gd")
 const Builder := preload("res://view/chunk_builder.gd")
 const B := preload("res://core/balance.gd")
+const Sprites := preload("res://view/sprites.gd")
+const LocalEvents := preload("res://core/local_events.gd")
 const FiberShader := preload("res://view/fiber.gdshader")
 
 const TINT := {
@@ -27,24 +29,62 @@ var _zoom := 1.0
 var _time := 0.0
 ## Material mapy: slupy stawiane przez gracza wygladaja jak te z mapy.
 var map_material: ShaderMaterial
+## Tryb montera: {hide: awaria ukryta na czas pomiaru, probe: punkt pomiaru, van: pozycja busa albo null, dir}.
+var repair := {}
 var ghost := {}
 ## Podswietlone slupy przy wieszaniu mufy: Array [pozycja].
 var pole_marks: Array = []
 var _angles: Dictionary = {}
 var _delta := 0.0
+var _glow := Node2D.new()
+var _glow_dirty := true
+## Domy z obrazkow (map_view.models).
+var models: Dictionary = {}
+var night := 0.0
 
 
 func setup(simulation: RefCounted, map_data: RefCounted) -> void:
 	sim = simulation
 	map = map_data
-	for n in [_trenches, _poles, _cables, _devices, _actors]:
+	for n in [_trenches, _glow, _poles, _cables, _devices, _actors]:
 		add_child(n)
 	_devices.draw.connect(_draw_devices)
+	var g := ShaderMaterial.new()
+	g.shader = preload("res://view/glow.gdshader")
+	g.set_shader_parameter("mask", Sprites.MASK)
+	_glow.material = g
+	# Kafle z domami maja z_index rosnacy z numerem, okna musza byc nad nimi.
+	_glow.z_index = 200
+	_glow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_glow.draw.connect(_draw_glow)
 	_actors.draw.connect(_draw_actors)
 	sim.graph.topology_changed.connect(refresh)
 	sim.edge_added.connect(func(_id: int) -> void: refresh())
 	sim.edge_removed.connect(_drop_edge)
 	refresh()
+
+
+## 0 dzien, 1 noc. Urzadzenia i ekipy lekko ciemnieja, okna klientow swieca.
+func set_night(v: float) -> void:
+	night = v
+	_glow.visible = v > 0.02
+	_glow.material.set_shader_parameter("night", v)
+	var dim := Color.WHITE.lerp(Color(0.62, 0.7, 0.9), v)
+	_devices.modulate = dim
+	_actors.modulate = Color.WHITE.lerp(Color(0.8, 0.85, 0.96), v)
+
+
+func mark_glow() -> void:
+	_glow_dirty = true
+
+
+func _draw_glow() -> void:
+	for id in sim.subscribers:
+		if not models.has(id):
+			continue
+		var n: Dictionary = sim.graph.nodes[sim.subscribers[id].node]
+		if n.online:
+			Sprites.draw(_glow, models[id][0], models[id][1], models[id][2], TINT.ok)
 
 
 func _drop_edge(id: int) -> void:
@@ -67,6 +107,7 @@ func refresh() -> void:
 			v.signal = e.signal
 			v.cable.material = _material(e.signal, v.drop, e.medium == B.Medium.BURIED, e.id, v.length)
 	_devices.queue_redraw()
+	_glow_dirty = true
 
 
 func _material(signal_name: String, drop: bool, buried: bool, edge_id: int, length: float) -> ShaderMaterial:
@@ -217,6 +258,9 @@ func _process(delta: float) -> void:
 		if c.state == "work" and c.job.kind == "edge" and _edges.has(c.job.ref):
 			_edges[c.job.ref].cable.material.set_shader_parameter("progress", sim.jobs.smooth_state(c, sim.step_offset()).k)
 	_actors.queue_redraw()
+	if _glow_dirty and night > 0.02:
+		_glow_dirty = false
+		_glow.queue_redraw()
 	if not ghost.is_empty():
 		_devices.queue_redraw()
 
@@ -255,7 +299,13 @@ func _draw_device(kind: int, pos: Vector2, level: int, col: Color) -> void:
 
 func _draw_actors() -> void:
 	var s := clampf(4.6 / _zoom, 1.25, 7.0)
+	if not sim.events.current.is_empty():
+		_draw_event(sim.events.current)
+	if not repair.is_empty():
+		_draw_repair(s)
 	for i in sim.incidents.active.values():
+		if repair.get("hide", 0) == i.id:
+			continue
 		var c := Iso.at(i.pos)
 		var wave := fposmod(_time * 0.8, 1.0)
 		for k in 3:
@@ -278,3 +328,45 @@ func _draw_actors() -> void:
 		var now: float = lerp_angle(_angles.get(c.id, want), want, 1.0 - exp(-_delta * 9.0))
 		_angles[c.id] = now
 		Shapes.van(_actors, m.pos, Vector2.from_angle(now), CREW_VAN[c.type], s)
+
+
+## Miejsce wydarzenia: kolorowy krag, ludzie, a noca swiatla.
+func _draw_event(e: Dictionary) -> void:
+	var w := Vector2(e.x, e.y)
+	var on: bool = e.phase == "on"
+	var c := Iso.at(w)
+	var pulse := 0.5 + 0.5 * sin(_time * 3.0)
+	Shapes.ellipse(_actors, c, 27.0, Color(0.73, 0.5, 1.0, 0.13 + 0.07 * pulse))
+	Shapes.ellipse(_actors, c, 27.0, Color(0.8, 0.62, 1.0, 0.9), 0.7)
+	if night > 0.05:
+		Shapes.ellipse(_actors, c, 24.0, Color(1.0, 0.9, 0.62, 0.3 * night))
+	const COAT := [Color("d9483b"), Color("2f8fd0"), Color("f0b429"), Color("f4f1e8"), Color("4d9a50"), Color("8a5bc0"), Color("e0803a")]
+	var people: Array = []
+	for i in 34 if on else 12:
+		var a := i * 2.399 + sin(_time * 0.25 + i) * 0.12
+		var r := 5.0 + 17.0 * sqrt((i + 0.5) / 34.0)
+		people.append([w + Vector2(cos(a), sin(a)) * r, i])
+	people.sort_custom(func(p: Array, q: Array) -> bool: return p[0].x + p[0].y < q[0].x + q[0].y)
+	for p in people:
+		var hop := absf(sin(_time * 5.0 + p[1] * 1.7)) * (0.7 if on and p[1] % 3 == 0 else 0.0)
+		var f: Vector2 = Iso.at(p[0], hop)
+		Shapes.ellipse(_actors, Iso.at(p[0]), 0.7, Color(0, 0, 0, 0.25))
+		_actors.draw_line(f, f + Vector2(0, -1.5), COAT[p[1] % COAT.size()], 0.95)
+		_actors.draw_circle(f + Vector2(0, -2.1), 0.48, Color("f0c9a4"), true, -1.0, true)
+	if on and e.type != "school":
+		# Konfetti nad glowami.
+		for i in 26:
+			var t := fposmod(_time * 0.35 + i * 0.137, 1.0)
+			var q := c + Vector2(sin(i * 12.9 + _time) * 20.0, -20.0 + 18.0 * t + cos(i * 7.1) * 6.0)
+			_actors.draw_rect(Rect2(q, Vector2(0.8, 0.8)), Color(COAT[i % COAT.size()], 1.0 - t))
+
+
+func _draw_repair(s: float) -> void:
+	if repair.get("probe") != null:
+		var p := Iso.at(repair.probe)
+		var k := maxf(1.0, 3.0 / _zoom)
+		Shapes.ellipse(_actors, p, (6.0 + sin(_time * 5.0)) * k, Color("ffbe3d"), 1.0 * k)
+		_actors.draw_line(p, p + Vector2(0, -15) * k, Color("ffbe3d"), 1.0 * k, true)
+		_actors.draw_circle(p + Vector2(0, -16) * k, 2.6 * k, Color("ffbe3d"), true, -1.0, true)
+	if repair.get("van") != null:
+		Shapes.van(_actors, repair.van, repair.dir, "vb", s)
