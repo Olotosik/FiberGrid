@@ -2,6 +2,7 @@ extends RefCounted
 ## Proste bryly izometryczne rysowane wprost na CanvasItem: urzadzenia sieci, pojazdy, znaczniki.
 
 const Iso := preload("res://view/iso.gd")
+const Sprites := preload("res://view/sprites.gd")
 
 
 static func block(ci: CanvasItem, c: Vector2, half: Vector2, h0: float, h1: float, top: Color, left: Color, right: Color, dir := Vector2.RIGHT) -> void:
@@ -33,68 +34,34 @@ static func ellipse(ci: CanvasItem, c: Vector2, r: float, col: Color, width := -
 
 
 static func hub(ci: CanvasItem, w: Vector2, level: int, on: Color) -> void:
-	ellipse(ci, Iso.at(w), 15.0, Color(on, 0.18))
-	ellipse(ci, Iso.at(w), 15.0, Color(on, 0.7), 0.5)
-	block(ci, w, Vector2(8, 8), 0, 1, Color("cfd6db"), Color("aab4bb"), Color("8d989f"))
-	var h := 7.0 + level * 1.6
-	block(ci, w, Vector2(6.4, 6.4), 1, h, Color("e9eef2"), Color("6fa3bf"), Color("42708e"))
-	for f in range(1, int(h / 2.2)):
-		var y := 1.0 + f * 2.2
-		var a := Iso.at(w + Vector2(-6.4, 6.4), y)
-		var b := Iso.at(w + Vector2(6.4, 6.4), y)
-		var c := Iso.at(w + Vector2(6.4, -6.4), y)
-		ci.draw_polyline(PackedVector2Array([a, b, c]), Color("dfeaf0"), 0.35)
-	block(ci, w, Vector2(4.2, 4.2), h, h + 0.6, Color(on, 1).lightened(0.35), Color("d5dde2"), Color("b2bec6"))
-	block(ci, w, Vector2(1.9, 1.9), h + 0.6, h + 6.5, Color("5a7183"), Color("33475a"), Color("22323f"))
-	for i in 4:
-		var y := h + 1.8 + i * 1.2
-		ci.draw_line(Iso.at(w + Vector2(-1.5, 1.95), y), Iso.at(w + Vector2(1.5, 1.95), y), on, 0.35)
+	ellipse(ci, Iso.at(w), 17.0, Color(on, 0.2))
+	ellipse(ci, Iso.at(w), 17.0, Color(on, 0.8), 0.6)
+	Sprites.draw(ci, "hub%d" % clampi(level, 1, 3), Iso.at(w), 0.95)
 
 
-static func pop(ci: CanvasItem, w: Vector2, level: int, on: Color) -> void:
-	ellipse(ci, Iso.at(w), 10.0, Color(on, 0.16))
-	ellipse(ci, Iso.at(w), 10.0, Color(on, 0.65), 0.45)
-	var h := 5.0 + level
-	block(ci, w, Vector2(4.6, 3.4), 0, h, Color("e3e8ec"), Color("b7c3cc"), Color("8fa0ad"))
-	block(ci, w, Vector2(3.2, 2.2), h, h + 0.5, Color(on, 1).lightened(0.3), Color("cdd6dc"), Color("aab6be"))
-	ci.draw_line(Iso.at(w + Vector2(-3.8, 3.45), h * 0.6), Iso.at(w + Vector2(3.8, 3.45), h * 0.6), on, 0.6)
-	ci.draw_line(Iso.at(w, h), Iso.at(w, h + 7), Color("44525e"), 0.4)
-	ci.draw_circle(Iso.at(w, h + 7), 0.7, on)
+static func pop(ci: CanvasItem, w: Vector2, _level: int, on: Color) -> void:
+	ellipse(ci, Iso.at(w), 10.5, Color(on, 0.2))
+	ellipse(ci, Iso.at(w), 10.5, Color(on, 0.75), 0.5)
+	Sprites.draw(ci, "pop", Iso.at(w), 0.95)
+	ci.draw_circle(Iso.at(w + Vector2(2.47, -0.57), 11.6), 0.5, on, true, -1.0, true)
 
 
 static func splitter(ci: CanvasItem, w: Vector2, on: Color, big: bool) -> void:
-	# Mufa kopulkowa na slupie: czarna oslona, pierscien w kolorze sygnalu i zapas kabla.
-	ci.draw_line(Iso.at(w), Iso.at(w, 9.0), Color("70543d"), 0.6)
-	var c := Iso.at(w, 5.4) + Vector2(-0.9, 0.5)
-	var k := 1.2 if big else 1.0
-	ellipse(ci, c, 3.0 * k, Color(on, 0.22))
-	ci.draw_arc(c + Vector2(0.2, 2.6), 1.15, 0.0, TAU, 20, on, 0.35, true)
-	ci.draw_arc(c + Vector2(0.45, 2.75), 0.95, 0.0, TAU, 20, on.darkened(0.25), 0.3, true)
-	var body := Color("2a2f34")
-	ci.draw_rect(Rect2(c + Vector2(-0.85, -1.9) * k, Vector2(1.7, 2.6) * k), body)
-	ci.draw_circle(c + Vector2(0, -1.9) * k, 0.85 * k, body, true, -1.0, true)
-	ci.draw_rect(Rect2(c + Vector2(-0.45, -2.0) * k, Vector2(0.3, 2.4) * k), Color("59636c"))
-	ci.draw_rect(Rect2(c + Vector2(-1.15, 0.6) * k, Vector2(2.3, 0.7) * k), Color("1a1d20"))
-	ci.draw_rect(Rect2(c + Vector2(-0.95, 0.15) * k, Vector2(1.9, 0.45) * k), on)
+	# Mufa kopulkowa na slupie. Pierscien na oslonie i plama na ziemi pokazuja stan sygnalu.
+	ellipse(ci, Iso.at(w), 2.6, Color(on, 0.3))
+	ellipse(ci, Iso.at(w), 2.6, Color(on, 0.85), 0.3)
+	Sprites.draw(ci, "m16" if big else "m8", Iso.at(w))
+	var k := 3.2 if big else 2.6
+	var c := Iso.at(w + Vector2(0.1, 0.75), (4.7 if big else 5.0) + 0.09 * k)
+	var p := PackedVector2Array()
+	for i in 17:
+		var a := PI * i / 16.0
+		p.append(c + Vector2(cos(a), sin(a) * 0.577) * 0.285 * k)
+	ci.draw_polyline(p, on, 0.075 * k, true)
 
 
-static func van(ci: CanvasItem, w: Vector2, dir: Vector2, col: Color, scale := 1.0) -> void:
-	var u := dir.normalized() if dir.length_squared() > 0.0 else Vector2.RIGHT
-	ellipse(ci, Iso.at(w), 4.4 * scale, Color(0, 0, 0, 0.18))
-	var dark := col.darkened(0.3)
-	var front := w + u * 2.3 * scale
-	var back := w - u * 0.9 * scale
-	var parts := [
-		func() -> void: block(ci, back, Vector2(2.6, 1.55) * scale, 0.5 * scale, 4.0 * scale, col.lightened(0.18), col, dark, u),
-		func() -> void:
-			block(ci, front, Vector2(1.1, 1.5) * scale, 0.5 * scale, 1.9 * scale, col, col, dark, u)
-			block(ci, front - u * 0.35 * scale, Vector2(0.7, 1.4) * scale, 1.9 * scale, 3.2 * scale, col.lightened(0.1), Color("3c5870"), Color("2a4053"), u),
-	]
-	if u.x + u.y < 0.0:
-		parts.reverse()
-	for p in parts:
-		p.call()
-	ci.draw_circle(Iso.at(back, 4.5 * scale), 0.5 * scale, Color("ffb52e"))
+static func van(ci: CanvasItem, w: Vector2, dir: Vector2, model: String, scale := 1.0) -> void:
+	Sprites.draw(ci, "%s_%d" % [model, posmod(roundi(-dir.angle() / (TAU / 16.0)), 16)], Iso.at(w), scale * 1.25)
 
 
 static func excavator(ci: CanvasItem, w: Vector2, t: float) -> void:

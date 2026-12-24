@@ -9,6 +9,9 @@
 - **Mufa:** wisi tylko na istniejącym słupie. Gracz wybiera splitter 1:8 albo 1:16 i może go później wymienić.
 - **Blok:** jeden kabel do piwnicy, szafa serwerowa (8, 16, 32 porty…), mieszkania podłączane po kolei. Druga linia jest zapasowa.
 - **Firmy i zakłady:** zwykły cennik plus 23% VAT.
+- **Słupy:** OpenStreetMap, BDOT10k (linie średniego napięcia, transformatory) i słupy znalezione po cieniach na ortofotomapie, zebrane w `tools/data/slupy.json` (skopiować do katalogu źródłowego przed `build_map.py`). Reszta przy drogach jest przybliżona.
+- **Dachy i drzewa:** `tools/read_photos.py` czyta je z arkuszy ortofotomapy.
+- **Grafika:** `tools/art/atlas.py` renderuje modele w Blenderze (`pip install bpy`), `tools/art/pack.py` składa je w `data/art/atlas.png`. Gra dobiera model do prostokąta budynku w `view/sprites.gd`, a kolor dachu i ścian nakłada `view/map.gdshader`.
 - **Budynki:** funkcje z ewidencji (EGiB), usługi z OpenStreetMap, poprawki potwierdzone przez mieszkańca w `tools/build_map.py`.
 - **Trasy:** po słupach (tanie, wrażliwe na wiatr i śnieg) albo w ziemi (drogie, wrażliwe na koparki). Wzdłuż dróg publicznych bez pytania. Przez prywatną działkę potrzebna jest zgoda.
 - **Odmowa:** ponowna prośba po czasie, odszkodowanie, darmowy internet na 6 miesięcy albo obejście. Filtr **Zgody** koloruje działki: zielony to zgoda, czerwony odmowa, a na planowanej trasie żółty oznacza, że trzeba zapytać.

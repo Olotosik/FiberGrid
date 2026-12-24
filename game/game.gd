@@ -167,6 +167,7 @@ func begin(mode: int, company: String) -> void:
 		sim.start_new(mode, company)
 	net = NetworkView.new()
 	add_child(net)
+	net.map_material = view.material_map
 	net.setup(sim, map)
 	markers.sim = sim
 	for i in map.regions.size():

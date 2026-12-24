@@ -1,5 +1,16 @@
 [
   {
+    "id": 6,
+    "date": "24 grudnia 2026",
+    "title": "Nowa grafika",
+    "items": [
+      "Domy, stodoły, drzewa, HUB, POP, mufa, słupy i busy ekip mają nowy wygląd z Blendera, z cieniami.",
+      "Dachy w Skołyszynie i okolicy mają kolory z prawdziwych zdjęć lotniczych.",
+      "Drzewa stoją tam, gdzie naprawdę rosną. Jesienią każde żółknie trochę inaczej.",
+      "Prawdziwych słupów jest prawie dwa razy więcej niż przedtem. Część przybliżonych słupów zniknęła lub zmieniła miejsce, ale Twoja sieć zostaje."
+    ]
+  },
+  {
     "id": 5,
     "date": "24 grudnia 2026",
     "title": "Poprawki",

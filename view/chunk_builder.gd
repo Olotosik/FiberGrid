@@ -3,6 +3,7 @@ extends RefCounted
 
 const Iso := preload("res://view/iso.gd")
 const MapData := preload("res://world/map_data.gd")
+const Sprites := preload("res://view/sprites.gd")
 
 const AREA_COLOR := [Color("e2dc9c"), Color("b9d38a"), Color("a9cd7c"), Color("c9c9c6"), Color("7fb069"),
 	Color("5fb3dc"), Color("9ed07a"), Color("c98263"), Color("6fb84e")]
@@ -54,6 +55,21 @@ func tri(a: Vector2, b: Vector2, c: Vector2, col: Color, uv := Vector2.ZERO) -> 
 	for i in 3:
 		cols.append(col)
 		uvs.append(uv)
+
+
+## Obrazek z atlasu. Punkt "at" to srodek podstawy modelu w ukladzie sceny.
+func sprite(name: String, at: Vector2, scale: float, tint: Color, wall := 0) -> void:
+	var s: Array = Sprites.table[name]
+	var p: Vector2 = at + s[1] * scale - _origin
+	var e: Vector2 = p + s[2] * scale
+	var r: Rect2 = s[0]
+	var u := Vector2(2, 0) + r.position / Sprites.size
+	var v := Vector2(2, 0) + r.end / Sprites.size
+	verts.append_array([p, Vector2(e.x, p.y), e, p, e, Vector2(p.x, e.y)])
+	uvs.append_array([u, Vector2(v.x, u.y), v, u, v, Vector2(u.x, v.y)])
+	tint.a = wall / 7.0
+	for i in 6:
+		cols.append(tint)
 
 
 func quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color, uv := Vector2.ZERO) -> void:
@@ -241,8 +257,25 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 		hw = 2.3
 	elif kind == -1:
 		wall = wall.darkened(0.12)
+	# Prawdziwy kolor dachu ze zdjecia lotniczego.
+	var photo := int(b[5]) if b.size() > 5 else -1
+	if photo >= 0:
+		roof = Color8(photo >> 16, (photo >> 8) & 255, photo & 255)
 	var gable: bool = b[3].size() == 8
 	var base := MapData.to_points(b[3]) if gable else pts
+	if gable:
+		var model := Sprites.building(kind, lv, base)
+		if not model.is_empty():
+			sprite(model[0], Iso.at((base[0] + base[2]) * 0.5), model[1], roof, (id / 3) % 8)
+			return
+	# Cien na ziemi pada w te sama strone, co na obrazkach z Blendera.
+	var cast := Vector2(0.62, -0.28) * hw
+	var outline := base.duplicate()
+	for p in base:
+		outline.append(p + cast)
+	var hull := Geometry2D.convex_hull(outline)
+	hull.remove_at(hull.size() - 1)
+	poly(Iso.path(hull), Color(0.1, 0.14, 0.05, 0.42))
 	var area := 0.0
 	for i in base.size():
 		area += base[i].cross(base[(i + 1) % base.size()])
@@ -268,6 +301,8 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 	else:
 		var top := Iso.path(base, hw)
 		var rc := Color("8d9298") if kind in [1, 2, 4] else (Color("a7b0b6") if kind == 3 else roof.lightened(0.05))
+		if photo >= 0:
+			rc = roof
 		poly(top, rc, Vector2(0.9, 0))
 		for i in top.size():
 			var a := top[i]
@@ -335,43 +370,23 @@ func _gable(r: PackedVector2Array, hw: float, wall: Color, roof: Color, kind: in
 		tri(t + Vector2(-2.1, -9), t + Vector2(2.1, -9), t + Vector2(0, -19), Color("4a5560"), Vector2(0.6, 0))
 
 
-func _blob(c: Vector2, r: float, col: Color, uv: Vector2) -> void:
-	var prev := c + Vector2(r, 0)
-	for i in range(1, 8):
-		var a := TAU * i / 7.0
-		var p := c + Vector2(cos(a), sin(a) * 0.92) * r
-		tri(c, prev, p, col, uv)
-		prev = p
-
-
 func _tree(p: Vector2, type: int) -> void:
-	var c := Iso.at(p)
 	var h := fposmod(p.x * 7.13 + p.y * 3.7, 1.0)
 	var s := 0.8 + 0.5 * h
-	var sh := Color(0.1, 0.2, 0.08, 0.2)
-	quad(c + Vector2(-2.2, 0) * s, c + Vector2(0.6, -1.1) * s, c + Vector2(3.4, 0) * s, c + Vector2(0.6, 1.1) * s, sh)
+	if type >= 10:
+		s = clampf(int(type / 10) * 0.1, 0.55, 1.5)
+		type = type % 10
+	var pick := int(h * 97.0)
+	var tint := Color(0.86, 0.9, 0.8).lerp(Color(1.0, 0.97, 0.86), h)
 	if type == 1:
-		var g := Color("3f7f55").lerp(Color("2f6b4c"), h)
-		quad(c + Vector2(-0.35, 0), c + Vector2(0.35, 0), c + Vector2(0.35, -1.6), c + Vector2(-0.35, -1.6), Color("6f4e37"))
-		for i in 3:
-			var y := -1.2 - i * 2.5 * s
-			var w := (2.7 - i * 0.7) * s
-			tri(c + Vector2(-w, y), c + Vector2(0, y + 0.5), c + Vector2(0, y - 4.0 * s), g.lightened(0.1 + 0.04 * i), Vector2(0.75, 0))
-			tri(c + Vector2(0, y + 0.5), c + Vector2(w, y), c + Vector2(0, y - 4.0 * s), g.darkened(0.1), Vector2(0.5, 0))
-		return
-	if type == 2:
-		s *= 0.62
-	var g := Color("6fa845").lerp(Color("4f9147"), h)
-	quad(c + Vector2(-0.4, 0) * s, c + Vector2(0.4, 0) * s, c + Vector2(0.35, -3.4) * s, c + Vector2(-0.35, -3.4) * s, Color("7a573c"))
-	_blob(c + Vector2(0.5, -4.8) * s, 3.0 * s, g.darkened(0.16), Vector2(0.45, 1))
-	_blob(c + Vector2(-0.6, -5.7) * s, 2.5 * s, g, Vector2(0.6, 1))
-	_blob(c + Vector2(-1.0, -6.6) * s, 1.4 * s, g.lightened(0.13), Vector2(0.8, 1))
+		sprite("c%d" % (pick % 2), Iso.at(p), s * 0.95, tint)
+	elif type == 2:
+		sprite("o%d" % (pick % 2), Iso.at(p), s, tint)
+	elif s < 0.7:
+		sprite("k%d" % (pick % 2), Iso.at(p), s * 1.5, tint)
+	else:
+		sprite("t%d" % (pick % 4), Iso.at(p), s * 0.95, tint)
 
 
 func _pole(p: Vector2) -> void:
-	pole_shape(self, Iso.at(p))
-
-
-static func pole_shape(t: RefCounted, c: Vector2) -> void:
-	t.quad(c + Vector2(-0.3, 0), c + Vector2(0.3, 0), c + Vector2(0.2, -8.4), c + Vector2(-0.2, -8.4), Color("70543d"), Vector2.ZERO)
-	t.quad(c + Vector2(-1.3, -7.2), c + Vector2(1.3, -7.9), c + Vector2(1.3, -7.6), c + Vector2(-1.3, -6.9), Color("5d4431"), Vector2(0.5, 0))
+	sprite("pd" if int(p.x + p.y) % 3 else "pb", Iso.at(p), 1.0, Color.WHITE)

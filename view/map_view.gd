@@ -3,6 +3,7 @@ extends Node2D
 
 const Iso := preload("res://view/iso.gd")
 const Builder := preload("res://view/chunk_builder.gd")
+const Sprites := preload("res://view/sprites.gd")
 const MapData := preload("res://world/map_data.gd")
 const OBJECT_ZOOM := 0.75
 const MAX_LOADED := 90
@@ -34,6 +35,9 @@ var route_medium := 0
 func setup(m: MapData) -> void:
 	map = m
 	material_map.shader = preload("res://view/map.gdshader")
+	Sprites.load_table()
+	material_map.set_shader_parameter("atlas", Sprites.ATLAS)
+	material_map.set_shader_parameter("mask", Sprites.MASK)
 	for n in [_ground, _consent, _objects, _fog]:
 		add_child(n)
 	_consent.draw.connect(_draw_consents)

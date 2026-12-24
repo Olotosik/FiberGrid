@@ -279,6 +279,9 @@ FIX_BLOCK = [((21.33382, 49.75209), {"levels": 4, "flats": 12})]
 FIX_NOT_BLOCK = {"405666810"}
 FIX_POI = [((21.33843, 49.74964), 2, "Market budowlany"), ((21.33477, 49.74649), 4, "Ośrodek zdrowia")]
 
+# Budynki z ewidencji, ktorych na zdjeciu lotniczym z 2024 roku juz nie ma.
+FIX_GONE = [(21.335013, 49.748513), (21.334849, 49.74747)]
+
 # Uslugi i instytucje z OSM: (punkt, rodzaj odbiorcy, etykieta, waga etykiety).
 POI_KIND = {"place_of_worship": (5, "Kościół", 3), "school": (4, "Szkoła", 3), "kindergarten": (4, "Przedszkole", 2),
             "police": (4, "Policja", 2), "townhall": (4, "Urząd", 3), "community_centre": (4, "Dom kultury", 2),
@@ -373,6 +376,31 @@ KIND = {"apartments": 1, "retail": 2, "commercial": 2, "office": 2, "kiosk": 2, 
         "school": 4, "kindergarten": 4, "hospital": 4, "civic": 4, "public": 4, "fire_station": 4, "police": 4,
         "train_station": 4, "church": 5}
 B = []
+# Kolory dachow i drzewa odczytane ze zdjec lotniczych (tools/read_photos.py).
+PHOTO = {"roofs": {}, "trees": [], "covers": []}
+if os.path.exists(os.path.join(SRC, "photos.json")):
+    PHOTO = json.load(open(os.path.join(SRC, "photos.json")))
+photo_area = unary_union([Polygon(c) for c in PHOTO["covers"]]) if PHOTO["covers"] else Polygon()
+roof_pts = [tuple(map(float, k.split(","))) for k in PHOTO["roofs"]]
+roof_col = list(PHOTO["roofs"].values())
+roof_tree = STRtree([Point(p) for p in roof_pts]) if roof_pts else None
+
+
+def roof_color(g):
+    """Kolor dachu jako liczba RGB albo -1. Wzmacnia barwe, bo zdjecia sa zamglone."""
+    if roof_tree is None:
+        return -1
+    i = roof_tree.query(g.centroid, predicate="dwithin", distance=3.0)
+    if not len(i):
+        return -1
+    j = min(i, key=lambda q: g.centroid.distance(Point(roof_pts[q])))
+    c = np.array(roof_col[j], float)
+    m = c.mean()
+    c = (m + (c - m) * 1.75) * 0.80
+    r_, g_, b_ = (int(max(28, min(235, v))) for v in c)
+    return r_ * 65536 + g_ * 256 + b_
+
+
 covered = []
 for w, (n, t) in W.items():
     b = t.get("building")
@@ -401,6 +429,8 @@ for typ, g in EG:
     B.append([2000000000 + round(g.centroid.x * 10) * 61200 + round(g.centroid.y * 10), g, typ, {}])
     extra += 1
 print("budynkow", len(B), "w tym tylko z ewidencji", extra)
+gone = [Point(xy(*ll)) for ll in FIX_GONE]
+B = [b for b in B if not any(b[1].contains(p) or b[1].centroid.distance(p) < 4 for p in gone)]
 blocks = [(Point(xy(*ll)), v) for ll, v in FIX_BLOCK]
 clients = []
 cnt = collections.Counter()
@@ -444,7 +474,7 @@ for w, g, typ, t in B:
         shape = dm(rc)
         if len(shape) != 8:
             shape = []
-    chunks[c]["b"].append([w, kind, lv, shape, dm(co)])
+    chunks[c]["b"].append([w, kind, lv, shape, dm(co), roof_color(g)])
     if kind >= 0:
         hit = ptree.query(cen, predicate="within")
         pi = int(hit[0]) if len(hit) else -1
@@ -470,6 +500,11 @@ def free(p):
         not len(wtree.query(p, predicate="within"))
 
 
+for x, y, typ, size in PHOTO["trees"]:
+    p = Point(x, y)
+    if WORLD.contains(p) and free(p):
+        # Rodzaj + 10 * wielkosc: 0 lisciaste, 1 iglaste.
+        chunks[(int(x // CH), int(y // CH))]["t"] += [round(x * 10), round(y * 10), typ + 10 * round(size * 10)]
 nt = 0
 for cx in range(NX):
     for cy in range(NY):
@@ -480,7 +515,7 @@ for cx in range(NX):
             b = q.bounds
             for _ in range(k):
                 p = Point(rnd.uniform(b[0], b[2]), rnd.uniform(b[1], b[3]))
-                if q.contains(p) and free(p):
+                if q.contains(p) and not photo_area.contains(p) and free(p):
                     out += [round(p.x * 10), round(p.y * 10), rnd.choice((0, 0, 1))]
         for q in orchard_c.get(c, []):
             b = q.bounds
@@ -489,7 +524,7 @@ for cx in range(NX):
                 y = b[1] + 4
                 while y < b[3]:
                     p = Point(x, y)
-                    if q.contains(p) and free(p):
+                    if q.contains(p) and not photo_area.contains(p) and free(p):
                         out += [round(x * 10), round(y * 10), 2]
                     y += 9
                 x += 9
@@ -501,14 +536,27 @@ for w, g, typ, t in B:
     for _ in range(4):
         c = g.centroid
         p = Point(c.x + rnd.uniform(-26, 26), c.y + rnd.uniform(-26, 26))
-        if pp.buffer(-1.5).contains(p) and free(p) and WORLD.contains(p):
+        if pp.buffer(-1.5).contains(p) and not photo_area.contains(p) and free(p) and WORLD.contains(p):
             chunks[(int(p.x // CH), int(p.y // CH))]["t"] += [round(p.x * 10), round(p.y * 10), rnd.choice((0, 1, 2, 0))]
 print("drzew", sum(len(c["t"]) for c in chunks.values()) // 3)
 
 # ---------- slupy i graf drog ----------
 print("slupy")
 poles = [xy(*n[:2]) for n in N.values() if n[2].get("power") == "pole"]
-poles = [p for p in poles if 0 < p[0] < WX and 0 < p[1] < WY]
+# slupy.json: linie sredniego napiecia i transformatory z BDOT10k oraz slupy znalezione po cieniach na ortofotomapie.
+if os.path.exists(os.path.join(SRC, "slupy.json")):
+    poles += [xy(a, b) for a, b, _ in json.load(open(os.path.join(SRC, "slupy.json")))]
+_uniq = []
+_grid = collections.defaultdict(list)
+for p in poles:
+    if not (0 < p[0] < WX and 0 < p[1] < WY):
+        continue
+    k = (int(p[0] // 5), int(p[1] // 5))
+    if any(math.hypot(p[0] - q[0], p[1] - q[1]) < 4.5 for i in (-1, 0, 1) for j in (-1, 0, 1) for q in _grid[(k[0] + i, k[1] + j)]):
+        continue
+    _grid[k].append(p)
+    _uniq.append(p)
+poles = _uniq
 real_tree = STRtree([Point(p) for p in poles])
 cl_tree = STRtree([Point(c[1] / 10, c[2] / 10) for c in clients])
 for x, y in poles:

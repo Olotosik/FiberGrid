@@ -1,0 +1,77 @@
+extends RefCounted
+## Obrazki modeli z Blendera: jeden atlas, tabela wycinkow i pomocnicze rysowanie.
+
+const ATLAS := preload("res://data/art/atlas.png")
+const MASK := preload("res://data/art/mask.png")
+const HOUSE_L := [9.1, 11.0, 14.6]
+const HOUSE_W := 8.4
+const BARN_L := [9.0, 12.0, 17.0]
+const BARN_W := 8.0
+const SHED_L := [5.6, 8.4]
+const SHED_W := 5.0
+const ANGLES := 16
+
+static var table: Dictionary = {}
+static var size := Vector2.ONE
+
+
+## Wywolac raz z watku glownego, zanim ruszy budowanie kafli.
+static func load_table() -> void:
+	if not table.is_empty():
+		return
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/art/atlas.json"))
+	size = Vector2(d.size[0], d.size[1])
+	var t := {}
+	for k in d.s:
+		var v: Array = d.s[k]
+		# Wycinek w pikselach, przesuniecie i rozmiar w metrach gry.
+		t[k] = [Rect2(v[0], v[1], v[2], v[3]), Vector2(v[4], v[5]), Vector2(v[2], v[3]) / float(v[6])]
+	table = t
+
+
+static func draw(ci: CanvasItem, name: String, at: Vector2, scale := 1.0, tint := Color.WHITE) -> void:
+	load_table()
+	var s: Array = table[name]
+	ci.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	ci.draw_texture_rect_region(ATLAS, Rect2(at + s[1] * scale, s[2] * scale), s[0], tint)
+
+
+## Dobiera model do prostokata budynku: [nazwa, skala] albo [] gdy zaden nie pasuje.
+static func building(kind: int, floors: int, r: PackedVector2Array) -> Array:
+	var e := r[1] - r[0]
+	var l := e.length()
+	var w := r[1].distance_to(r[2])
+	if l < w:
+		e = r[2] - r[1]
+		var t := l
+		l = w
+		w = t
+	if w < 1.5:
+		return []
+	var area := l * w
+	var prefix := "s"
+	var lens: Array = SHED_L
+	var width := SHED_W
+	if kind == 0:
+		if area > 300.0 or floors > 2:
+			return []
+		prefix = "h2" if floors == 2 else "h1"
+		lens = HOUSE_L
+		width = HOUSE_W
+	elif kind == -2 or kind == -1 and area > 70.0:
+		if area > 420.0:
+			return []
+		prefix = "b"
+		lens = BARN_L
+		width = BARN_W
+	elif kind != -1 and kind != -3 or area > 120.0:
+		return []
+	var ratio := l / w
+	var best := 0
+	for i in lens.size():
+		if absf(log(lens[i] / width / ratio)) < absf(log(lens[best] / width / ratio)):
+			best = i
+	if absf(log(lens[best] / width / ratio)) > 0.4:
+		return []
+	var a := fposmod(atan2(-e.y, e.x) + PI * 0.25, PI)
+	return ["%s%d_%d" % [prefix, best, mini(int(a / PI * ANGLES), ANGLES - 1)], sqrt(area / (lens[best] * width))]

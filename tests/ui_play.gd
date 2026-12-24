@@ -221,7 +221,9 @@ func _initialize() -> void:
 	await shot("20_blok_kabel")
 	if g.dialogs.kind == "route":
 		await consents_and_build(true)
-	for t in 40:
+	for t in 160:
+		if g.sim.subscribers.has(blok):
+			break
 		await sim_run(5)
 		for x in g.sim.incidents.active.keys():
 			g.sim.incidents.dispatch(x)
@@ -314,6 +316,10 @@ func _initialize() -> void:
 	for e in g.sim.graph.edges.values():
 		if e.state == 1 and g.sim.graph.nodes[e.a].kind == 0 and g.sim.graph.nodes[e.b].clients > 0 and e.b == splits[0].id:
 			target = e.id
+	if target == 0:
+		for e in g.sim.graph.edges.values():
+			if e.state == 1 and not e.standby and splits[0].id in [e.a, e.b] and g.sim.graph.nodes[e.b].kind != 4:
+				target = e.id
 	g.dialogs.close()
 	var inc: Dictionary = g.sim.incidents.start_cut(target, "excavator")
 	ok(g.dialogs.kind == "incident", "okno awarii otwarte samo")

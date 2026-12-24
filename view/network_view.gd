@@ -12,7 +12,7 @@ const TINT := {
 	"bad": Color(1.0, 0.25, 0.22), "cut": Color(1.0, 0.18, 0.2), "dark": Color(0.72, 0.2, 0.24),
 	"standby": Color(0.95, 0.75, 0.3, 0.6), "building": Color(1.0, 0.86, 0.35),
 }
-const CREW_COLOR := {"aerial": Color("2f9fd8"), "ground": Color("e8a02c"), "service": Color("f2f2ee")}
+const CREW_VAN := {"aerial": "vc", "ground": "va", "service": "vb"}
 
 var sim: RefCounted
 var map: RefCounted
@@ -25,6 +25,8 @@ var _devices := Node2D.new()
 var _actors := Node2D.new()
 var _zoom := 1.0
 var _time := 0.0
+## Material mapy: slupy stawiane przez gracza wygladaja jak te z mapy.
+var map_material: ShaderMaterial
 var ghost := {}
 ## Podswietlone slupy przy wieszaniu mufy: Array [pozycja].
 var pole_marks: Array = []
@@ -152,8 +154,10 @@ func _make_edge(e: Dictionary) -> void:
 		if not own.is_empty():
 			var bld := Builder.new()
 			for p in own:
-				Builder.pole_shape(bld, Iso.at(p))
-			nodes.append(_mesh_node(bld._take(), _poles))
+				bld.sprite("pd", Iso.at(p), 1.0, Color.WHITE)
+			var poles := _mesh_node(bld._take(), _poles)
+			poles.material = map_material
+			nodes.append(poles)
 	else:
 		pts = Iso.path(e.path)
 		var bld := Builder.new()
@@ -273,4 +277,4 @@ func _draw_actors() -> void:
 		var want: float = m.dir.angle()
 		var now: float = lerp_angle(_angles.get(c.id, want), want, 1.0 - exp(-_delta * 9.0))
 		_angles[c.id] = now
-		Shapes.van(_actors, m.pos, Vector2.from_angle(now), CREW_COLOR[c.type], s)
+		Shapes.van(_actors, m.pos, Vector2.from_angle(now), CREW_VAN[c.type], s)
