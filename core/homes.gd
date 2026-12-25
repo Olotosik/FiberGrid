@@ -28,7 +28,7 @@ func tick(dt: float, sim: RefCounted) -> void:
 		return
 	_wait -= dt
 	if _wait <= 0.0:
-		_wait = B.HOME_EVERY_S * rng.randf_range(0.8, 1.2)
+		_wait = B.HOME_EVERY_S * rng.randf_range(8.0 / 9.0, 10.0 / 9.0)
 		begin(pick(sim), sim)
 
 

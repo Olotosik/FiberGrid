@@ -905,7 +905,12 @@ func test_new_homes() -> void:
 		s.homes.tick(1.0, s)
 		s.time_s += 1.0
 	var made: int = s.homes.sites.size() - before
-	ok(made >= 5 and made <= 11, "nowe domy są rzadkie: %d na 20 miesięcy" % made)
+	ok(made >= 4 and made <= 7, "nowe domy są rzadkie: %d na 20 miesięcy" % made)
+	var starts: Array = s.homes.sites.values()
+	starts.sort()
+	for i in range(2, starts.size()):
+		var gap: float = starts[i] - starts[i - 1]
+		ok(gap >= 479.0 and gap <= 601.0, "przerwa między budowami 8-10 minut: %d s" % int(gap))
 	for l in s.homes.sites:
 		ok(map.lots[l].region in s.unlocked, "budowa tylko w odblokowanym obszarze")
 	new_sim(B.Mode.CALM)
