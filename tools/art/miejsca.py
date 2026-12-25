@@ -268,6 +268,65 @@ def trybuna(b, env):
     return s.g
 
 
+def dom296(b, env):
+    """Dom ze zdjec od wlasciciela: kremowy tynk, brazowe okna, czerwony cokol, granitowe schody od wschodu."""
+    s = Loc(b, env); m = s.mat
+    tynk = m('kremt', 'e8d3a6', .9, 0, 0, .03, 4); cok = m('cokolcz', '9c4a4a', .9, 0, 0, .3, 5, .5); br = m('braz', '3f2721', .5); jas = m('opaska', 'efe6cf', .85); gr = m('granit', 'b9b5b8', .7, 0, 0, .18, 14); cz = m('czarny', '26282b', .5)
+    a, c = 5.42, 5.07
+    f = s.bryla(-a, -c, a, c, 'hip', [9.6, 6.6, 5.07], tynk, o=.75)
+    s.box(-a-.07, -c-.07, a+.07, c+.07, 0, .75, cok)
+    for x, y in ((a+.07, -c-.07), (a+.07, c+.07), (-a-.07, c+.07)): s.box(x-.35 if x > 0 else x, y if y < 0 else y-.35, x if x > 0 else x+.35, y+.35 if y < 0 else y, 0, 1.15, cok)
+
+    def okno(side, e, t, z, w=1.35, h=1.4):
+        s.okno(side, e, t, z-.12, w+.34, h+.26, jas, False, .04); s.okno(side, e, t, z-.03, w+.08, h+.06, br, False, .07); s.okno(side, e, t, z+.03, w-.06, h-.26, s.szyba, False, .1); s.okno(side, e, t, z, .09, h-.2, br, False, .13)
+    okno('x', a, -.1, 1.25); okno('x', a, -.1, 4.15)
+    for x in (-2.6, 2.6):
+        okno('y', c, x, 1.25); okno('y', c, x, 4.15)
+    # Drzwi, schody i daszek od wschodu, blisko polnocnego rogu.
+    y = -2.7
+    s.okno('x', a, y, 1.42, 1.3, 2.3, jas, False, .04); s.okno('x', a, y, 1.42, 1.0, 2.1, br, False, .08); s.okno('x', a, y+.12, 1.65, .16, 1.6, s.szyba, False, .1)
+    s.box(a, y-.95, a+1.1, y+.95, 1.25, 1.42, gr)
+    for i in range(8): s.box(a+1.0+i*.29, y-.8, a+1.32+i*.29, y+.8, 0, 1.42-(i+1)*.158, gr)
+    for q in (-.88, .88):
+        s.tri([(a+1.05, y+q-.03, 2.4), (a+3.4, y+q-.03, 1.05), (a+3.4, y+q+.03, 1.05), (a+1.05, y+q+.03, 2.4)], s.stal, .07); s.box(a+.05, y+q-.03, a+1.05, y+q+.03, 2.34, 2.4, s.stal)
+        for k in range(3): s.tri([(a+1.05, y+q-.015, 2.15-k*.25), (a+3.4, y+q-.015, .8-k*.25), (a+3.4, y+q+.015, .8-k*.25), (a+1.05, y+q+.015, 2.15-k*.25)], s.stal, .03)
+        for x, z0, z1 in ((a+.1, 1.42, 2.4), (a+1.05, 1.4, 2.4), (a+2.2, .7, 1.75), (a+3.35, 0, 1.08)): s.box(x-.03, y+q-.03, x+.03, y+q+.03, z0, z1, s.stal)
+    s.poly([(a, y-1.5), (a+1.5, y-1.5), (a+1.5, y+1.5), (a, y+1.5)], lambda x, y_: 3.95-(x-a)*.12, lambda x, y_: 4.3-(x-a)*.24, s.dach)
+    s.box(a, y-1.45, a+1.42, y+1.45, 3.76, 3.86, cz)
+    # Rynny i rury spustowe.
+    for x, y_ in ((a+.06, -c+.25), (a+.06, c-.2), (-a+.2, c+.06)): s.box(x-.06, y_-.06, x+.06, y_+.06, 0, 6.5, cz)
+    # Piec okien dachowych: trzy od poludnia, po jednym od wschodu i zachodu.
+    def dachowe(x, y_, bok, w=.78, h=1.2):
+        for e, up, mm in ((.09, .13, br), (0, .17, s.szyba)):
+            u, v = w/2+e, h/2+e
+            q = [(x-u, y_-v), (x+u, y_-v), (x+u, y_+v), (x-u, y_+v)] if bok == 'y' else [(x-v, y_-u), (x+v, y_-u), (x+v, y_+u), (x-v, y_+u)]
+            s.tri([(X, Y, f(X, Y)+up) for X, Y in q], mm, .1)
+    dachowe(.45, 3.1, 'y'); dachowe(1.5, 3.1, 'y'); dachowe(-1.6, 2.4, 'y'); dachowe(3.2, .6, 'x'); dachowe(-3.3, -.2, 'x')
+    k = m('kominj', 'd8cdb6', .85, 0, 0, .05, 4)
+    for x, y_ in ((2.14, -.6), (-1.0, -2.4)): s.komin(x, y_, 7.6, 10.3, k, .38)
+    return s.g
+
+
+def garaz296(b, env):
+    s = Loc(b, env); t = s.mat('kremt', 'e8d3a6', .9, 0, 0, .03, 4); pv = s.mat('fotowolt', '1d2c4d', .15, .3); al = s.mat('stal', 'b9c0c6', .4, .6)
+    f = s.bryla(-4.34, -2.62, 4.34, 2.62, 'gx', [4.9, 3.1, 3.1, 0], t, o=.4); s.box(-4.4, -2.7, 4.4, 2.7, 0, .4, s.kamien)
+    for i in range(6):
+        for j in range(2):
+            x, y = -3.4+i*1.2, .35+j*1.1; q = [(x, y), (x+1.12, y), (x+1.12, y+1.02), (x, y+1.02)]
+            s.tri([(X, Y, f(X, Y)+.16) for X, Y in q], al, .06); s.tri([(X+(.04 if X == x else -.04), Y+(.04 if Y == y else -.04), f(X, Y)+.2) for X, Y in q], pv, .05)
+    s.okno('x', 4.34, 0, .05, 2.5, 2.2, s.mat('brama', '8a9299', .5, .2), False); s.okno('y', 2.62, -2, 1.1, 1.0, .9); s.okno('y', 2.62, 1.6, .05, .95, 2.1, s.drzwi, False)
+    return s.g
+
+
+def wiata296(b, env):
+    s = Loc(b, env); w = s.mat('drewno', '7a4b2c', .6, 0, 0, .15, 4)
+    s.bryla(-1.9, -2.3, 1.9, 2.3, 'gy', [3.6, 2.5, 2.5, 0], w, o=.45, z0=2.2)
+    for x in (-1.8, 0, 1.8):
+        for y in (-2.2, 2.2): s.box(x-.08, y-.08, x+.08, y+.08, 0, 2.3, w)
+    s.box(-1.85, -2.25, -1.75, 2.25, 0, 2.2, w); s.box(-1.85, -2.25, 1.85, -2.15, 0, 2.2, w); s.box(1.76, -2.2, 1.84, 2.2, 0, .95, w); s.box(-.9, -1.1, .9, 1.1, .68, .76, w)
+    return s.g
+
+
 def bramka(b, env):
     """Bramka pilkarska, slupki wzdluz x, siatka w strone -y."""
     s = Loc(b, env); w = s.mat('biel', 'fbfaf4', .5); si = s.mat('siatka', 'e4e8ea', .8); g = .09
