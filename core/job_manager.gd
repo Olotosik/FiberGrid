@@ -136,7 +136,7 @@ func _send(c: Dictionary, j: Dictionary) -> void:
 	c.state = "travel"
 	c.path = _travel_path(c.pos, j.pos)
 	c.t = 0.0
-	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, 1.5, 28.0) / Staff.drive(c.who)
+	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, B.CREW_DRIVE_MIN_S, B.CREW_DRIVE_MAX_S) / Staff.drive(c.who)
 	j.active = true
 	j.eta = c.dur + j.work / Staff.pace(c.who)
 
@@ -146,7 +146,7 @@ func _free_crew(c: Dictionary) -> void:
 	c.path = _travel_path(c.pos, base_pos)
 	c.state = "return"
 	c.t = 0.0
-	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, 1.5, 28.0)
+	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, B.CREW_DRIVE_MIN_S, B.CREW_DRIVE_MAX_S)
 
 
 func tick(dt: float) -> void:

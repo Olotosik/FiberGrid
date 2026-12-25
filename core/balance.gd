@@ -93,8 +93,11 @@ const CHURN_BELOW := 22.0
 const CREW_NAME := { "aerial": "Ekipa słupowa", "ground": "Ekipa ziemna", "service": "Ekipa serwisowa" }
 const CREW_HIRE_COST := { "aerial": 6000, "ground": 9000, "service": 7000 }
 const CREW_WAGE_MONTH := 40.0
-const CREW_SPEED_MPS := 32.0
-const JOB_TRAVEL_S := 8.0
+const CREW_SPEED_MPS := 24.0
+## Najdluzszy dojazd: dalej auto jedzie szybciej, zeby awaria nie czekala w nieskonczonosc.
+const CREW_DRIVE_MIN_S := 2.0
+const CREW_DRIVE_MAX_S := 38.0
+const JOB_TRAVEL_S := 11.0
 const CREW_MAX := 6
 ## Ekipa jest przeciazona, gdy na jednego pracownika czeka tyle zlecen (i co najmniej tyle razem).
 const CREW_BUSY_PER_WORKER := 2.0

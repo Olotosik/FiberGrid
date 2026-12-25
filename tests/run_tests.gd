@@ -629,7 +629,7 @@ func test_staff() -> void:
 	var c: Dictionary = s.jobs.crews[2]
 	c.who.trait = ""
 	var slow: Dictionary = s.jobs.add_job("service", "test", 1, s.jobs.base_pos, 100.0)
-	ok(is_equal_approx(slow.eta, 101.5), "praktykant pracuje w zwykłym tempie")
+	ok(is_equal_approx(slow.eta, 100.0 + B.CREW_DRIVE_MIN_S), "praktykant pracuje w zwykłym tempie")
 	s.jobs.cancel("test", 1)
 	var seen: Array = []
 	s.jobs.promoted.connect(func(x: Dictionary) -> void: seen.append(x.id))
@@ -640,7 +640,7 @@ func test_staff() -> void:
 	ok(Staff.level_of(c.who) == 2 and seen == [c.id] and c.who.jobs == 1, "zlecenie daje doświadczenie i awans")
 	c.who.exp = 1000.0
 	ok(is_equal_approx(Staff.pace(c.who), 1.48), "mistrz pracuje o 48% szybciej")
-	ok(is_equal_approx(s.jobs.add_job("service", "test", 3, s.jobs.base_pos, 148.0).eta, 101.5), "czas pracy skrócony")
+	ok(is_equal_approx(s.jobs.add_job("service", "test", 3, s.jobs.base_pos, 148.0).eta, 100.0 + B.CREW_DRIVE_MIN_S), "czas pracy skrócony")
 	ok(not s.dismiss(c.id), "nie da się zwolnić jedynego ani zajętego")
 	var t := reload(s)
 	ok(t.jobs.names() == s.jobs.names() and Staff.level_of(t.jobs.crews[2].who) == 5, "monterzy przeżywają zapis")
