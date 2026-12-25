@@ -562,8 +562,8 @@ func _initialize() -> void:
 	var free_at := Vector2.INF
 	var middle: Vector2 = g.screen_to_world(Vector2(520, 380))
 	for i in 600:
-		var q := middle + Vector2.from_angle(i * 2.4) * (i * 0.12)
-		if g.sim.pole_problem(q) == "" and g.sim.pole_parcels(q).is_empty() and g.map.nearest_pole(q, 14.0).is_empty() and g.planner.nearest_road(q, 9.0).is_empty():
+		var q := middle + Vector2.from_angle(i * 2.4) * (i * 0.2)
+		if g.sim.pole_problem(q) == "" and g.sim.pole_parcels(q).is_empty() and g.map.nearest_pole(q, 14.0).is_empty() and g.planner.nearest_road(q, 6.2).is_empty():
 			free_at = q
 			break
 	if free_at == Vector2.INF:
