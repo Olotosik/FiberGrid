@@ -9,8 +9,11 @@ files=sorted(glob.glob(os.path.join(H,'dane','*.json')))
 if os.environ.get('TEST'):files=files[:int(os.environ['TEST'])]
 ids={f:list(json.load(open(f))) for f in files};ALL=sum(map(len,ids.values()))
 def ready():return {n[:-6] for n in os.listdir(OUT) if n.endswith('_m.png')}
-N=int(os.environ.get('ILE') or min(6,max(1,(os.cpu_count() or 4)//2)))
+N=int(os.environ.get('ILE') or 3)
 have=ready();start=len(have);todo=[f for f in files if any(i not in have for i in ids[f])];run=[];t0=time.time();last=0
+for z in glob.glob(os.path.join(H,'arkusz_*')):
+    try:os.remove(z)
+    except OSError:pass
 print('>>> Domow:',ALL,' gotowe wczesniej:',start,' procesow:',N,flush=True)
 flags=getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0)
 while todo or run:

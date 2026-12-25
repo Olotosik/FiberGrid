@@ -196,13 +196,61 @@ def build(b,kind,floors,seed):
         if q[4]!='flat':
             al=q[2]>=q[3];x,y=q[0]+(q[2]*.45*R.choice((-1,1)) if al else .5),q[1]+(.5 if al else q[3]*.45*R.choice((-1,1)));z=rf(x,y);quad((x,y),(1,0),(0,1),.75,1.9,.65,z-.6,br);quad((x,y),(1,0),(0,1),.95,.14,.78,z+1.3,pl)
     return g
-def edge(path):
-    """Czy cos dotyka krawedzi obrazka (uciety cien albo dach)."""
-    import numpy as np
-    im=bpy.data.images.load(path);w,h=im.size;a=np.empty(w*h*4,np.float32);im.pixels.foreach_get(a);bpy.data.images.remove(im)
-    a=a.reshape(h,w,4)[...,3];return max(a[0].max(),a[-1].max(),a[:,0].max(),a[:,-1].max())>.09
+# --- wiele domow na jednym duzym obrazie ---
+import struct,zlib,time
+import numpy as np
+SIDE=3072;P=math.sqrt(2/3)/PX;SU,CU=math.sqrt(1/3),math.sqrt(2/3)
+def png(path,a):
+    """Zapis wycinka (wysokosc, szerokosc, 4), uint8, z filtrem Up."""
+    h,w=a.shape[:2];r=a.reshape(h,-1);d=r.copy();d[1:]=r[1:]-r[:-1]
+    raw=np.hstack([np.full((h,1),2,np.uint8),d]).tobytes()
+    c=lambda t,b:struct.pack('>I',len(b))+t+b+struct.pack('>I',zlib.crc32(t+b))
+    open(path+'.tmp','wb').write(b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+c(b'IDAT',zlib.compress(raw,5))+c(b'IEND',b''));os.replace(path+'.tmp',path)
+def shot(path):
+    """Renderuje scene i oddaje obraz jako tablice, gora na poczatku."""
+    bpy.context.scene.render.filepath=path;bpy.ops.render.render(write_still=True)
+    im=bpy.data.images.load(path);w,h=im.size;a=np.empty(w*h*4,np.float32);im.pixels.foreach_get(a);bpy.data.images.remove(im);os.remove(path)
+    return (a.reshape(h,w,4)[::-1]*255+.5).astype(np.uint8)
+def need(b,zoom):
+    ext=max(math.hypot(x,y) for x,y in b['grid']['poly'])+.6 if 'grid' in b else max(math.hypot(abs(q[0])+q[2],abs(q[1])+q[3]) for q in b['parts']);h=b['h']+1.8
+    return math.ceil(max(2*ext*1.0+1.6*h,ext+h*1.6+4)*zoom/2)*2+4
+def layout(todo,D):
+    """Uklada kolejne domy na arkuszu. Zwraca [(numer, jednostki, x, y)] i rozmiar."""
+    out=[];area=0;pick=[]
+    for i,z in todo:
+        u=need(D[i],z);w=u*PX
+        if pick and area+w*w>SIDE*SIDE*.82:break
+        pick.append((i,z,u,w));area+=w*w
+    side=max(SIDE,max(q[3] for q in pick));x=y=row=0
+    for i,z,u,w in sorted(pick,key=lambda q:-q[3]):
+        if x+w>side:x=0;y+=row;row=0
+        if y+w>side:continue
+        out.append((i,z,u,x,y));x+=w;row=max(row,w)
+    return out,max(q[3]+q[2]*PX for q in out),max(q[4]+q[2]*PX for q in out)
+def sheet(items,W,H,D,tmp,gpu):
+    reset();S=scene(W,H,20,True);S.cycles.device='GPU' if gpu else 'CPU';S.render.image_settings.compression=5
+    try:S.cycles.denoiser='OPENIMAGEDENOISE';S.cycles.denoising_use_gpu=gpu
+    except Exception:pass
+    bad=[]
+    for i,z,u,x,y in items:
+        w=u*PX;b=D[i]
+        try:g=build(b,b['kind'],b['floors'],int(i))
+        except Exception as e:bad.append((i,e));continue
+        # Przesuniecie po ziemi tak, zeby srodek kadru domu trafil w srodek jego pola.
+        sx=(x+w/2-W/2)*P;sy=(H/2-y-w/2)*P-u*.25*CU;f=sy/SU
+        g.e.location=((sx-f)/math.sqrt(2),(sx+f)/math.sqrt(2),0)
+    bpy.ops.mesh.primitive_plane_add(size=6000);pl=bpy.context.object;pl.is_shadow_catcher=True
+    c=bpy.data.cameras.new('c');c.type='ORTHO';c.ortho_scale=max(W,H)*P;c.sensor_fit='AUTO';c.clip_end=6000;o=bpy.data.objects.new('c',c);bpy.context.collection.objects.link(o)
+    d=Vector((1,-1,1)).normalized();o.location=d*2000;o.rotation_euler=d.to_track_quat('Z','Y').to_euler();S.camera=o
+    a=shot(tmp)
+    bpy.data.objects.remove(pl);S.view_settings.view_transform='Raw';S.cycles.samples=5;S.cycles.use_denoising=False;S.cycles.max_bounces=0
+    for n,m in M.items():
+        nt=m.node_tree;nt.nodes.clear();e=nt.nodes.new('ShaderNodeEmission');q=nt.nodes.new('ShaderNodeOutputMaterial');nt.links.new(e.outputs[0],q.inputs[0])
+        e.inputs[0].default_value=((1,0,0,1) if n=='dach' else (0,1,0,1) if n=='tynk' else (1,1,0,1) if n=='szyba' else (0,0,0,1))
+    return a,shot(tmp),bad
 if __name__=='__main__':
     HERE=os.path.dirname(os.path.abspath(__file__));D=json.load(open(sys.argv[-1]));OUT=os.path.join(HERE,'dom');os.makedirs(OUT,exist_ok=True)
+    log=lambda t:open(os.path.join(HERE,'bledy.txt'),'a').write(t+'\n')
     gpu=False
     try:
         pr=bpy.context.preferences.addons['cycles'].preferences
@@ -214,22 +262,19 @@ if __name__=='__main__':
                     gpu=True;break
             except Exception:pass
     except Exception:pass
-    for i,b in D.items():
-        if os.path.exists(f'{OUT}/{i}_m.png'):continue
-        try:
-            ext=max(math.hypot(x,y) for x,y in b['grid']['poly'])+.6 if 'grid' in b else max(math.hypot(abs(q[0])+q[2],abs(q[1])+q[3]) for q in b['parts']);h=b['h']+1.8
-            base=max(2*ext*1.0+1.6*h,ext+h*1.6+4)
-            for zoom in(1,1.25,1.6):
-                units=math.ceil(base*zoom/2)*2+4;w=units*PX
-                reset();S=scene(w,w,20,True);S.cycles.device='GPU' if gpu else 'CPU';build(b,b['kind'],b['floors'],int(i))
-                bpy.ops.mesh.primitive_plane_add(size=600);pl=bpy.context.object;pl.is_shadow_catcher=True
-                camera(0,0,units*.25,units);S.render.filepath=f'{OUT}/{i}.png';bpy.ops.render.render(write_still=True)
-                if not edge(S.render.filepath):break
-            json.dump([units,PX],open(f'{OUT}/{i}.json','w'))
-            bpy.data.objects.remove(pl);S.view_settings.view_transform='Raw';S.cycles.samples=5;S.cycles.use_denoising=False;S.cycles.max_bounces=0
-            for n,m in M.items():
-                nt=m.node_tree;nt.nodes.clear();e=nt.nodes.new('ShaderNodeEmission');o=nt.nodes.new('ShaderNodeOutputMaterial');nt.links.new(e.outputs[0],o.inputs[0])
-                e.inputs[0].default_value=((1,0,0,1) if n=='dach' else (0,1,0,1) if n=='tynk' else (1,1,0,1) if n=='szyba' else (0,0,0,1))
-            t=f'{OUT}/{i}_t.png';S.render.filepath=t;bpy.ops.render.render(write_still=True);os.replace(t,f'{OUT}/{i}_m.png')
-        except Exception as x:
-            open(os.path.join(HERE,'bledy.txt'),'a').write(f'{i} {x!r}\n')
+    todo=[(i,1) for i in D if not os.path.exists(f'{OUT}/{i}_m.png')];tmp=os.path.join(HERE,'arkusz_%d.png'%os.getpid());tries=0
+    while todo:
+        items,W,H=layout(todo,D);W+=W%2;H+=H%2
+        try:a,m,bad=sheet(items,W,H,D,tmp,gpu)
+        except Exception as e:
+            log('arkusz %r'%e);tries+=1;SIDE=max(1024,SIDE//2)
+            if tries>4:break
+            continue
+        for i,e in bad:log('%s %r'%(i,e))
+        again=[];lost={i for i,_ in bad};order={i:k for k,i in enumerate(D)}
+        for i,z,u,x,y in sorted(items,key=lambda q:order[q[0]]):
+            if i in lost:continue
+            w=u*PX;c=a[y:y+w,x:x+w];k=c[...,3]
+            if z<1.6 and max(k[0].max(),k[-1].max(),k[:,0].max(),k[:,-1].max())>23:again.append((i,1.25 if z==1 else 1.6));continue
+            png(f'{OUT}/{i}.png',c);json.dump([u,PX],open(f'{OUT}/{i}.json','w'));png(f'{OUT}/{i}_m.png',m[y:y+w,x:x+w])
+        done={q[0] for q in items};todo=again+[t for t in todo if t[0] not in done]
