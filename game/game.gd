@@ -185,6 +185,7 @@ func begin(mode: int, company: String) -> void:
 	view.models_changed.connect(net.mark_glow)
 	sim.client_connected.connect(func(_id: int) -> void: net.mark_glow())
 	markers.sim = sim
+	markers.net = net
 	for i in map.regions.size():
 		if not i in sim.unlocked:
 			view.add_fog(i)
@@ -600,6 +601,11 @@ func _tap(p: Vector2) -> void:
 		var line := _pick_cable(p) if not view.show_consents else 0
 		var own: bool = c != 0 and sim.subscribers.has(c)
 		if line != 0 and (not own or _cable_distance(line, p) < markers.to_screen(map.clients[c].pos, 3.0).distance_to(p) * 0.6):
+			var many: Array = net.bundle_of(line, world) if markers.picked_cable == 0 else []
+			if many.size() > 1:
+				play("tap")
+				dialogs.bundle(many)
+				return
 			open_cable_card(line)
 			return
 		var plot := map.parcel_at(world) if view.show_consents else {}
@@ -1311,6 +1317,8 @@ func _update_focus() -> void:
 		key = "trasa%d" % markers.picked
 	elif markers.picked != 0 and dialogs.kind == "node" and sim.graph.nodes.has(markers.picked):
 		key = "%d.%d" % [markers.picked, sim.graph.adjacency[markers.picked].size()]
+	elif markers.picked_cable != 0 and dialogs.kind == "cable" and sim.graph.edges.has(markers.picked_cable):
+		key = "kabel%d" % markers.picked_cable
 	if key == _focus_key:
 		return
 	_focus_key = key
@@ -1320,7 +1328,12 @@ func _update_focus() -> void:
 		net.set_focus({})
 		return
 	var f := {"edges": {}, "pops": []}
-	if not key.begins_with("trasa"):
+	if key.begins_with("kabel"):
+		var e: Dictionary = sim.graph.edges[markers.picked_cable]
+		f.edges[e.id] = true
+		f.solo = e.id
+		markers.focus_nodes = {e.a: true, e.b: true}
+	elif not key.begins_with("trasa"):
 		var g: RefCounted = sim.graph
 		var id := markers.picked
 		for n in g.path_from_hub(id):

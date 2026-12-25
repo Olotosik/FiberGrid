@@ -15,6 +15,7 @@ var preview := PackedVector2Array()
 var preview_ok := true
 var picked := 0
 var picked_cable := 0
+var net: Node2D
 ## Wezly wyroznione razem z kablami; pusty slownik: bez wyroznienia.
 var focus_nodes := {}
 var focus_on := false
@@ -89,7 +90,7 @@ func _draw() -> void:
 		for r in [15.0 + sin(_t * 4.0) * 2.0, 7.0]:
 			draw_arc(end, r, 0.0, TAU, 32, Color.WHITE, 3.5, true)
 			draw_arc(pts[0], r, 0.0, TAU, 32, Color.WHITE, 3.5, true)
-	if picked_cable != 0 and sim.graph.edges.has(picked_cable):
+	if picked_cable != 0 and not focus_on and sim.graph.edges.has(picked_cable):
 		var e: Dictionary = sim.graph.edges[picked_cable]
 		var line := PackedVector2Array()
 		for v in e.path:
@@ -100,6 +101,8 @@ func _draw() -> void:
 	_draw_pois(screen)
 	if zoom > 1.0:
 		_draw_clients(screen)
+	if zoom > 1.6 and net != null and not focus_on:
+		_draw_bundles(screen)
 	_draw_devices(screen)
 	_draw_work(screen)
 	_draw_requests(screen)
@@ -110,6 +113,19 @@ func _draw() -> void:
 		var p := to_screen(f.pos, 10.0) - Vector2(0, 30.0 * f.t)
 		if screen.has_point(p):
 			text(p, f.text, 22, Color(f.color, clampf(2.4 - f.t * 1.4, 0.0, 1.0)))
+
+
+## Ile kabli wisi razem, a z bliska takze dokad ida.
+func _draw_bundles(screen: Rect2) -> void:
+	for b in net.bundles:
+		var p := to_screen(b.pos, b.h) + Vector2(0, -24)
+		if not screen.has_point(p):
+			continue
+		var t := "%d %s" % [b.ids.size(), S.plural(b.ids.size(), "kabel", "kable", "kabli")]
+		if zoom > 3.2:
+			var to: Array = b.ids.map(func(id: int) -> String: return sim.graph.nodes[sim.graph.edges[id].b].name)
+			t = "%d: %s" % [b.ids.size(), ", ".join(to.slice(0, 4)) + (" +%d" % (to.size() - 4) if to.size() > 4 else "")]
+		plate(p, t, 16, Color(S.NAVY, 0.9), S.CYAN)
 
 
 func _draw_places(screen: Rect2) -> void:

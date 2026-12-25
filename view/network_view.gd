@@ -26,6 +26,12 @@ var _trenches := Node2D.new()
 var _poles := Node2D.new()
 var _bare: Dictionary = {}
 var _masts: Array = []
+## Wiazki kabli na wspolnych slupach: [{ids, pos, h}].
+var bundles: Array = []
+var _lanes_dirty := true
+const LANE_PX := 8.0
+const LANE_NEAR_M := 5.0
+const LANE_CELL := 48.0
 var _cables := Node2D.new()
 var _devices := Node2D.new()
 var _actors := Node2D.new()
@@ -106,6 +112,7 @@ func _drop_edge(id: int) -> void:
 		for n in _edges[id].nodes:
 			n.queue_free()
 		_edges.erase(id)
+		_lanes_dirty = true
 
 
 func refresh() -> void:
@@ -118,17 +125,89 @@ func refresh() -> void:
 			_make_edge(e)
 		var v: Dictionary = _edges[e.id]
 		var dim: bool = not focus.is_empty() and not focus.edges.has(e.id)
-		if v.signal != e.signal or v.dim != dim:
+		var solo: bool = focus.get("solo", 0) == e.id
+		if v.signal != e.signal or v.dim != dim or v.solo != solo:
+			v.solo = solo
 			v.signal = e.signal
 			v.dim = dim
-			v.cable.material = _material(e.signal, v.drop, e.medium == B.Medium.BURIED, e.id, v.length, dim)
+			v.cable.material = _material(e.signal, v.drop, e.medium == B.Medium.BURIED, e.id, v.length, dim, solo)
+	if _lanes_dirty:
+		_lanes_dirty = false
+		_update_lanes()
 	_devices.queue_redraw()
 	_glow_dirty = true
 
 
-func _material(signal_name: String, drop: bool, buried: bool, edge_id: int, length: float, dim: bool) -> ShaderMaterial:
+# --- wiazki ---
+
+## Kable biegnace ta sama trasa dostaja osobne pasy. Kolejnosc trzyma kabel o najnizszym numerze,
+## wiec pasy nie zamieniaja sie miejscami na zakretach.
+func _update_lanes() -> void:
+	var spans: Array = []
+	var grid := {}
+	for id in _edges:
+		var v: Dictionary = _edges[id]
+		if v.drop:
+			continue
+		for i in range(1, v.line.size()):
+			var a: Vector2 = v.line[i - 1]
+			var b: Vector2 = v.line[i]
+			if a.distance_to(b) < 1.0:
+				continue
+			var s := {"id": id, "i": i - 1, "a": a, "b": b, "dir": (b - a).normalized(), "mid": (a + b) * 0.5, "air": v.air, "with": {id: (b - a).normalized()}}
+			var r := Rect2(a, Vector2.ZERO).expand(b).grow(LANE_NEAR_M)
+			for x in range(floori(r.position.x / LANE_CELL), floori(r.end.x / LANE_CELL) + 1):
+				for y in range(floori(r.position.y / LANE_CELL), floori(r.end.y / LANE_CELL) + 1):
+					grid.get_or_add(Vector2i(x, y), []).append(spans.size())
+			spans.append(s)
+	for s in spans:
+		for k in grid.get(Vector2i((s.mid / LANE_CELL).floor()), []):
+			var t: Dictionary = spans[k]
+			if t.id == s.id or t.air != s.air or absf(s.dir.cross(t.dir)) > 0.3:
+				continue
+			if Geometry2D.get_closest_point_to_segment(s.mid, t.a, t.b).distance_to(s.mid) < LANE_NEAR_M:
+				s.with[t.id] = t.dir
+				t.with[s.id] = s.dir
+	var lanes := {}
+	var groups := {}
+	for s in spans:
+		var ids: Array = s.with.keys()
+		ids.sort()
+		var side := 1.0 if s.dir.dot(s.with[ids[0]]) >= 0.0 else -1.0
+		lanes.get_or_add(s.id, {})[s.i] = (ids.find(s.id) - (ids.size() - 1) * 0.5) * side
+		lanes[s.id]["n%d" % s.i] = ids.size()
+		if ids.size() > 1 and s.id == ids[0]:
+			groups.get_or_add(ids, []).append(s.mid)
+	bundles.clear()
+	for ids in groups:
+		var mids: Array = groups[ids]
+		bundles.append({"ids": ids, "pos": mids[mids.size() / 2], "h": 6.8 if _edges[ids[0]].air else 0.0})
+	for id in _edges:
+		var v: Dictionary = _edges[id]
+		var l: Dictionary = lanes.get(id, {})
+		if v.drop or l.hash() == v.lanes:
+			continue
+		v.lanes = l.hash()
+		v.cable.mesh = ArrayMesh.new()
+		v.cable.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _fiber_arrays(v.pts, v.spans, l, v.flow < 0)[0])
+
+
+## Wiazka najblizej kabla: numery kabli albo pusta tablica.
+func bundle_of(id: int, pos: Vector2) -> Array:
+	var best: Array = []
+	var bd := INF
+	for b in bundles:
+		if id in b.ids:
+			var d := pos.distance_to(b.pos)
+			if d < bd:
+				bd = d
+				best = b.ids
+	return best
+
+
+func _material(signal_name: String, drop: bool, buried: bool, edge_id: int, length: float, dim: bool, solo := false) -> ShaderMaterial:
 	var building := signal_name == "building"
-	var key: Variant = [signal_name, drop, buried, edge_id if building else 0, dim]
+	var key: Variant = [signal_name, drop, buried, edge_id if building else 0, dim, solo]
 	if not building and _materials.has(key):
 		return _materials[key]
 	var m := ShaderMaterial.new()
@@ -138,8 +217,10 @@ func _material(signal_name: String, drop: bool, buried: bool, edge_id: int, leng
 	m.set_shader_parameter("dash", 1.0 if buried or signal_name in ["standby", "building"] else 0.0)
 	m.set_shader_parameter("speed", 0.0 if signal_name in ["cut", "dark", "standby", "building", "bad"] else 30.0)
 	m.set_shader_parameter("glow", 0.35 if signal_name in ["dark", "standby"] else 1.0)
-	m.set_shader_parameter("length_m", length)
+	# Material jest wspolny dla wielu kabli, wiec dlugosc liczy sie tylko w budowie.
+	m.set_shader_parameter("length_m", length if building else 1e6)
 	m.set_shader_parameter("progress", 0.0 if building else 1.0)
+	m.set_shader_parameter("solo", 1.0 if solo else 0.0)
 	m.set_meta("drop", drop)
 	_set_width(m)
 	if not building:
@@ -149,6 +230,7 @@ func _material(signal_name: String, drop: bool, buried: bool, edge_id: int, leng
 
 func _set_width(m: ShaderMaterial) -> void:
 	var px := 4.6 if m.get_meta("drop") else 10.5
+	m.set_shader_parameter("lane_gap", maxf(LANE_PX / _zoom, 0.55))
 	m.set_shader_parameter("half_width", maxf(px / _zoom, 0.45 if m.get_meta("drop") else 1.0))
 
 
@@ -195,6 +277,8 @@ func _make_edge(e: Dictionary) -> void:
 	var drop: bool = sim.graph.nodes[e.b].kind == B.Kind.CLIENT
 	var pts := PackedVector2Array()
 	var nodes: Array = []
+	var line := PackedVector2Array(e.path)
+	var of := PackedInt32Array()
 	if e.medium == B.Medium.AERIAL:
 		var supports: Array = [[e.path[0], _node_height(e.a)]]
 		var own := PackedVector2Array()
@@ -221,6 +305,7 @@ func _make_edge(e: Dictionary) -> void:
 				supports.append([c[1], 7.7])
 				last = c[0]
 		supports.append([e.path[e.path.size() - 1], _node_height(e.b)])
+		line = PackedVector2Array(supports.map(func(x: Array) -> Vector2: return x[0]))
 		for i in range(1, supports.size()):
 			var a: Vector2 = supports[i - 1][0]
 			var b: Vector2 = supports[i][0]
@@ -230,6 +315,7 @@ func _make_edge(e: Dictionary) -> void:
 				var t := float(s) / steps
 				var h := lerpf(supports[i - 1][1], supports[i][1], t) - minf(span * 0.035, 1.9) * 4.0 * t * (1.0 - t)
 				pts.append(Iso.at(a.lerp(b, t), h))
+				of.append(i - 1)
 		if not own.is_empty():
 			var bld := Builder.new()
 			for p in own:
@@ -239,15 +325,20 @@ func _make_edge(e: Dictionary) -> void:
 			nodes.append(poles)
 	else:
 		pts = Iso.path(e.path)
+		for i in pts.size():
+			of.append(mini(i, pts.size() - 2))
 		var bld := Builder.new()
 		bld.strip(e.path, 0.45 if drop else 0.8, Color(0.36, 0.27, 0.18, 0.6))
 		nodes.append(_mesh_node(bld._take(), _trenches))
 	if e.flow < 0:
 		pts.reverse()
+		of.reverse()
 	var r := _fiber_arrays(pts)
 	var cable := _mesh_node(r[0], _cables)
 	nodes.append(cable)
-	_edges[e.id] = {"nodes": nodes, "cable": cable, "signal": "", "dim": false, "flow": e.flow, "drop": drop, "length": r[1]}
+	_edges[e.id] = {"nodes": nodes, "cable": cable, "signal": "", "dim": false, "solo": false, "flow": e.flow, "drop": drop, "length": r[1],
+		"pts": pts, "spans": of, "line": line, "air": e.medium == B.Medium.AERIAL, "lanes": 0}
+	_lanes_dirty = true
 
 
 func _mesh_node(arrays: Array, parent: Node2D) -> MeshInstance2D:
@@ -259,7 +350,8 @@ func _mesh_node(arrays: Array, parent: Node2D) -> MeshInstance2D:
 	return n
 
 
-func _fiber_arrays(p: PackedVector2Array) -> Array:
+## spans: numer przesla kazdego punktu, lanes: pas na przesle; back: punkty ida od konca trasy.
+func _fiber_arrays(p: PackedVector2Array, spans := PackedInt32Array(), lanes := {}, back := false) -> Array:
 	var v := PackedVector2Array()
 	var c := PackedColorArray()
 	var u := PackedVector2Array()
@@ -271,9 +363,19 @@ func _fiber_arrays(p: PackedVector2Array) -> Array:
 		var a := p[maxi(i - 1, 0)]
 		var b := p[mini(i + 1, p.size() - 1)]
 		var n := (b - a).orthogonal().normalized()
+		var lane := 0.0
+		var slim := 1.0
+		if not lanes.is_empty():
+			lane = lanes.get(spans[i], 0.0)
+			slim = 0.0 if lanes.get("n%d" % spans[i], 1) > 1 else 1.0
+			# Na slupie pas przechodzi lagodnie w pas nastepnego przesla.
+			var other := i + 1 if back else i - 1
+			if other >= 0 and other < p.size() and spans[other] != spans[i]:
+				lane = (lane + lanes.get(spans[other], 0.0)) * 0.5
+			lane *= -1.0 if back else 1.0
 		for s in [1.0, -1.0]:
 			v.append(p[i])
-			c.append(Color(n.x * s * 0.5 + 0.5, n.y * s * 0.5 + 0.5, 0, 1))
+			c.append(Color(n.x * s * 0.5 + 0.5, n.y * s * 0.5 + 0.5, clampf(lane / 16.0 + 0.5, 0.0, 1.0), slim))
 			u.append(Vector2(dist, s))
 		if i > 0:
 			var k := i * 2

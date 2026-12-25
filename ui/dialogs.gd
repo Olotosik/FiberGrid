@@ -620,6 +620,26 @@ func _signal_help(id: int) -> void:
 # --- kabel ---
 
 ## Karta kabla: stan, przebudowa i usuniecie. ask = drugie pytanie przed usunieciem.
+## Kilka kabli na tych samych slupach: lista z celem kazdego. Dotkniecie wiersza podswietla kabel.
+func bundle(ids: Array) -> void:
+	_open("bundle", "%d %s na wspólnych słupach" % [ids.size(), S.plural(ids.size(), "kabel", "kable", "kabli")], "cable")
+	_body.add_child(S.wrap("Wybierz kabel, żeby go podświetlić i zobaczyć szczegóły.", 20))
+	for id in ids:
+		var e: Dictionary = sim.graph.edges[id]
+		var b: Dictionary = sim.graph.nodes[e.b]
+		var st: Array = {"ok": ["działa", S.GREEN], "weak": ["słaby sygnał", S.AMBER], "reroute": ["przejął ruch", S.AMBER], "cut": ["przecięty", S.RED],
+			"building": ["w budowie", S.AMBER], "standby": ["zapas", S.CYAN]}.get(e.signal, ["bez sygnału", S.RED])
+		var row := S.button("", func() -> void: game.open_cable_card(id), 62)
+		var info := S.label("%d m · %s" % [int(e.length), B.bandwidth_text(e.load)], 18, S.MUTED)
+		var r := S.row([S.label("%s → %s" % [sim.graph.nodes[e.a].name, b.name if b.kind != B.Kind.CLIENT else "klient"], 21, S.TEXT, S.F_SEMI), S.spacer(), info, S.label(st[0], 19, st[1], S.F_SEMI)], 12)
+		r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		r.offset_left = 14
+		r.offset_right = -14
+		row.add_child(r)
+		_ignore_mouse(r)
+		_body.add_child(row)
+
+
 func cable(id: int, ask := false) -> void:
 	if not sim.graph.edges.has(id):
 		close()
