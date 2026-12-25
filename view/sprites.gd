@@ -64,7 +64,7 @@ static func read_near(c: Vector2i) -> Dictionary:
 
 
 ## Obraz kafla. Wolac z watku pobocznego, bo rozpakowanie trwa.
-static func read_near_image(c: Vector2i) -> Image:
+static func read_near_image(c: Vector2i, small: bool) -> Image:
 	var f := FileAccess.open(NEAR_PATH % [c.x, c.y], FileAccess.READ)
 	if f == null:
 		return null
@@ -72,12 +72,15 @@ static func read_near_image(c: Vector2i) -> Image:
 	var img := Image.new()
 	if img.load_webp_from_buffer(f.get_buffer(f.get_length() - f.get_position())) != OK:
 		return null
+	if small:
+		img.shrink_x2()
 	img.generate_mipmaps()
 	return img
 
 
-static func near_entry(v: Array) -> Array:
-	return [Rect2(v[0], v[1], v[2], v[3]), Vector2(v[4], v[5]), Vector2(v[2], v[3]) / float(v[6])]
+## k: ile razy pomniejszony jest wczytany obraz.
+static func near_entry(v: Array, k := 1.0) -> Array:
+	return [Rect2(v[0] * k, v[1] * k, v[2] * k, v[3] * k), Vector2(v[4], v[5]), Vector2(v[2], v[3]) / float(v[6])]
 
 
 static func draw(ci: CanvasItem, name: String, at: Vector2, scale := 1.0, tint := Color.WHITE) -> void:

@@ -7,8 +7,10 @@ const Sprites := preload("res://view/sprites.gd")
 const MapData := preload("res://world/map_data.gd")
 const OBJECT_ZOOM := 0.75
 const MAX_LOADED := 90
-## Tyle obrazkow kafli trzymamy w pamieci; niewidoczne ponad ten limit znikaja.
-const MAX_ART := 14
+## Tyle pamieci moga zajac obrazki kafli; niewidoczne ponad ten limit znikaja.
+const MAX_ART_MB := 280.0
+## Ponizej tego przyblizenia wystarcza obrazki w polowie rozmiaru.
+const FULL_ART_ZOOM := 2.1
 
 var map: MapData
 var material_map := ShaderMaterial.new()
@@ -21,6 +23,7 @@ var _results: Array = []
 var _mutex := Mutex.new()
 var _art_tasks: Dictionary = {}
 var _art_ready: Array = []
+var _small_art := false
 var _fog_nodes: Dictionary = {}
 var _tick := 0
 var pending := 0
@@ -85,6 +88,7 @@ func _exit_tree() -> void:
 ## Wywolywane co klatke z prostokatem widoku w jednostkach sceny.
 func update_view(view: Rect2, zoom: float) -> void:
 	_objects.visible = zoom >= OBJECT_ZOOM
+	_small_art = zoom < FULL_ART_ZOOM
 	_tick += 1
 	_collect()
 	_collect_art()
@@ -176,22 +180,23 @@ func _collect() -> void:
 		else:
 			n.create_tween().tween_property(n, "modulate:a", 1.0, 0.3)
 		nodes.append(n)
-	_loaded[c] = {"nodes": nodes, "seen": _tick, "near": near if art_node != null else {}, "art": art_node, "has_art": false}
+	_loaded[c] = {"nodes": nodes, "seen": _tick, "near": near if art_node != null else {}, "art": art_node, "has_art": false, "small": false, "mb": 0.0}
 
 
 # --- obrazki kafli z domami ---
 
 func _want_art(c: Vector2i) -> void:
 	var l: Dictionary = _loaded[c]
-	if l.near.is_empty() or l.has_art:
+	if l.near.is_empty() or l.has_art and (not l.small or _small_art):
 		return
 	pending += 1
 	if _art_tasks.has(c) or _art_tasks.size() >= 2:
 		return
+	var small := _small_art
 	_art_tasks[c] = WorkerThreadPool.add_task(func() -> void:
-		var img := Sprites.read_near_image(c)
+		var img := Sprites.read_near_image(c, small)
 		_mutex.lock()
-		_art_ready.append([c, img])
+		_art_ready.append([c, img, small])
 		_mutex.unlock(), false, "domy")
 
 
@@ -204,18 +209,23 @@ func _collect_art() -> void:
 	var c: Vector2i = item[0]
 	WorkerThreadPool.wait_for_task_completion(_art_tasks[c])
 	_art_tasks.erase(c)
-	if not _loaded.has(c) or _loaded[c].has_art:
+	if not _loaded.has(c):
 		return
 	var l: Dictionary = _loaded[c]
+	if l.has_art and item[2]:
+		return
+	if not l.has_art:
+		l.art.visible = true
+		l.art.create_tween().tween_property(l.art, "modulate:a", 1.0, 0.3)
 	l.has_art = true
-	l.art.visible = true
-	l.art.create_tween().tween_property(l.art, "modulate:a", 1.0, 0.3)
+	l.small = item[2]
 	if item[1] == null:
 		return
 	var t := ImageTexture.create_from_image(item[1])
 	l.art.texture = t
+	l.mb = t.get_width() * t.get_height() * 5.34 / 1048576.0
 	for id in l.near.s:
-		var e: Array = Sprites.near_entry(l.near.s[id])
+		var e: Array = Sprites.near_entry(l.near.s[id], 0.5 if l.small else 1.0)
 		e.append(t)
 		Sprites.near["B" + id] = e
 	models_changed.emit()
@@ -226,6 +236,7 @@ func _drop_art(c: Vector2i) -> void:
 	if not l.has_art:
 		return
 	l.has_art = false
+	l.mb = 0.0
 	l.art.texture = null
 	l.art.visible = false
 	l.art.modulate.a = 0.0
@@ -236,11 +247,17 @@ func _drop_art(c: Vector2i) -> void:
 
 func _trim_art() -> void:
 	var held := _loaded.keys().filter(func(c: Vector2i) -> bool: return _loaded[c].has_art)
-	if held.size() <= MAX_ART:
+	var total := 0.0
+	for c in held:
+		total += _loaded[c].mb
+	if total <= MAX_ART_MB:
 		return
 	held.sort_custom(func(p: Vector2i, q: Vector2i) -> bool: return _loaded[p].seen < _loaded[q].seen)
-	for c in held.slice(0, held.size() - MAX_ART):
+	for c in held:
+		if total <= MAX_ART_MB:
+			return
 		if _loaded[c].seen < _tick:
+			total -= _loaded[c].mb
 			_drop_art(c)
 
 

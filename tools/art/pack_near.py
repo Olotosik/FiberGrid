@@ -13,9 +13,11 @@ D, SRC, CH, OUT = json.load(open(sys.argv[1])), *sys.argv[2:5]
 K = float(sys.argv[5]) if len(sys.argv) > 5 else .75
 Q = int(sys.argv[6]) if len(sys.argv) > 6 else 80
 PAD = 4
+CAP = 7.5e6
 
 
-def load(i):
+def load(i, K):
+    if D[i].get("ostre"): K = min(1.0, K/.75)   # Skolyszyn w pelnej ostrosci
     a, m = cv2.imread(f"{SRC}/{i}.png", -1), cv2.imread(f"{SRC}/{i}_m.png", -1)
     if a is None or m is None:
         return None
@@ -48,12 +50,15 @@ def load(i):
 def tile(f):
     n = os.path.basename(f)[:-4]
     ids = [str(b[0]) for b in json.loads(gzip.open(f).read())["b"] if str(b[0]) in D and os.path.exists(f"{SRC}/{b[0]}_m.png")]
-    it = [t for t in map(load, ids) if t]
+    it = [t for t in (load(i, K) for i in ids) if t]
+    # Gesta zabudowa: mniejsza skala, zeby jeden obraz nie zajal pol pamieci telefonu.
+    area = sum((t[1].shape[0]+PAD)*(t[1].shape[1]+PAD) for t in it)
+    if area > CAP: it = [t for t in (load(i, K*(CAP/area)**.5) for i in ids) if t]
     if not it:
         return n, 0, 0
     it.sort(key=lambda t: -t[1].shape[0])
     area = sum((t[1].shape[0]+PAD)*(t[1].shape[1]+PAD) for t in it)
-    W = 1024 if area < 1.1e6 else 2048 if area < 4.6e6 else 4096
+    W = 1024 if area < 1.1e6 else 2048 if area < 5e6 else 4096
     W = max(W, (max(t[1].shape[1] for t in it)+2*PAD+3)//4*4)
     x = y = PAD; hh = 0; pos = []
     for t in it:
