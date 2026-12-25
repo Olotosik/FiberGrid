@@ -1,5 +1,15 @@
 [
   {
+    "id": 15,
+    "date": "25 grudnia 2026",
+    "title": "Kable obok siebie",
+    "items": [
+      "Kable na wspólnych słupach biegną obok siebie, a podpis mówi, ile ich jest i dokąd idą.",
+      "Dotknij wiązki, żeby zobaczyć listę kabli. Wybrany kabel świeci, a reszta przygasa.",
+      "Poprawka: długie kable nie wyglądają już na niedokończone."
+    ]
+  },
+  {
     "id": 14,
     "date": "25 grudnia 2026",
     "title": "Spokojniejsza jazda",

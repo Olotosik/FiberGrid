@@ -498,4 +498,4 @@ def main():
 main()
 if DEBUG is not None:
     import pickle
-    pickle.dump(DEBUG, open('/tmp/pts.pkl', 'wb'))
+    pickle.dump(DEBUG, open(os.environ.get('PUNKTY', '/tmp/pts.pkl'), 'wb'))

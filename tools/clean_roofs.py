@@ -260,10 +260,11 @@ if __name__ == "__main__":
     only = sys.argv[4:]
     jobs = [(k, b, D.get(k)) for k, b in SK.items() if k in D]
     F = footprints()
+    REGIONS = set(map(int, os.environ.get("REGIONY", "0").split(",")))
     clients = json.loads(gzip.decompress(open(os.path.join(HERE, "..", "data", "map", "clients.bin"), "rb").read()))
     for r in clients:
         k = str(r[0])
-        if r[5] == 0 and k not in SK and r[0] in F:
+        if r[5] in REGIONS and k not in SK and r[0] in F:
             p, kind, floors = F[r[0]]
             a, o = frame(p), p.centroid
             q = translate(rotate(p, -math.degrees(a), origin=(o.x, o.y)), -o.x, -o.y)

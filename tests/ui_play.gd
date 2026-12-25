@@ -448,11 +448,36 @@ func _initialize() -> void:
 	for k in [0.5, 0.45, 0.55, 0.4, 0.6]:
 		await tap(g.markers.to_screen(g.sim.jobs.point_at(g.sim.graph.edges[main_id].path, k), 6.5))
 		await wait(10)
+		if g.dialogs.kind == "bundle":
+			await shot("29_wiazka")
+			await press("→")
+			await wait(10)
 		if g.dialogs.kind == "cable":
 			break
 	ok(g.dialogs.kind == "cable", "dotknięcie kabla otwiera jego kartę")
 	await wait(20)
 	await shot("30_kabel")
+	# Dwa kable po tych samych slupach: osobne pasy i lista.
+	var e0: Dictionary = g.sim.graph.edges[main_id]
+	var twin: int = g.sim.graph.add_edge(e0.a, e0.b, e0.medium, e0.path, {"standby": true})
+	g.sim.graph.edges[twin].state = 1
+	g.sim.graph.recompute()
+	g.net.refresh()
+	ok(g.net.bundles.any(func(x: Dictionary) -> bool: return main_id in x.ids and twin in x.ids), "kable na wspólnych słupach tworzą wiązkę")
+	g.dialogs.close()
+	g.markers.picked_cable = 0
+	await wait(5)
+	await tap(g.markers.to_screen(g.sim.jobs.point_at(e0.path, 0.5), 6.5))
+	await wait(20)
+	ok(g.dialogs.kind == "bundle", "dotknięcie wiązki otwiera listę")
+	await shot("29_wiazka")
+	g.sim.graph.remove_edge(twin)
+	g.sim.edge_removed.emit(twin)
+	g.sim.graph.recompute()
+	g.net.refresh()
+	ok(not g.net.bundles.any(func(x: Dictionary) -> bool: return twin in x.ids), "usunięty kabel znika z wiązki")
+	g.open_cable_card(main_id)
+	await wait(10)
 	var line_id: int = g.markers.picked_cable
 	await press("Przebuduj")
 	await wait(30)
