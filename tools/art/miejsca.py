@@ -362,4 +362,62 @@ def hustawka(b, env):
     return s.g
 
 
+def _belka(s, p, q, w, m, h=None):
+    """Ukosna belka od p do q (x, y, z) o szerokosci w i wysokosci h, w plaszczyznie pionowej przez obie kropki."""
+    h = h or w; d = [q[i]-p[i] for i in range(3)]; l = math.hypot(d[0], d[1]) or 1e-6; L = math.sqrt(sum(v*v for v in d))
+    n = (-d[1]/l*w/2, d[0]/l*w/2, 0); u = (-d[0]/l*d[2]/L*h/2, -d[1]/l*d[2]/L*h/2, l/L*h/2)
+    v = [s.W(*(c[i]+a*n[i]+b*u[i] for i in range(3))) for c in (p, q) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    s.g.mesh(v, [(0, 1, 2, 3), (7, 6, 5, 4)]+[(i, (i+1) % 4, 4+(i+1) % 4, 4+i) for i in range(4)], m)
+
+
+def _kopiec(s, x, y, r, h, m, seed=1, n=22):
+    import random
+    q = random.Random(seed); v = [s.W(x, y, h)]; f = []
+    for k, (rr, hh) in enumerate(((.45, .72), (.8, .3), (1.0, 0))):
+        for i in range(n):
+            a = i/n*math.tau; j = r*rr*(1+q.uniform(-.12, .12)); v.append(s.W(x+j*math.cos(a), y+j*math.sin(a), h*hh*(1+q.uniform(-.2, .2))))
+    f += [(0, 1+i, 1+(i+1) % n) for i in range(n)]
+    for k in range(2): f += [(1+k*n+i, 1+(k+1)*n+i, 1+(k+1)*n+(i+1) % n, 1+k*n+(i+1) % n) for i in range(n)]
+    s.g.mesh(v, f, m, smooth=True)
+
+
+def koparka(b, env):
+    """Koparka gasienicowa przy wykopie. poz 0-3: lyzka coraz glebiej. Skala 1.35, zeby byla czytelna na mapie."""
+    s = Loc(b, env); m = s.mat; K = 1.35; W0 = s.W; s.W = lambda x, y, z: W0(x*K, y*K, z*K)
+    zol = m('kzolty', 'f0ab1c', .45, 0, 0, .04, 5); cza = m('kczarny', '25282c', .7); sza = m('kszary', '6b7278', .5, .3); zie = m('ziemia', '6b4a30', .95, 0, 0, .3, 7, .8); dol = m('dol', '38261a', 1); szk = m('szyba', '3f6784', .12, .1); cz = m('kczerw', 'd8402c', .5)
+    s.poly([(3.6, -1.5), (7.6, -1.3), (7.8, 1.2), (3.7, 1.4)], -.02, .06, dol); _kopiec(s, 5.6, -3.4, 2.1, 1.5, zie, 3); _kopiec(s, 3.4, 2.4, .9, .45, zie, 5)
+    for y in (-1.25, 1.25):
+        s.box(-1.9, y-.34, 1.9, y+.34, .18, .82, cza); s.box(-1.6, y-.36, 1.6, y+.36, .36, .64, sza)
+        for x in (-1.9, 1.9): s.g.cyl(s.W(x, y, .5), .43, .92, cza, 'y', 18)
+    s.box(-1.0, -.9, 1.0, .9, .55, .95, sza)
+    s.box(-2.3, -1.25, 1.2, 1.25, .95, 1.95, zol); s.box(-2.45, -1.15, -1.5, 1.15, 1.0, 2.15, cza); s.box(-1.5, -1.2, -.2, .1, 1.95, 2.25, zol)
+    s.box(-.2, .1, 1.35, 1.22, 1.3, 3.0, zol); s.box(-.05, 1.2, 1.2, 1.27, 1.95, 2.85, szk); s.box(1.33, .22, 1.41, 1.1, 1.6, 2.85, szk); s.box(-.3, 0, 1.5, 1.32, 3.0, 3.12, zol); s.g.cyl(s.W(.1, .4, 3.25), .12, .2, cz, 'z', 12)
+    k = b.get('poz', 0)/3; e = (3.4+.35*k, -.35, 4.3-.55*k); w = (5.2-.25*k, -.35, 2.3-1.55*k)
+    _belka(s, (1.0, -.35, 1.9), (2.1, -.35, 3.9-.25*k), .42, zol, .6); _belka(s, (2.0, -.35, 3.85-.25*k), e, .4, zol, .52); _belka(s, (1.4, -.35, 2.0), (2.2, -.35, 3.4-.25*k), .16, sza)
+    _belka(s, (e[0]-.4, -.35, e[2]+.1), w, .32, zol, .42); _belka(s, (2.5, -.35, 4.3-.35*k), (e[0]-.1, -.35, e[2]+.35), .14, sza)
+    x, z = w[0], w[2]; q = [(x+.15, z+.1), (x+.5, z-.55), (x+.1, z-1.0), (x-.6, z-.85), (x-.75, z-.35)]
+    v = [s.W(a, y, max(c, -.3)) for y in (-.85, .15) for a, c in q]; s.g.mesh(v, [tuple(range(5)), tuple(range(9, 4, -1))]+[(i, (i+1) % 5, 5+(i+1) % 5, 5+i) for i in range(5)], sza)
+    if b.get('poz', 0) < 2: _kopiec(s, x-.2, -.35, .001, .001, zie)
+    return s.g
+
+
+def kuna(b, env):
+    """Kuna domowa: brazowe futro, kremowy krawat, puszysty ogon. Powiekszona, zeby bylo ja widac. poz 0/1: ruch glowy i ogona."""
+    s = Loc(b, env); m = s.mat; fu = m('futro', '6e4327', .95, 0, 0, .2, 12, .6); ci = m('futroc', '4a2b19', .95, 0, 0, .2, 12, .6); kr = m('krawat', 'f4e6bd', .9); no = m('nos', '2a1712', .4); ok = m('oko', '0c0a0a', .1); uc = m('ucho', 'd9a98c', .9); ka = m('kabel', '15181b', .5); sw = m('swiatlo', '3fd8ff', .3, 0, 2.5)
+    k = b.get('poz', 0); I = lambda x, y, z, r, mm, sq=1: s.g.ico(s.W(x, y, z), r, mm, 3, sq)
+    for i in range(9): t = i/8; I(-2.2+3.6*t, 0, 1.75+.35*math.sin(t*math.pi), .92-.18*abs(t-.4), fu)
+    for i in range(8): t = i/7; I(-2.6-2.7*t, .5*math.sin(t*2.6)*(1 if k else -.6), 1.7+1.5*t*t+.3*k*t, .52+.34*math.sin(t*math.pi), ci if t > .55 else fu)
+    for x, y in ((-1.7, .5), (-1.7, -.5), (1.2, .5), (1.2, -.5)):
+        I(x, y, 1.1, .5, fu); I(x+.05, y, .55, .32, ci); I(x+.25, y, .2, .3, ci, .7)
+    hz = 2.55-.55*k; hx = 2.5
+    for i in range(4): t = i/3; I(1.4+(hx-1.4)*t, 0, 2.0+(hz-2.0)*t, .74, fu)
+    I(1.75, 0, 1.5, .62, kr); I(2.15, 0, hz-.62, .5, kr)
+    I(hx, 0, hz, .86, fu); I(hx+.75, 0, hz-.2, .46, fu); I(hx+1.05, 0, hz-.26, .3, kr); I(hx+1.33, 0, hz-.15, .15, no)
+    for y in (-.55, .55): I(hx-.2, y, hz+.72, .33, ci); I(hx-.08, y*1.02, hz+.72, .21, uc); I(hx+.62, y*.62, hz+.2, .14, ok)
+    # Przegryziony kabel z urwanym koncem.
+    for a, c in (((5.6, -1.8, .15), (4.5, -.7, .3)), ((4.5, -.7, .3), (3.75, -.05, hz-.45)), ((2.6, 1.5, .15), (4.4, 2.3, .15))): _belka(s, a, c, .2, ka)
+    I(2.55, 1.45, .2, .17, sw); I(3.75, -.02, hz-.42, .15, sw)
+    return s.g
+
+
 MIEJSCA = {'405660917': kosciol, '239530769': remiza, '405659285': urzad, '405659441': policja, '1540855439': policja_garaz, '372327455': szkola, '372327442': przedszkole, '906576764': kaplica, 'trybuna': trybuna}

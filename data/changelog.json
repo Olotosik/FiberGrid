@@ -1,5 +1,17 @@
 [
   {
+    "id": 16,
+    "date": "25 grudnia 2026",
+    "title": "Konkurencja w trybie trudnym",
+    "items": [
+      "Tryb trudny: w okolicy pojawia się firma TurboKret. Zajmuje wolne domy i podbiera klientów, którzy za długo czekają albo są niezadowoleni.",
+      "Dotknij domu z fioletowym znakiem kreta, żeby złożyć klientowi ofertę. Zadowoleni klienci zwiększają szansę.",
+      "Gdy konkurencja robi promocję, odpowiedz reklamą.",
+      "Kopanie trwa 3 razy dłużej niż wieszanie kabla na słupach.",
+      "Nowa koparka i kuna przy awariach, a dachy domów mają naturalniejsze kolory."
+    ]
+  },
+  {
     "id": 15,
     "date": "25 grudnia 2026",
     "title": "Kable obok siebie",

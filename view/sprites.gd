@@ -48,8 +48,44 @@ static func _load_real(t: Dictionary) -> void:
 		real[int(k)] = [n, Vector2(v[8], v[9])]
 
 
+## Domy z kafli doczytywanych okolicami (tools/art/pack_near.py). Tylko watek glowny:
+## nazwa -> [wycinek, przesuniecie, rozmiar, tekstura].
+static var near: Dictionary = {}
+const NEAR_PATH := "res://data/art/near/%d_%d.bin"
+
+
+## Tabela domow kafla bez wczytywania obrazu: {size, s} albo {}.
+static func read_near(c: Vector2i) -> Dictionary:
+	var f := FileAccess.open(NEAR_PATH % [c.x, c.y], FileAccess.READ)
+	if f == null:
+		return {}
+	var d = JSON.parse_string(f.get_buffer(f.get_32()).get_string_from_utf8())
+	return d if d is Dictionary else {}
+
+
+## Obraz kafla. Wolac z watku pobocznego, bo rozpakowanie trwa.
+static func read_near_image(c: Vector2i) -> Image:
+	var f := FileAccess.open(NEAR_PATH % [c.x, c.y], FileAccess.READ)
+	if f == null:
+		return null
+	f.seek(4 + f.get_32())
+	var img := Image.new()
+	if img.load_webp_from_buffer(f.get_buffer(f.get_length() - f.get_position())) != OK:
+		return null
+	img.generate_mipmaps()
+	return img
+
+
+static func near_entry(v: Array) -> Array:
+	return [Rect2(v[0], v[1], v[2], v[3]), Vector2(v[4], v[5]), Vector2(v[2], v[3]) / float(v[6])]
+
+
 static func draw(ci: CanvasItem, name: String, at: Vector2, scale := 1.0, tint := Color.WHITE) -> void:
 	load_table()
+	if near.has(name):
+		var q: Array = near[name]
+		ci.draw_texture_rect_region(q[3], Rect2(at + q[1] * scale, q[2] * scale), q[0], tint)
+		return
 	var s: Array = table[name]
 	ci.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	ci.draw_texture_rect_region(pages[s[3]][0], Rect2(at + s[1] * scale, s[2] * scale), s[0], tint)

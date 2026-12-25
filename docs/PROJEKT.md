@@ -55,3 +55,9 @@ Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie 
 - `simulation.gd`: `poles`, `place_pole()`, `remove_pole()`, `pole_problem()`. Budowa to zlecenie `pole` ekipy ziemnej.
 - `map_data.own_poles` to gotowe słupy gracza. Korzystają z nich `nearest_pole()`, `poles_near_path()` i planer tras.
 - `since` w rekordzie słupa: z nowego słupa korzystają tylko kable zbudowane po nim.
+
+## Konkurencja, wiązki, domy z okolicy (id 15-17)
+
+- `core/rival.gd`: TurboKret, tylko tryb trudny. Stałe `RIVAL_*` w `balance.gd`.
+- `network_view._update_lanes()`: kable biegnące razem dostają pasy, `bundles` opisuje wiązki.
+- `tools/art/pack_near.py` pakuje domy Jasła po jednym pliku na kafel (`data/art/near`). `map_view.gd` doczytuje je tylko dla oglądanej okolicy (`MAX_ART`).

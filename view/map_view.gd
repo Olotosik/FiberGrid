@@ -7,6 +7,8 @@ const Sprites := preload("res://view/sprites.gd")
 const MapData := preload("res://world/map_data.gd")
 const OBJECT_ZOOM := 0.75
 const MAX_LOADED := 90
+## Tyle obrazkow kafli trzymamy w pamieci; niewidoczne ponad ten limit znikaja.
+const MAX_ART := 14
 
 var map: MapData
 var material_map := ShaderMaterial.new()
@@ -17,6 +19,8 @@ var _loaded: Dictionary = {}
 var _tasks: Dictionary = {}
 var _results: Array = []
 var _mutex := Mutex.new()
+var _art_tasks: Dictionary = {}
+var _art_ready: Array = []
 var _fog_nodes: Dictionary = {}
 var _tick := 0
 var pending := 0
@@ -74,7 +78,7 @@ func clear_fog(index: int) -> void:
 
 
 func _exit_tree() -> void:
-	for id in _tasks.values():
+	for id in _tasks.values() + _art_tasks.values():
 		WorkerThreadPool.wait_for_task_completion(id)
 
 
@@ -83,6 +87,7 @@ func update_view(view: Rect2, zoom: float) -> void:
 	_objects.visible = zoom >= OBJECT_ZOOM
 	_tick += 1
 	_collect()
+	_collect_art()
 	if _tick % 6 != 1:
 		return
 	var g := view.grow(60.0)
@@ -107,14 +112,18 @@ func update_view(view: Rect2, zoom: float) -> void:
 	for c in want:
 		if _loaded.has(c):
 			_loaded[c].seen = _tick
+			if _objects.visible:
+				_want_art(c)
 			continue
 		pending += 1
 		if not _tasks.has(c) and _tasks.size() < 3:
 			_tasks[c] = WorkerThreadPool.add_task(_work.bind(c), false, "kafel")
+	_trim_art()
 	if _loaded.size() > MAX_LOADED:
 		var old := _loaded.keys().filter(func(c: Vector2i) -> bool: return _loaded[c].seen < _tick)
 		old.sort_custom(func(p: Vector2i, q: Vector2i) -> bool: return _loaded[p].seen < _loaded[q].seen)
 		for c in old.slice(0, _loaded.size() - MAX_LOADED):
+			_drop_art(c)
 			for n in _loaded[c].nodes:
 				n.queue_free()
 			_loaded.erase(c)
@@ -140,10 +149,12 @@ func _collect() -> void:
 		map.store_lookup(c, item[1].lookup)
 		if show_consents:
 			_consent.queue_redraw()
+	var near: Dictionary = item[1].get("near", {})
 	if not item[1].get("models", {}).is_empty():
 		models.merge(item[1].models)
 		models_changed.emit()
 	var nodes: Array = []
+	var art_node: MeshInstance2D = null
 	for pair in [["ground", _ground], ["objects", _objects]]:
 		var arrays: Array = item[1].get(pair[0], [])
 		if arrays.is_empty():
@@ -157,9 +168,80 @@ func _collect() -> void:
 		n.z_index = c.x + c.y if pair[0] == "objects" else 0
 		pair[1].add_child(n)
 		n.modulate.a = 0.0
-		n.create_tween().tween_property(n, "modulate:a", 1.0, 0.3)
+		if pair[0] == "objects" and not near.is_empty():
+			# Domy pokaza sie razem z obrazkiem kafla.
+			n.visible = false
+			n.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			art_node = n
+		else:
+			n.create_tween().tween_property(n, "modulate:a", 1.0, 0.3)
 		nodes.append(n)
-	_loaded[c] = {"nodes": nodes, "seen": _tick}
+	_loaded[c] = {"nodes": nodes, "seen": _tick, "near": near if art_node != null else {}, "art": art_node, "has_art": false}
+
+
+# --- obrazki kafli z domami ---
+
+func _want_art(c: Vector2i) -> void:
+	var l: Dictionary = _loaded[c]
+	if l.near.is_empty() or l.has_art:
+		return
+	pending += 1
+	if _art_tasks.has(c) or _art_tasks.size() >= 2:
+		return
+	_art_tasks[c] = WorkerThreadPool.add_task(func() -> void:
+		var img := Sprites.read_near_image(c)
+		_mutex.lock()
+		_art_ready.append([c, img])
+		_mutex.unlock(), false, "domy")
+
+
+func _collect_art() -> void:
+	_mutex.lock()
+	var item: Array = _art_ready.pop_front() if not _art_ready.is_empty() else []
+	_mutex.unlock()
+	if item.is_empty():
+		return
+	var c: Vector2i = item[0]
+	WorkerThreadPool.wait_for_task_completion(_art_tasks[c])
+	_art_tasks.erase(c)
+	if not _loaded.has(c) or _loaded[c].has_art:
+		return
+	var l: Dictionary = _loaded[c]
+	l.has_art = true
+	l.art.visible = true
+	l.art.create_tween().tween_property(l.art, "modulate:a", 1.0, 0.3)
+	if item[1] == null:
+		return
+	var t := ImageTexture.create_from_image(item[1])
+	l.art.texture = t
+	for id in l.near.s:
+		var e: Array = Sprites.near_entry(l.near.s[id])
+		e.append(t)
+		Sprites.near["B" + id] = e
+	models_changed.emit()
+
+
+func _drop_art(c: Vector2i) -> void:
+	var l: Dictionary = _loaded[c]
+	if not l.has_art:
+		return
+	l.has_art = false
+	l.art.texture = null
+	l.art.visible = false
+	l.art.modulate.a = 0.0
+	for id in l.near.s:
+		Sprites.near.erase("B" + id)
+	models_changed.emit()
+
+
+func _trim_art() -> void:
+	var held := _loaded.keys().filter(func(c: Vector2i) -> bool: return _loaded[c].has_art)
+	if held.size() <= MAX_ART:
+		return
+	held.sort_custom(func(p: Vector2i, q: Vector2i) -> bool: return _loaded[p].seen < _loaded[q].seen)
+	for c in held.slice(0, held.size() - MAX_ART):
+		if _loaded[c].seen < _tick:
+			_drop_art(c)
 
 
 func set_mood(key: String, value: float, time := 1.2) -> void:

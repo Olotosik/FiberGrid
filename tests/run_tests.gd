@@ -51,6 +51,8 @@ func _init() -> void:
 	test_staff()
 	test_workload()
 	test_own_poles()
+	test_rival()
+	test_dig_time()
 	test_services()
 	test_goals()
 	test_requests()
@@ -725,6 +727,88 @@ func test_own_poles() -> void:
 			break
 	new_sim(B.Mode.CALM)
 	ok(map.own_poles.is_empty(), "nowa gra zaczyna bez słupów gracza")
+
+
+func test_dig_time() -> void:
+	for l in [10.0, 200.0, 3000.0]:
+		var air := Simulation.build_time({"length": l, "medium": B.Medium.AERIAL})
+		ok(is_equal_approx(Simulation.build_time({"length": l, "medium": B.Medium.BURIED}), air * 3.0), "kopanie %d m trwa 3 razy dłużej niż wieszanie" % l)
+
+
+func test_rival() -> void:
+	var calm := new_sim(B.Mode.CALM)
+	calm.time_s = B.RIVAL_START_S + 5.0
+	calm.client_units = 50
+	for i in 20:
+		calm.rival.tick(1.0, calm)
+	ok(not calm.rival.active and calm.rival.homes.is_empty(), "w trybie spokojnym konkurencji nie ma")
+	var s := new_sim(B.Mode.HARD)
+	var r = s.rival
+	r.rng.seed = 4
+	s.rng.seed = 4
+	s.money = 200000.0
+	var hub: int = s.place_node(B.Kind.HUB, planner.nearest_road(map.regions[0].center, 200, 3).point, 0)
+	r.tick(1.0, s)
+	ok(not r.active, "na początku gry konkurencji nie ma")
+	s.time_s = B.RIVAL_START_S + 1.0
+	s.client_units = 20
+	r.tick(1.0, s)
+	ok(r.active, "konkurencja wchodzi, gdy masz już klientów")
+	# Rosnie, ale tylko do limitu.
+	for i in 400:
+		s.time_s += B.RIVAL_EVERY_S * 1.3
+		s.requests.clear()
+		r.tick(1.0, s)
+	ok(r.homes.size() > 20 and r.homes.size() <= r.cap(s), "zajmuje domy do limitu (%d z %d)" % [r.homes.size(), r.cap(s)])
+	var bad: Array = r.homes.keys().filter(func(id: int) -> bool: return map.clients[id].kind != 0 or not map.clients[id].region in s.unlocked or s.subscribers.has(id))
+	ok(bad.is_empty(), "tylko wolne domy w odblokowanych obszarach")
+	for i in 60:
+		s.requests.clear()
+		s.spawn_request()
+		for id in s.requests:
+			ok(not r.homes.has(id), "dom konkurencji nie zgłasza się do gracza") if r.homes.has(id) else null
+	# Klient czeka za dlugo.
+	s.requests.clear()
+	var c: int = map.clients_near(map.regions[0].center, 500.0).filter(func(id: int) -> bool: return map.clients[id].kind == 0 and not r.homes.has(id))[0]
+	s.add_request(c, 0, false)
+	for i in 3:
+		r._take_waiting(s)
+	ok(s.requests.has(c), "świeże zgłoszenie jest bezpieczne")
+	s.requests[c].expires = s.time_s + B.REQUEST_LIFETIME_S - B.RIVAL_WAIT_S - 5.0
+	for i in 20:
+		r._take_waiting(s)
+	ok(not s.requests.has(c) and r.homes.has(c) and r.taken == 1, "kto czeka za długo, idzie do konkurencji")
+	# Oferta.
+	ok(not r.can_offer(s, c), "bez mufy w pobliżu nie ma oferty")
+	var pole: Dictionary = map.nearest_pole(map.clients[c].pos, 90.0)
+	var m: int = s.graph.add_node(B.Kind.SPLIT8, pole.pos, {"name": "M-T"})
+	wire(s.graph, hub, m)
+	s.satisfaction = 90.0
+	ok(r.can_offer(s, c), "z mufą obok można złożyć ofertę")
+	var happy: float = r.chance(s, c)
+	s.satisfaction = 55.0
+	ok(r.chance(s, c) < happy, "zadowoleni klienci pomagają przekonać innych")
+	s.satisfaction = 90.0
+	var cash: float = s.money
+	var tries := 0
+	while r.homes.has(c) and tries < 30:
+		tries += 1
+		s.time_s = maxf(s.time_s, r.homes[c].try_at)
+		r.offer(s, c)
+	ok(s.requests.has(c) and is_equal_approx(cash - s.money, B.RIVAL_OFFER_COST * tries), "klient odzyskany i czeka na podłączenie")
+	# Promocja i odpowiedz reklama.
+	r.promo_until = s.time_s + 50.0
+	s.campaign_until = 0.0
+	ok(r.demand_factor(s) < 1.0, "promocja zabiera chętnych")
+	s.campaign_until = s.time_s + 50.0
+	ok(r.demand_factor(s) == 1.0, "własna reklama znosi promocję")
+	var t := reload(s)
+	ok(t.rival.active and t.rival.homes.size() == r.homes.size() and t.rival.taken == r.taken, "konkurencja przetrwa zapis")
+	var old := s.to_dict()
+	old.erase("rival")
+	t = new_sim(B.Mode.HARD)
+	t.from_dict(JSON.parse_string(JSON.stringify(old)))
+	ok(not t.rival.active, "stary zapis wczytuje się bez konkurencji")
 
 
 func test_services() -> void:

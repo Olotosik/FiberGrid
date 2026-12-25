@@ -598,6 +598,10 @@ func _tap(p: Vector2) -> void:
 			dialogs.pole(mast)
 			return
 		var c := map.nearest_client(world, 14.0)
+		if c != 0 and sim.rival.homes.has(c) and not view.show_consents:
+			play("tap")
+			dialogs.rival_home(c)
+			return
 		var line := _pick_cable(p) if not view.show_consents else 0
 		var own: bool = c != 0 and sim.subscribers.has(c)
 		if line != 0 and (not own or _cable_distance(line, p) < markers.to_screen(map.clients[c].pos, 3.0).distance_to(p) * 0.6):

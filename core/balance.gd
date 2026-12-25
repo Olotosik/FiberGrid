@@ -42,6 +42,9 @@ const DROP_COST_M := { Medium.AERIAL: 2.0, Medium.BURIED: 9.0 }
 const OWN_POLE_COST := 350
 ## Slupy stawiane recznie: czas pracy, najmniejszy odstep od innego slupa, odstep od budynku i zwrot przy zdjeciu.
 const POLE_WORK_S := 9.0
+## Wieszanie kabla na slupach w metrach na sekunde. Kopanie tej samej trasy trwa DIG_FACTOR razy dluzej.
+const HANG_MPS := 11.0
+const DIG_FACTOR := 3.0
 const POLE_GAP_M := 8.0
 const POLE_WALL_M := 1.5
 ## Kabel korzysta ze slupa, ktory stoi nie dalej od trasy.
@@ -83,6 +86,23 @@ const REQUEST_EVERY_S := 42.0
 const REQUEST_NEAR_M := 140.0
 const REQUEST_NEAR_SHARE := 0.8
 const REQUEST_LIFETIME_S := 420.0
+
+# --- konkurencja (tylko tryb trudny) ---
+const RIVAL_START_S := 600.0
+const RIVAL_MIN_CLIENTS := 8
+const RIVAL_EVERY_S := 80.0
+## Klient, ktory czeka dluzej, moze pojsc do konkurencji.
+const RIVAL_WAIT_S := 170.0
+const RIVAL_TAKE_CHANCE := 0.55
+const RIVAL_SAD_BELOW := 45.0
+const RIVAL_LOYAL_ABOVE := 80.0
+const RIVAL_MAX_SHARE := 0.12
+const RIVAL_CONTRACT_MONTHS := 6.0
+const RIVAL_OFFER_COST := 300
+const RIVAL_PROMO_EVERY_S := 600.0
+const RIVAL_PROMO_S := 110.0
+const RIVAL_PROMO_DEMAND := 0.55
+
 ## Ile zgloszen moze czekac naraz: start, przyrost na poziom i na klientow, sufit.
 const MAX_REQUESTS := 2
 const REQUESTS_PER_CLIENTS := 150

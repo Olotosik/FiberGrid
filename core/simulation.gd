@@ -11,6 +11,7 @@ const Contracts := preload("res://core/contracts.gd")
 const LocalEvents := preload("res://core/local_events.gd")
 const Staff := preload("res://core/staff.gd")
 const Services := preload("res://core/services.gd")
+const Rival := preload("res://core/rival.gd")
 const Achievements := preload("res://core/achievements.gd")
 const Missions := preload("res://core/missions.gd")
 
@@ -44,6 +45,7 @@ var incidents: IncidentManager
 var events := LocalEvents.new()
 var contracts := Contracts.new()
 var services := Services.new()
+var rival := Rival.new()
 var achievements := Achievements.new()
 var consents := ConsentService.new()
 ## Dane swiata: clients (Dictionary id -> dane), clients_near(pos, r), regions (Array).
@@ -131,6 +133,7 @@ func _step(dt: float) -> void:
 	events.tick(dt, self)
 	contracts.tick(dt, self)
 	services.tick(dt, self)
+	rival.tick(dt, self)
 	incidents.tick(dt, {
 		"age": time_s, "clients": subscribers.size(), "storm": weather == "storm",
 		"blizzard": weather == "blizzard", "frost": season() == 3,
@@ -424,7 +427,7 @@ func _tick_requests(dt: float) -> void:
 		if time_s > requests[id].expires:
 			requests.erase(id)
 			requests_changed.emit()
-	_request_t -= dt * (B.CAMPAIGN_SPEED if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3)
+	_request_t -= dt * (B.CAMPAIGN_SPEED if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3) * rival.demand_factor(self)
 	if _request_t > 0.0:
 		return
 	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.06 + client_units / 200.0)
@@ -522,7 +525,7 @@ func spawn_request() -> int:
 		var src: Dictionary = ready[rng.randi() % ready.size()] if local else sources[rng.randi() % sources.size()]
 		var near: Array = world.clients_near(src.pos, B.REQUEST_NEAR_M if local else B.REQUEST_RANGE_M * (0.45 if attempt < 5 else 1.0))
 		var free := near.filter(func(id: int) -> bool:
-			return not subscribers.has(id) and not requests.has(id) and not pending.has(id) and not contracts.offers.has(id) \
+			return not subscribers.has(id) and not requests.has(id) and not pending.has(id) and not contracts.offers.has(id) and not rival.homes.has(id) \
 				and world.clients[id].region in unlocked)
 		if free.is_empty():
 			continue
@@ -595,7 +598,7 @@ func _lose_flat(s: Dictionary) -> void:
 			return
 
 
-func lose_client(id: int) -> void:
+func lose_client(id: int, why := "") -> void:
 	var s: Dictionary = subscribers[id]
 	subscribers.erase(id)
 	for eid in graph.adjacency[s.node].duplicate():
@@ -606,6 +609,9 @@ func lose_client(id: int) -> void:
 	graph.recompute()
 	stats.lost += 1
 	client_lost.emit(id)
+	if why != "":
+		message.emit(why, "bad")
+		return
 	message.emit("%s rozwiązuje umowę z powodu słabej usługi." % s.big.name if s.has("big") else "Klient zrezygnował z powodu słabej usługi.", "bad")
 
 
@@ -790,8 +796,8 @@ static func route_cost(route: Dictionary) -> int:
 
 
 static func build_time(route: Dictionary) -> float:
-	var speed := 11.0 if route.medium == B.Medium.AERIAL else 5.0
-	return clampf(route.length / speed, 4.0, 115.0)
+	var hang := clampf(route.length / B.HANG_MPS, 4.0, 115.0)
+	return hang if route.medium == B.Medium.AERIAL else hang * B.DIG_FACTOR
 
 
 func build_edge(x: int, y: int, route: Dictionary) -> int:
@@ -1250,7 +1256,7 @@ func to_dict() -> Dictionary:
 		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
-		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month,
+		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month, "rival": rival.to_dict(),
 		"poles": poles.keys().map(func(id: int) -> Array: return [id, poles[id].pos.x, poles[id].pos.y, int(poles[id].ready), poles[id].since]),
 	}
 
@@ -1347,6 +1353,7 @@ func from_dict(d: Dictionary) -> void:
 	for p in d.consents:
 		var r: Dictionary = d.consents[p]
 		consents.records[p] = {"s": str(r.s), "m": int(r.m), "until": float(r.until), "tries": int(r.tries)}
+	rival.from_dict(d.get("rival", {}), self)
 	_season = season()
 	events.from_dict(d.get("events", {}), self)
 	contracts.from_dict(d.get("contracts", {}), self)

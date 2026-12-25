@@ -64,7 +64,13 @@ static func van(ci: CanvasItem, w: Vector2, dir: Vector2, model: String, scale :
 	Sprites.draw(ci, "%s_%d" % [model, posmod(roundi(-dir.angle() / (TAU / 16.0)), 16)], Iso.at(w), scale * 1.25)
 
 
+## Koparka z obrazkow: lyzka schodzi do wykopu i wraca. Wykop wypada w miejscu przecietego kabla.
 static func excavator(ci: CanvasItem, w: Vector2, t: float) -> void:
+	Sprites.load_table()
+	if Sprites.table.has("B99000020"):
+		var k := roundi(absf(fposmod(t * 1.7, 6.0) - 3.0))
+		Sprites.draw(ci, "B%d" % (99000020 + k), Iso.at(w - Vector2(7.1, 2.6)))
+		return
 	var y := Color("f2b51d")
 	var c := w + Vector2(-5, -5)
 	ellipse(ci, Iso.at(w), 5.5, Color("6b4c32"))
@@ -81,7 +87,15 @@ static func excavator(ci: CanvasItem, w: Vector2, t: float) -> void:
 	ci.draw_circle(e, 0.9, Color("4a4f55"))
 
 
+## Kuna szarpie kabel przy szafce.
 static func marten(ci: CanvasItem, w: Vector2, t: float) -> void:
+	Sprites.load_table()
+	if Sprites.table.has("B99000030"):
+		var c0 := Iso.at(w + Vector2(7, 7))
+		ellipse(ci, c0, 13.0, Color(1.0, 0.93, 0.78, 0.45))
+		ellipse(ci, c0, 9.0, Color(1.0, 0.95, 0.84, 0.5))
+		Sprites.draw(ci, "B%d" % (99000030 + int(t * 2.6) % 2), c0, 1.6)
+		return
 	ci.draw_set_transform(Iso.at(w + Vector2(5, 5)), 0.0, Vector2(1.7, 1.7))
 	ellipse(ci, Vector2(-0.6, 0.2), 6.4, Color(1.0, 0.93, 0.78, 0.8))
 	var c := Vector2(sin(t * 3.0) * 0.4, 0)

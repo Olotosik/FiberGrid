@@ -212,6 +212,8 @@ def one(cx, cy, keep):
             q = [(x+p*math.cos(an)-w*math.sin(an), y+p*math.sin(an)+w*math.cos(an)) for p, w in sq(-u, -v, u, v)]
             d["b"].append([i, -1, 1, [], [round(c*10) for p in q for c in p], col])
     for b in d["b"]:
+        if len(b) > 5 and b[5] >= 0 and b[0] < 99000000: b[5] = clean_color(b[5])
+    for b in d["b"]:
         if b[0] in ROOF: b[5:] = [ROOF[b[0]]]
         elif b[0] in NEW and len(b) > 5 and b[5] >= 0 and (b[5] >> 8 & 255) >= (b[5] >> 16) and (b[5] >> 8 & 255) > (b[5] & 255)+12:
             b[5] = (0x5c636b, 0x8a4b3c, 0x7d848a)[b[0] % 3]   # na zdjeciu jest jeszcze trawa, bo dom stanal pozniej
@@ -230,6 +232,16 @@ def one(cx, cy, keep):
 NEW = set(map(int, json.load(open("/home/claude/raw/nowe.json")))) if os.path.exists("/home/claude/raw/nowe.json") else set()
 
 
+def clean_color(v):
+    """Zdjecie lotnicze jest zamglone i sinieje w cieniach (asfalt wychodzi neutralny, a cien i dachowka niebieskawe).
+    Przywraca glebie, a czerwonym i brazowym dachom odejmuje naddatek niebieskiego."""
+    r, g, b = v >> 16, v >> 8 & 255, v & 255
+    if r > g+1 and b > g*.82 and r > b-8: b = g*.82
+    if r - g > 4: b = max(g*.72, min(b-.5*(r-g), g*.92-.1*(r-g)))
+    r, g, b = (255*(q/255)**1.35 for q in (r, g, b))
+    return int(r)*65536+int(g)*256+int(b)
+
+
 def dm(p):
     return [round(v*10) for q in list(p.exterior.coords)[:-1] for v in q]
 
@@ -244,3 +256,9 @@ if __name__ == "__main__":
     print("kafli", len(todo), "slupow w Skolyszynie", len(inside), "->", len(keep)-len(P)+len(inside), flush=True)
     for c in sorted(only or todo):
         print(c, one(*c, keep), flush=True)
+    # Kafle poza Skolyszynem dostaja tylko poprawione kolory dachow.
+    for c in ([] if only else [c for c in names if c not in todo]):
+        d = json.loads(gzip.open(f"{SRC}/{c[0]}_{c[1]}.bin").read())
+        for b in d["b"]:
+            if len(b) > 5 and b[5] >= 0: b[5] = clean_color(b[5])
+        open(f"{DST}/{c[0]}_{c[1]}.bin", "wb").write(gzip.compress(json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))

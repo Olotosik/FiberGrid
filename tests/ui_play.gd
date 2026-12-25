@@ -233,6 +233,10 @@ func _initialize() -> void:
 		await settle()
 		g.dialogs.client(blok)
 		await wait(8)
+		while g.sim.subscribers[blok].wait.size() < 2:
+			g.sim.subscribers[blok].wait.append(0)
+		g.sim.flats_changed.emit(blok)
+		await wait(8)
 		await press("Podłącz 120")
 		await press("Podłącz 120")
 		ok(g.sim.subscribers[blok].units >= 2, "mieszkania podłączone")
@@ -559,7 +563,7 @@ func _initialize() -> void:
 	var middle: Vector2 = g.screen_to_world(Vector2(520, 380))
 	for i in 600:
 		var q := middle + Vector2.from_angle(i * 2.4) * (i * 0.12)
-		if g.sim.pole_problem(q) == "" and g.sim.pole_parcels(q).is_empty() and g.map.nearest_pole(q, 14.0).is_empty():
+		if g.sim.pole_problem(q) == "" and g.sim.pole_parcels(q).is_empty() and g.map.nearest_pole(q, 14.0).is_empty() and g.planner.nearest_road(q, 9.0).is_empty():
 			free_at = q
 			break
 	if free_at == Vector2.INF:
@@ -633,6 +637,7 @@ func _initialize() -> void:
 	await shot("46_final")
 	await press("Graj dalej")
 	ok(not g.dialogs.is_open(), "po finale gra toczy się dalej")
+	await rival_and_models()
 	# Trasa do klienta, inna mufa, wyroznienie kabli i POP bez kabla.
 	g.sim.money = 200000.0
 	var asked := 0
@@ -753,3 +758,65 @@ func consents_and_build(pay := false) -> void:
 		q.pressed.emit()
 		await wait(3)
 	g.cancel_tool()
+
+
+func rival_and_models() -> void:
+	# Konkurencja (tylko tryb trudny).
+	g.sim.mode = B.Mode.HARD
+	g.sim.money = 200000.0
+	g.sim.rival.active = true
+	g.sim.rival.next_at = 1e9
+	g.sim.rival.next_promo = 1e9
+	for i in 25:
+		g.sim.rival._grow(g.sim)
+	var foe := 0
+	for k in g.sim.rival.homes:
+		if g.sim.rival.in_reach(g.sim, k):
+			foe = k
+	if foe == 0:
+		for n in g.sim.graph.nodes.values():
+			if B.SPLIT_PORTS.has(int(n.kind)) and n.online:
+				for k in g.sim.rival._free(g.sim, n.pos, 80.0):
+					foe = k
+		if foe != 0:
+			g.sim.rival._add(foe, g.sim)
+	ok(foe != 0, "konkurencja ma dom w zasięgu mufy")
+	if foe != 0:
+		g.fly_to(g.map.clients[foe].pos, 3.2)
+		await settle()
+		await tap(g.markers.to_screen(g.map.clients[foe].pos, 2.0))
+		await wait(10)
+		ok(g.dialogs.kind == "rival", "dotknięcie domu konkurencji otwiera kartę")
+		await shot("70_konkurencja")
+		g.sim.rival.rng.seed = 3
+		for t in 20:
+			if not g.sim.rival.homes.has(foe):
+				break
+			g.sim.rival.homes[foe].try_at = 0.0
+			await wait(4)
+			await press("Złóż ofertę")
+		ok(g.sim.requests.has(foe), "klient odzyskany ofertą")
+		await wait(10)
+		await shot("71_odzyskany")
+	g.dialogs.close()
+	await press("Statystyki")
+	await wait(10)
+	await shot("72_udzial")
+	g.dialogs.close()
+	g.sim.mode = B.Mode.CALM
+	g.sim.rival.active = false
+	g.sim.rival.homes = {}
+	# Koparka i kuna z obrazkow.
+	for k in g.sim.incidents.active.keys():
+		g.sim.incidents.resolve(k)
+	for what in ["excavator", "marten"]:
+		for e in g.sim.graph.edges.values():
+			if e.state == 1 and e.length > 60.0 and g.sim.graph.nodes[e.b].kind != 4:
+				var inc: Dictionary = g.sim.incidents.start_cut(e.id, what)
+				g.fly_to(inc.pos, 6.0)
+				await settle()
+				await wait(20)
+				await shot("73_" + what)
+				g.sim.incidents.resolve(inc.id)
+				break
+	g.sim.graph.recompute()

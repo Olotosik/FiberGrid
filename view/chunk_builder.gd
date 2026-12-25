@@ -23,6 +23,8 @@ const PLANTS := [Color("5f9a3f"), Color("7fb04a"), Color("4a8538"), Color("93b85
 const BLOOM := [Color("e2574c"), Color("f2c14e"), Color("f4f0e6"), Color("c66bb0"), Color("e88b3c")]
 const FENCE_COLOR := [Color("8c989c"), Color("a87c4f"), Color("4f7d3a"), Color("5b5550"), Color("4a5258")]
 const FENCE_H := [1.35, 1.15, 1.6, 1.3, 1.3]
+## Numer strony w UV dla obrazka wlasnego kafla (patrz map.gdshader).
+const NEAR_SHEET := 4
 const GLASS := Color("4b6b86")
 
 var verts := PackedVector2Array()
@@ -31,6 +33,8 @@ var uvs := PackedVector2Array()
 ## Domy narysowane obrazkiem: numer budynku -> [model, miejsce, skala]. Noca swieca w nich okna klientow.
 var models: Dictionary = {}
 var _origin := Vector2.ZERO
+## Domy z obrazka tego kafla: {size, s: {numer: wycinek}}.
+var _near: Dictionary = {}
 
 
 func build(c: Vector2i, chunk_m: float) -> Dictionary:
@@ -40,8 +44,9 @@ func build(c: Vector2i, chunk_m: float) -> Dictionary:
 	_origin = Iso.at(Vector2(c) * chunk_m)
 	_ground(d, c, chunk_m)
 	var ground := _take()
+	_near = Sprites.read_near(c)
 	_objects(d)
-	return {"ground": ground, "objects": _take(), "models": models, "lookup": MapData.parse_lookup(d)}
+	return {"ground": ground, "objects": _take(), "models": models, "near": _near, "lookup": MapData.parse_lookup(d)}
 
 
 func _take() -> Array:
@@ -70,12 +75,15 @@ func tri(a: Vector2, b: Vector2, c: Vector2, col: Color, uv := Vector2.ZERO) -> 
 ## Obrazek z atlasu. Punkt "at" to srodek podstawy modelu w ukladzie sceny.
 func sprite(name: String, at: Vector2, scale: float, tint: Color, wall := 0) -> void:
 	var s: Array = Sprites.table[name]
+	_picture(s, int(s[3]), Sprites.pages[s[3]][2], at, scale, tint, wall)
+
+
+func _picture(s: Array, sheet: int, size: Vector2, at: Vector2, scale: float, tint: Color, wall: int) -> void:
 	var p: Vector2 = at + s[1] * scale - _origin
 	var e: Vector2 = p + s[2] * scale
 	var r: Rect2 = s[0]
 	# UV.x mowi tez, z ktorej strony atlasu czytac.
-	var page := Vector2(2 + 2 * int(s[3]), 0)
-	var size: Vector2 = Sprites.pages[s[3]][2]
+	var page := Vector2(2 + 2 * sheet, 0)
 	var u := page + r.position / size
 	var v := page + r.end / size
 	verts.append_array([p, Vector2(e.x, p.y), e, p, e, Vector2(p.x, e.y)])
@@ -366,6 +374,13 @@ func _building(b: Array, pts: PackedVector2Array) -> void:
 	var photo := int(b[5]) if b.size() > 5 else -1
 	if photo >= 0:
 		roof = Color8(photo >> 16, (photo >> 8) & 255, photo & 255)
+	if not _near.is_empty() and _near.s.has(str(id)):
+		var v: Array = _near.s[str(id)]
+		var spot := Iso.at(Vector2(v[7], v[8]))
+		_picture(Sprites.near_entry(v), NEAR_SHEET, Vector2(_near.size[0], _near.size[1]), spot, 1.0, roof, (id / 3) % 8)
+		if kind in [0, 1, 4, 5]:
+			models[id] = ["B%d" % id, spot, 1.0]
+		return
 	if Sprites.real.has(id):
 		var own: Array = Sprites.real[id]
 		sprite(own[0], Iso.at(own[1]), 1.0, roof, (id / 3) % 8)

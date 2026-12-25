@@ -272,7 +272,12 @@ if __name__ == "__main__":
     if only:
         jobs = [j for j in jobs if j[0] in only]
     with Pool() as pool:
-        out = {k: v for k, v in pool.imap_unordered(one, jobs, 8) if v}
+        out = {}
+        for i, (k, v) in enumerate(pool.imap_unordered(one, jobs, 8), 1):
+            if v:
+                out[k] = v
+            if i % 200 == 0:
+                print(i, "z", len(jobs), flush=True)
     json.dump(out, open(sys.argv[3], "w"), separators=(",", ":"))
     e = [v["e"] for v in out.values() if v["n"]]
     print("budynki", len(out), "bez pomiaru", sum(not v["n"] for v in out.values()), "blad: mediana %.2f, 75%% %.2f, 90%% %.2f" % tuple(np.percentile(e, [50, 75, 90])), "lukarny", sum(v["dorm"] for v in out.values()))

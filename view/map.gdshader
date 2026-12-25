@@ -52,6 +52,10 @@ void fragment() {
 		} else if (page < 2.5) {
 			t = texture(atlas2, uv);
 			mm = texture(mask2, uv);
+		} else if (page > 3.5) {
+			// Obrazek kafla: gorne 2/3 to domy, dolna 1/3 to maska w polowie rozmiaru.
+			t = texture(TEXTURE, uv);
+			mm = texture(TEXTURE, vec2(uv.x * 0.5, 2.0 / 3.0 + uv.y * 0.5));
 		} else {
 			t = texture(atlas3, uv);
 			mm = texture(mask3, uv);

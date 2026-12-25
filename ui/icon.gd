@@ -64,6 +64,12 @@ static func paint(ci: CanvasItem, name: String, o: Vector2, s: float, c: Color) 
 			fill.call([5, 11, 6, 7, 9.5, 4.5, 14.5, 4.5, 18, 7, 19, 11])
 			fill.call([3, 11, 21, 11, 21, 13, 3, 13])
 			ring.call(12, 13, 6, 0.0, PI)
+		"mole":
+			fill.call([4, 19, 4.5, 12, 7.5, 7.5, 12, 6, 16.5, 7.5, 19.5, 12, 20, 19])
+			line.call([1.5, 20, 22.5, 20])
+			ci.draw_circle(o + Vector2(12, 14.5) * s, 2.6 * s, Color(c.inverted(), 0.55), true, -1.0, true)
+			for x in [8.8, 15.2]:
+				ci.draw_circle(o + Vector2(x, 11) * s, 1.1 * s, Color(c.inverted(), 0.75), true, -1.0, true)
 		"ads":
 			fill.call([3, 10, 7, 10, 17, 5, 17, 19, 7, 14, 3, 14])
 			line.call([8, 14, 10, 20])

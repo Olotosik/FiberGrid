@@ -2,6 +2,7 @@ extends Control
 ## Karty z prawej strony i okna na srodku ekranu. Wywoluja metody gry, same nie licza ekonomii.
 
 const S := preload("res://ui/style.gd")
+const Rival := preload("res://core/rival.gd")
 const B := preload("res://core/balance.gd")
 const RepairTool := preload("res://ui/repair_tool.gd")
 const LocalEvents := preload("res://core/local_events.gd")
@@ -679,6 +680,43 @@ func cable(id: int, ask := false) -> void:
 	_footer(foot)
 
 
+## Dom obslugiwany przez konkurencje.
+func rival_home(id: int) -> void:
+	var r: RefCounted = sim.rival
+	var c: Dictionary = sim.world.clients[id]
+	_open("rival", "Klient firmy %s" % Rival.NAME, "mole")
+	_body.add_child(S.wrap("Ten dom ma internet od konkurencji, więc sam się do Ciebie nie zgłosi. Możesz złożyć mu ofertę.", 20))
+	_line("Działka", str(c.parcel).get_slice(".", 2))
+	var left := _line("Koniec umowy za", "")
+	var odds := _line("Szansa, że się zgodzi", "")
+	var why := S.wrap("", 20, S.AMBER)
+	_body.add_child(why)
+	var b := _primary("Złóż ofertę, %s" % B.money_text(B.RIVAL_OFFER_COST), func() -> void:
+		var ok: bool = r.offer(sim, id)
+		game.play("coin" if ok else "error")
+		if ok:
+			game.open_request(id)
+		elif r.homes.has(id):
+			rival_home(id))
+	_live = func() -> void:
+		if not r.homes.has(id):
+			if kind == "rival":
+				close()
+			return
+		var m := maxf(0.0, (r.homes[id].until - sim.time_s) / B.MONTH_S)
+		left.text = "%d mies." % ceili(m)
+		odds.text = "%d%%" % roundi(r.chance(sim, id) * 100.0)
+		if not r.in_reach(sim, id):
+			why.text = "Najpierw postaw mufę w pobliżu, żeby było z czego go podłączyć."
+		elif sim.time_s < r.homes[id].try_at:
+			why.text = "Niedawno odmówił. Spróbuj znowu za %s." % S.time_text(r.homes[id].try_at - sim.time_s)
+		else:
+			why.text = "Szansa rośnie, gdy Twoi klienci są zadowoleni i gdy kończy mu się umowa."
+		b.disabled = not r.can_offer(sim, id)
+	_live.call()
+	_footer([S.button("Zamknij", close, 68), b])
+
+
 func _ask_removal(id: int, e: Dictionary, b: Dictionary) -> void:
 	var lost: int = sim.removal_impact(id)
 	var text := "Kabel zniknie z mapy, a Ty dostaniesz zwrot części kosztów."
@@ -1145,6 +1183,8 @@ func ads() -> void:
 	_open("ads", "Reklama", "ads")
 	var cost: int = B.CAMPAIGN_COST * sim.level
 	_body.add_child(S.wrap("Ulotki i banery w okolicy. Przez %d sekund zgłoszenia przychodzą 3 razy szybciej i naraz może czekać o %d chętnych więcej." % [int(B.CAMPAIGN_S), B.CAMPAIGN_EXTRA]))
+	if sim.rival.promo(sim) and sim.time_s >= sim.campaign_until:
+		_body.add_child(S.wrap("%s ma teraz promocję i zgłasza się do Ciebie mniej chętnych. Twoja kampania to odwróci." % Rival.NAME, 20, S.AMBER))
 	if sim.time_s < sim.campaign_until:
 		var l := S.wrap("", 22, S.GREEN)
 		_body.add_child(l)
@@ -1198,6 +1238,13 @@ func stats() -> void:
 			plans[s.plan] += s.units
 	_line("Przychód", B.money_text(sim.income_month) + " / mies.", S.GREEN)
 	_line("Utrzymanie", B.money_text(sim.upkeep_month) + " / mies.")
+	if sim.rival.active:
+		var all := 0
+		for r in sim.unlocked:
+			all += sim.region_buildings(r)
+		_line("Twój udział w budynkach", "%d%%" % roundi(100.0 * sim.subscribers.size() / maxf(1.0, all)), S.CYAN)
+		_line("Udział firmy %s" % Rival.NAME, "%d%%" % roundi(100.0 * sim.rival.homes.size() / maxf(1.0, all)), Color("e08bd0"))
+		_line("Podebrani / odzyskani", "%d / %d" % [sim.rival.taken, sim.rival.won])
 	_line("Zarobiono łącznie", B.money_text(sim.stats.earned))
 	_line("Linie na słupach", "%.2f km" % km[0])
 	_line("Linie w ziemi", "%.2f km" % km[1])
@@ -1372,7 +1419,7 @@ func start(has_save: bool, note: String) -> void:
 	name_edit.custom_minimum_size.y = 58
 	_body.add_child(name_edit)
 	var modes: Array = []
-	for m in [[B.Mode.CALM, "Tryb spokojny", "60 000 zł na start, bez przegranej"], [B.Mode.HARD, "Tryb trudny", "35 000 zł na start, bankructwo możliwe"]]:
+	for m in [[B.Mode.CALM, "Tryb spokojny", "60 000 zł na start, bez przegranej"], [B.Mode.HARD, "Tryb trudny", "35 000 zł na start, bankructwo i konkurencja"]]:
 		var mode: int = m[0]
 		var b := S.button("", func() -> void: game.begin(mode, name_edit.text), 92)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL

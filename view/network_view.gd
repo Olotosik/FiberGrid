@@ -62,10 +62,13 @@ func setup(simulation: RefCounted, map_data: RefCounted) -> void:
 		add_child(n)
 	_devices.draw.connect(_draw_devices)
 	Sprites.load_table()
-	for i in Sprites.pages.size():
+	for i in Sprites.pages.size() + 1:
 		var g := ShaderMaterial.new()
 		g.shader = preload("res://view/glow.gdshader")
-		g.set_shader_parameter("mask", Sprites.pages[i][1])
+		if i < Sprites.pages.size():
+			g.set_shader_parameter("mask", Sprites.pages[i][1])
+		else:
+			g.set_shader_parameter("own_mask", 1.0)
 		var n := Node2D.new()
 		n.material = g
 		n.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -100,7 +103,10 @@ func mark_glow() -> void:
 func _draw_glow(page: int) -> void:
 	var ci: Node2D = _glow.get_child(page)
 	for id in sim.subscribers:
-		if not models.has(id) or Sprites.table[models[id][0]][3] != page:
+		if not models.has(id):
+			continue
+		var sheet: int = Sprites.pages.size() if Sprites.near.has(models[id][0]) else (Sprites.table[models[id][0]][3] if Sprites.table.has(models[id][0]) else -1)
+		if sheet != page:
 			continue
 		var n: Dictionary = sim.graph.nodes[sim.subscribers[id].node]
 		if n.online:

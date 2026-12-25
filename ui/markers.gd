@@ -7,6 +7,9 @@ const Iso := preload("res://view/iso.gd")
 const B := preload("res://core/balance.gd")
 const LocalEvents := preload("res://core/local_events.gd")
 
+## Kolor konkurencji na mapie i w kartach.
+const RIVAL := Color("9a3f86")
+
 var sim: RefCounted
 var map: RefCounted
 var cam_pos := Vector2.ZERO
@@ -156,6 +159,13 @@ func _draw_pois(screen: Rect2) -> void:
 
 func _draw_clients(screen: Rect2) -> void:
 	var r := clampf(zoom * 3.0, 6.0, 13.0)
+	for id in sim.rival.homes:
+		var q := to_screen(map.clients[id].pos, 11.0)
+		if screen.has_point(q):
+			if r < 8.0 or focus_on:
+				draw_circle(q, r * 0.6, Color(RIVAL, 0.5 if focus_on else 1.0), true, -1.0, true)
+			else:
+				badge(q, "mole", r, RIVAL, Color.WHITE)
 	for id in sim.subscribers:
 		var c: Dictionary = map.clients[id]
 		var p := to_screen(c.pos, 11.0)
