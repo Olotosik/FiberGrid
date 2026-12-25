@@ -330,6 +330,19 @@ func refresh() -> void:
 
 func _refresh_alerts() -> void:
 	var key := ""
+	var jobs: RefCounted = sim.jobs
+	var busy: Array = []
+	var waiting := 0
+	for type in B.CREW_NAME:
+		var w: Dictionary = jobs.workload(type)
+		waiting += w.waiting
+		if w.busy:
+			busy.append([type, w.waiting])
+			key += "%s%d;" % [type, w.waiting]
+	var queued: Label = _menus.crews.get_meta("cost")
+	queued.text = "kolejka: %d" % waiting if waiting > 0 else ""
+	queued.add_theme_color_override("font_color", Color("ff9d97") if not busy.is_empty() else S.AMBER)
+	_menus.crews.get_meta("icon").color = Color("ff9d97") if not busy.is_empty() else S.CYAN
 	for i in sim.incidents.active.values():
 		key += "%d%s%d;" % [i.id, i.dispatched, i.rerouted.size()]
 	if key == _alert_key:
@@ -337,26 +350,34 @@ func _refresh_alerts() -> void:
 	_alert_key = key
 	for c in _alerts.get_children():
 		c.queue_free()
+	for x in busy:
+		_alerts.add_child(_alert("crew", "%s przeciążona" % B.CREW_NAME[x[0]], "%d %s%s" % [x[1], S.plural(x[1], "zlecenie czeka", "zlecenia czekają", "zleceń czeka"), ", zatrudnij kogoś" if jobs.count(x[0]) < B.CREW_MAX else ""],
+			Color("5b4a1f"), S.AMBER, func() -> void: menu_picked.emit("crews")))
 	for i in sim.incidents.active.values():
 		var id: int = i.id
-		var b := S.button("", func() -> void: incident_picked.emit(id), 66)
-		S.tint_button(b, Color("6d2329") if not i.dispatched else Color("5b4a1f"))
-		b.custom_minimum_size.x = 300
 		var sub := "%d bez sygnału" % i.clients if i.type != "overload" else "%d klientów zwalnia" % i.clients
 		if i.dispatched:
 			sub = "Ekipa w drodze"
-		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", -3)
-		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.add_child(S.label(Incidents.TITLE[i.type], 19, S.TEXT, S.F_SEMI))
-		v.add_child(S.label(sub, 17, Color("ffc9c5") if not i.dispatched else S.AMBER))
-		var r := S.row([S.icon("alert", 28, S.AMBER), v], 9)
-		r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		r.offset_left = 11
-		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(r)
-		_alerts.add_child(b)
+		_alerts.add_child(_alert("alert", Incidents.TITLE[i.type], sub, Color("6d2329") if not i.dispatched else Color("5b4a1f"),
+			Color("ffc9c5") if not i.dispatched else S.AMBER, func() -> void: incident_picked.emit(id)))
+
+
+func _alert(icon_name: String, title: String, sub: String, bg: Color, sub_color: Color, cb: Callable) -> Button:
+	var b := S.button("", cb, 66)
+	S.tint_button(b, bg)
+	b.custom_minimum_size.x = 300
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", -3)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(S.label(title, 19, S.TEXT, S.F_SEMI))
+	v.add_child(S.label(sub, 17, sub_color))
+	var r := S.row([S.icon(icon_name, 28, S.AMBER), v], 9)
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.offset_left = 11
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(r)
+	return b
 
 
 func set_playing(on: bool) -> void:

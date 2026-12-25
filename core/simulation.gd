@@ -419,7 +419,7 @@ func _tick_requests(dt: float) -> void:
 		if time_s > requests[id].expires:
 			requests.erase(id)
 			requests_changed.emit()
-	_request_t -= dt * (2.2 if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3)
+	_request_t -= dt * (B.CAMPAIGN_SPEED if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3)
 	if _request_t > 0.0:
 		return
 	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.06 + client_units / 200.0)
@@ -429,7 +429,7 @@ func _tick_requests(dt: float) -> void:
 
 ## Mieszkancy blokow zglaszaja sie po kolei, gdy szafa w piwnicy dziala.
 func _tick_flats(dt: float) -> void:
-	_flat_t -= dt * (2.2 if time_s < campaign_until else 1.0)
+	_flat_t -= dt * (B.CAMPAIGN_SPEED if time_s < campaign_until else 1.0)
 	if _flat_t > 0.0:
 		return
 	var blocks: Array = subscribers.keys().filter(func(id: int) -> bool:
@@ -499,7 +499,8 @@ func sync_demand(s: Dictionary) -> void:
 
 
 func max_requests() -> int:
-	return mini(B.MAX_REQUESTS + level / 2 + client_units / B.REQUESTS_PER_CLIENTS, B.REQUESTS_CAP)
+	var base := mini(B.MAX_REQUESTS + level / 3 + client_units / B.REQUESTS_PER_CLIENTS, B.REQUESTS_CAP)
+	return base + (B.CAMPAIGN_EXTRA if time_s < campaign_until else 0)
 
 
 func spawn_request() -> int:

@@ -54,12 +54,14 @@ def faces(n,a,b,o,c=0):
         r=a-s;h=b*(.5+.5*o/s);return[[(-r,0),(r,0),(A,h),(A,B),(-A,B),(-A,h)],[(r,0),(-r,0),(-A,-h),(-A,-B),(A,-B),(A,-h)],[(r,0),(A,-h),(A,h)],[(-r,0),(-A,h),(-A,-h)]]
     r=b-s;h=a*(.5+.5*o/s);return[[(0,-r),(0,r),(-h,B),(-A,B),(-A,-B),(-h,-B)],[(0,r),(0,-r),(h,-B),(A,-B),(A,B),(h,B)],[(0,r),(h,B),(-h,B)],[(0,-r),(-h,-B),(h,-B)]]
 def build(b,kind,floors,seed):
+    if b.get('miejsce'):
+        import miejsca;return getattr(miejsca,b['miejsce'])(b,globals())
     g=G('dom');R=random.Random(seed);a=b['a'];ca,sa=math.cos(a),math.sin(a)
     W=lambda x,y,z:(x*ca-y*sa,-(x*sa+y*ca),z)      # uklad budynku -> Blender (y gry w dol)
     house_=kind in(0,1);wood=kind==-2
     wall=mat('tynkd','a9825c',.9,0,0,.18,2.5,.4) if wood else mat('tynks','cfcac0',.85,0,0,.06,3,.1) if kind in(-1,-3) else mat('panel','dfe6ea',.5,0,0,.03,3) if kind in(2,3) else mat('tynk','e6e2da',.85,0,0,.03,3,.1)
     ro=dachowka();pap=mat('papa','7c8288',.8,0,0,.08,2);pl=mat('cokol','a39a8c',.9,0,0,.14,5,.3);fr=mat('rama','f7f7f2',.5);gl=mat('szyba','3f6784',.12,.1);dw=mat('drewno','7a4b2c',.6,0,0,.15,4);br=mat('cegla','a8583f',.85,0,0,.14,7,.2);gate=mat('brama','8a9299',.5,.2);wh=mat('biel','fbfaf4',.5);dk=mat('deska','6e4c30',.85,0,0,.2,4,.4)
-    P=[(cx,cy,ha,hb,n,p,height(n,p,ha,hb)) for cx,cy,ha,hb,n,p,_ in b['parts']]
+    P=[(cx,cy,ha,hb,n,p,height(n,p,ha,hb)) for cx,cy,ha,hb,n,p,_ in b['parts']];ND=len(P)-b.get('dorm',0)   # od ND: lukarny
     def solid(poly,f,cx,cy,z0,m,lift=0):
         k=len(poly);v=[W(cx+u,cy+w,z0 if z0 is not None else f(u,w)-.16) for u,w in poly]+[W(cx+u,cy+w,f(u,w)+lift) for u,w in poly]
         g.mesh(v,[tuple(range(k)),tuple(range(k,2*k))]+[(i,(i+1)%k,k+(i+1)%k,k+i) for i in range(k)],m)
@@ -67,7 +69,7 @@ def build(b,kind,floors,seed):
         """Plytka na scianie: srodek c, kierunek t, normalna n."""
         q=[(c[0]+t[0]*s*w/2+n[0]*e,c[1]+t[1]*s*w/2+n[1]*e) for s,e in((-1,-.05),(1,-.05),(1,d),(-1,d))]
         g.mesh([W(x,y,z) for x,y in q]+[W(x,y,z+h) for x,y in q],[(0,1,2,3),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],m)
-    seen=[];gr=b.get('grid');inside=lambda x,y,j:any(k!=j and abs(x-q[0])<q[2]-.05 and abs(y-q[1])<q[3]-.05 for k,q in enumerate(P))
+    seen=[];gr=b.get('grid');inside=lambda x,y,j:any(k!=j and abs(x-q[0])<q[2]-.05 and abs(y-q[1])<q[3]-.05 for k,q in enumerate(P[:ND]))
     def look(t,nn):return (nn[0]*ca-nn[1]*sa)+(nn[0]*sa+nn[1]*ca)
     if gr:
         nx,ny,st=gr['nx'],gr['ny'],.25;zz=gr['z']
@@ -101,7 +103,7 @@ def build(b,kind,floors,seed):
     for i,(cx,cy,ha,hb,n,p,f) in enumerate(P):
         rc=p[3] if n in('gx','gy') else p[2] if n=='hip' else 0
         for q in faces(n,ha,hb,0,rc):solid(q,f,cx,cy,0,wall,-.05)
-        flat=n=='flat' or n[0]=='s' and abs(p[0]-p[1])<1.0;ov=.12 if n=='flat' else .3 if kind in(-1,-3,2,3) else .5
+        flat=n=='flat' or n[0]=='s' and abs(p[0]-p[1])<1.0;ov=.12 if n=='flat' else .22 if i>=ND else .3 if kind in(-1,-3,2,3) else .5
         if n=='flat':
             solid([(-ha-.1,-hb-.1),(ha+.1,-hb-.1),(ha+.1,hb+.1),(-ha-.1,hb+.1)],f,cx,cy,None,pap if min(ha,hb)>1.5 else ro,.06)
             for x,y,w,h in((0,-hb,ha,.13),(0,hb,ha,.13),(-ha,0,.13,hb),(ha,0,.13,hb)):
@@ -109,15 +111,22 @@ def build(b,kind,floors,seed):
                 g.mesh(v,[(0,1,2,3),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],wall)
         else:
             for q in faces(n,ha,hb,ov,rc):solid(q,f,cx,cy,None,ro,.08)
-        base=[(-ha-.08,-hb-.08),(ha+.08,-hb-.08),(ha+.08,hb+.08),(-ha-.08,hb+.08)]
-        solid(base,lambda u,v:.5,cx,cy,0,pl)
+        if i<ND:
+         base=[(-ha-.08,-hb-.08),(ha+.08,-hb-.08),(ha+.08,hb+.08),(-ha-.08,hb+.08)]
+         solid(base,lambda u,v:.5,cx,cy,0,pl)
         if n in('gx','gy','hip','half','mx','my'):      # gasior
             r=ha if n in('gx','mx') else hb if n in('gy','my') else max(ha,hb)-(p[2] if n=='hip' else min(ha,hb));al=(1,0) if n in('gx','mx') or n in('hip','half') and ha>=hb else (0,1)
             e=ov if n[0] in'gm' else 0;z=p[0]+.1
             if r+e>.3:quad((cx+(rc if n=='gy' else 0),cy+(rc if n=='gx' else 0)),al,(-al[1],al[0]),2*(r+e),.17,.1,z-.03,ro)
         for t,nn,L,D in(((1,0),(0,-1),ha,hb),((1,0),(0,1),ha,hb),((0,1),(-1,0),hb,ha),((0,1),(1,0),hb,ha)):
             wx,wy=nn[0]*ca-nn[1]*sa,nn[0]*sa+nn[1]*ca
-            if wx+wy>.15:seen.append((L,i,t,nn,D,wx+wy))
+            if wx+wy>.15:
+                if i<ND:seen.append((L,i,t,nn,D,wx+wy));continue
+                e=(cx+nn[0]*D,cy+nn[1]*D);un=max([q[6](e[0]+nn[0]*.1-q[0],e[1]+nn[1]*.1-q[1]) for q in P[:ND] if abs(e[0]+nn[0]*.1-q[0])<=q[2] and abs(e[1]+nn[1]*.1-q[1])<=q[3]] or [0]);tp=f(nn[0]*D,nn[1]*D)-.25
+                if tp-max(un,1)>.75 and L>.6 and kind in(0,1,4):
+                    h_=min(1.25,tp-max(un,1)-.12);m_=max(1,int(2*L/2.2))
+                    for j_ in range(m_):
+                        s_=(j_-(m_-1)/2)*2*L/m_;c=(e[0]+t[0]*s_,e[1]+t[1]*s_);w_=min(1.2,2*L/m_-.35);z_=tp-h_-.02;quad(c,t,nn,w_+.2,h_+.16,.05,z_-.08,fr);quad(c,t,nn,w_,h_,.09,z_,gl);quad(c,t,nn,.06,h_,.11,z_,fr)
     seen.sort(key=lambda q:-q[0]*(1.2 if q[5]>1 else 1));door=False
     for L,i,t,nn,D,_ in seen:
         if gr:
@@ -234,7 +243,7 @@ def sheet(items,W,H,D,tmp,gpu):
     bad=[]
     for i,z,u,x,y in items:
         w=u*PX;b=D[i]
-        try:g=build(b,b['kind'],b['floors'],int(i))
+        try:g=build(b,b['kind'],b['floors'],int(i) if i.isdigit() else 1)
         except Exception as e:bad.append((i,e));continue
         # Przesuniecie po ziemi tak, zeby srodek kadru domu trafil w srodek jego pola.
         sx=(x+w/2-W/2)*P;sy=(H/2-y-w/2)*P-u*.25*CU;f=sy/SU

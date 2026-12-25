@@ -843,6 +843,7 @@ func crews() -> void:
 	_open("crews", "Ekipy techniczne", "crew")
 	var text := {"aerial": "wiesza kable po słupach", "ground": "kopie i układa kable w ziemi", "service": "usuwa awarie"}
 	var status: Array = []
+	var loads: Array = []
 	for t in ["aerial", "ground", "service"]:
 		var type: String = t
 		var v := VBoxContainer.new()
@@ -850,6 +851,9 @@ func crews() -> void:
 		v.add_theme_constant_override("separation", -2)
 		v.add_child(S.label(B.CREW_NAME[t], 22, S.CYAN, S.F_BOLD))
 		v.add_child(S.label(text[t], 18, S.MUTED))
+		var queue := S.label("", 19, S.MUTED, S.F_SEMI)
+		v.add_child(queue)
+		loads.append([type, queue])
 		var full: bool = sim.jobs.count(t) >= B.CREW_MAX
 		_body.add_child(S.row([v, _primary("Maks. %d" % B.CREW_MAX if full else "Zatrudnij", func() -> void: recruits(type), not full)]))
 		for c in sim.jobs.crews:
@@ -875,8 +879,12 @@ func crews() -> void:
 			var s := _status(x[0])
 			x[1].text = s[0]
 			x[1].add_theme_color_override("font_color", s[1])
+		for x in loads:
+			var w: Dictionary = sim.jobs.workload(x[0])
+			var col := S.RED if w.busy else (S.AMBER if w.waiting > 0 else S.GREEN)
+			x[1].text = "Brak kolejki" if w.waiting == 0 else "%s%s, zajmą ok. %s" % ["Przeciążona: " if w.busy else "", _waiting_text(w.waiting), S.time_text(w.wait_s)]
+			x[1].add_theme_color_override("font_color", col)
 	_live.call()
-	_line("Zlecenia w kolejce", str(sim.jobs.queue.size()))
 	_body.add_child(S.label("Dyspozytor", 22, S.CYAN, S.F_BOLD))
 	if sim.dispatcher:
 		_body.add_child(S.wrap("Pracuje. Sam wysyła ekipy serwisowe do awarii.", 20, S.GREEN))
@@ -888,6 +896,10 @@ func crews() -> void:
 				if sim.buy_dispatcher():
 					game.play("level")
 				crews(), open and sim.money >= B.DISPATCHER_COST))
+
+
+static func _waiting_text(n: int) -> String:
+	return "%d %s" % [n, S.plural(n, "zlecenie czeka", "zlecenia czekają", "zleceń czeka")]
 
 
 func _ignore_mouse(n: Control) -> void:
@@ -1075,7 +1087,7 @@ func summary(party := false) -> void:
 func ads() -> void:
 	_open("ads", "Reklama", "ads")
 	var cost: int = B.CAMPAIGN_COST * sim.level
-	_body.add_child(S.wrap("Ulotki i banery w okolicy. Przez %d sekund zgłoszenia przychodzą ponad 2 razy szybciej." % int(B.CAMPAIGN_S)))
+	_body.add_child(S.wrap("Ulotki i banery w okolicy. Przez %d sekund zgłoszenia przychodzą 3 razy szybciej i naraz może czekać o %d chętnych więcej." % [int(B.CAMPAIGN_S), B.CAMPAIGN_EXTRA]))
 	if sim.time_s < sim.campaign_until:
 		var l := S.wrap("", 22, S.GREEN)
 		_body.add_child(l)

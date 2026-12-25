@@ -1,0 +1,306 @@
+"""Wazne miejsca Skolyszyna: wlasne modele na wymiar z pomiarow. Uklad: x, y budynku (y w dol mapy), z w gore.
+Kamera widzi sciany od strony +x i +y. Korzysta z narzedzi z domy.py (G, mat, dachowka, height, faces)."""
+import math
+
+
+class Loc:
+    def __init__(s, b, env):
+        s.g = env['G']('dom'); s.mat = env['mat']; s.env = env; s.h = env['height']; s.fc = env['faces']
+        ca, sa = math.cos(b['a']), math.sin(b['a'])
+        s.W = lambda x, y, z: (x*ca-y*sa, -(x*sa+y*ca), z)
+        m = s.mat
+        s.dach = env['dachowka'](); s.szyba = m('szyba', '3f6784', .12, .1); s.rama = m('rama', 'f7f7f2', .5); s.papa = m('papa', '7c8288', .8, 0, 0, .08, 2)
+        s.kamien = m('cokol', 'a39a8c', .9, 0, 0, .14, 5, .3); s.stal = m('stal', 'b9c0c6', .4, .6); s.drzwi = m('drewno', '7a4b2c', .6, 0, 0, .15, 4)
+
+    def poly(s, pts, z0, z1, m):
+        """Graniastoslup; z0, z1: liczba albo funkcja (x, y)."""
+        f = lambda z, p: z(*p) if callable(z) else z
+        k = len(pts); v = [s.W(*p, f(z0, p)) for p in pts]+[s.W(*p, f(z1, p)) for p in pts]
+        return s.g.mesh(v, [tuple(range(k)), tuple(range(k, 2*k))]+[(i, (i+1) % k, k+(i+1) % k, k+i) for i in range(k)], m)
+
+    def box(s, x0, y0, x1, y1, z0, z1, m):
+        return s.poly([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1, m)
+
+    def tri(s, pts, m, grub=.2):
+        """Plaska polac z punktow 3D."""
+        k = len(pts); v = [s.W(x, y, z-grub) for x, y, z in pts]+[s.W(*p) for p in pts]
+        s.g.mesh(v, [tuple(range(k)), tuple(range(k, 2*k))]+[(i, (i+1) % k, k+(i+1) % k, k+i) for i in range(k)], m)
+
+    def okno(s, side, c, at, z, w, h, m=None, fr=True, gleb=.09):
+        """Okno na scianie: side 'x' (sciana wschodnia, x=c) albo 'y' (poludniowa, y=c); at: polozenie wzdluz sciany."""
+        def q(w_, h_, d, z_, m_):
+            if side == 'y': s.box(at-w_/2, c-.05, at+w_/2, c+d, z_, z_+h_, m_)
+            else: s.box(c-.05, at-w_/2, c+d, at+w_/2, z_, z_+h_, m_)
+        if fr: q(w+.22, h+.2, .05, z-.1, s.rama)
+        q(w, h, gleb, z, m or s.szyba)
+        if fr and w > .8: q(.07, h, gleb+.03, z, s.rama)
+
+    def bryla(s, x0, y0, x1, y1, n, p, sciana, dach=None, o=.5, z0=0):
+        """Zwykla bryla z dachem jak w domach."""
+        cx, cy, a, b = (x0+x1)/2, (y0+y1)/2, (x1-x0)/2, (y1-y0)/2; f = s.h(n, p, a, b); c = p[3] if n in ('gx', 'gy') else p[2] if n == 'hip' else 0
+        sh = lambda k: (lambda x, y: f(x-cx, y-cy)+k)
+        for q in s.fc(n, a, b, 0, c): s.poly([(cx+u, cy+v) for u, v in q], z0, sh(-.05), sciana)
+        for q in s.fc(n, a, b, o, c): s.poly([(cx+u, cy+v) for u, v in q], sh(-.14), sh(.08), dach or s.dach)
+        return lambda x, y: f(x-cx, y-cy)
+
+    def komin(s, x, y, z0, z1, m, w=.45):
+        s.box(x-w, y-w, x+w, y+w, z0, z1, m); s.box(x-w-.1, y-w-.1, x+w+.1, y+w+.1, z1, z1+.13, s.kamien)
+
+    def maszt(s, x, y, z0, z1, w=.35, m=None):
+        m = m or s.stal
+        for dx in (-w, w):
+            for dy in (-w, w): s.box(x+dx-.05, y+dy-.05, x+dx+.05, y+dy+.05, z0, z1, m)
+        z = z0; k = 0
+        while z < z1-.8:
+            for a, b in (((-w, -w), (w, -w)), ((w, -w), (w, w)), ((w, w), (-w, w)), ((-w, w), (-w, -w))):
+                a, b = (a, b) if k % 2 else (b, a)
+                s.tri([(x+a[0], y+a[1], z), (x+b[0], y+b[1], z+.9), (x+b[0], y+b[1], z+1.02), (x+a[0], y+a[1], z+.12)], m, .05)
+            z += .9; k += 1
+        s.box(x-.05, y-.05, x+.05, y+.05, z1, z1+2.2, m)
+
+
+def kosciol(b, env):
+    s = Loc(b, env); m = s.mat
+    bialy = m('bialy', 'f3f2ec', .8, 0, 0, .02, 3); nieb = m('szyba', '2f6fae', .12, .1); roz = m('cokolr', 'c9a598', .9, 0, 0, .2, 4, .3); beton = m('beton', 'c9c6bf', .9, 0, 0, .08, 3)
+    H = lambda y: 7.6+(y+16)*4.6/28.6            # polowa szerokosci nawy
+    R = lambda y: 14.2+(y+16)*7.2/28.6           # kalenica
+    E = lambda y: 10.2+(y+16)*2.3/28.6           # okap
+    N, S = -16.0, 12.6
+    s.poly([(-H(N), N), (H(N), N), (H(S), S), (-H(S), S)], 0, lambda x, y: E(y)-.1, bialy)
+    # Szczyt frontowy i tylny.
+    for y in (S, N):
+        d = .35 if y == N else -.35
+        s.g.mesh([s.W(-H(y), y, E(y)-.2), s.W(H(y), y, E(y)-.2), s.W(0, y, R(y)-.1), s.W(-H(y), y+d, E(y)-.2), s.W(H(y), y+d, E(y)-.2), s.W(0, y+d, R(y)-.1)], [(0, 1, 2), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)], bialy)
+    o = 1.0
+    for q in (-1, 1):
+        k = (R(S)-E(S))/H(S)*o; y0, y1 = N-.2, S+.7
+        s.tri([(0, y0, R(y0)+.1), (q*(H(y0)+o), y0, E(y0)-k+.1), (q*(H(y1)+o), y1, E(y1)-k+.1), (0, y1, R(y1)+.1)], s.dach, .28)
+    # Prezbiterium.
+    ap = [(-7.4, -16), (-6.2, -18.4), (-3.5, -21.1), (3.6, -21.1), (6.5, -18.4), (7.4, -16)]; s.poly(ap, 0, 9.8, bialy)
+    ex = [(-8.3, -16), (-7, -18.9), (-3.9, -22), (4, -22), (7.3, -18.9), (8.3, -16)]
+    for p, q in zip(ex, ex[1:]): s.tri([(0, -15.6, 14.4), (*p, 9.7), (*q, 9.7)], s.dach, .25)
+    # Boki: zebra i wysokie niebieskie okna.
+    for i in range(6):
+        y = N+2.2+i*4.5; x = H(y); h = E(y)-1.1
+        s.box(x-.1, y-.25, x+1.0, y+.25, 0, h+.5, bialy)
+        if i < 5: s.okno('x', H(y+2.2)+.02, y+2.25, 2.2, .85, h-3.0, nieb, False, .25)
+    s.poly([(-H(S)-.1, S-.1), (H(S)+.1, S-.1), (H(S)+.1, S+.12), (-H(S)-.1, S+.12)], 0, 2.2, roz)
+    for q in (-1, 1):
+        for x, z1 in ((4.9, 16.3), (8.6, 13.2)): s.okno('y', S+.02, q*x, 3.0, .85, z1-3.0-.9, nieb, False)
+    # Wieza.
+    x0, x1, y0, y1 = -2.7, 2.9, 10.2, 16.2; t = 31.5
+    s.poly([(x0, y0), (x1, y0), (x1, y1-.9), (1.0, y1), (-.8, y1), (x0, y1-.9)], 0, t, bialy)
+    s.box(-.75, y1-.3, .95, y1+.35, 0, t+.2, bialy)
+    for q in (-1.72, 1.92): s.box(q-.38, y1-.9, q+.38, y1-.28, 8.2, 28.5, nieb)
+    s.okno('x', x1, 12.6, 9.5, 1.0, 18.5, nieb, False)
+    s.box(x0-.35, y0-.35, x1+.35, y1+.1, t, t+.35, s.dach)
+    for a, c in (((x0-.45, y0-.4), (x0-.45, y1-.4)), ((x1+.45, y1-.4), (x1+.45, y0-.4)), ((x0-.45, y1-.4), (.1, y1+.7)), ((.1, y1+.7), (x1+.45, y1-.4)), ((x1+.45, y0-.4), (x0-.45, y0-.4))): s.tri([(*a, t+.25), (*c, t+.25), (.1, 13.4, t+4.2)], s.dach, .2)
+    s.box(0, 13.3, .2, 13.5, t+3.5, t+8.6, s.stal); s.box(-1.2, 13.3, 1.4, 13.5, t+6.8, t+7.05, s.stal)
+    # Kruchta i schody.
+    s.box(-5.6, S, 5.6, 17.6, 0, 1.2, beton); s.box(-4.6, S, 4.6, 16.4, 1.2, 5.0, bialy)
+    for q in (-1, 1): s.tri([(0, S, 7.2), (0, 18.3, 7.2), (q*5.9, 18.3, 4.7), (q*5.9, S, 4.7)], s.dach, .2)
+    s.g.mesh([s.W(-4.6, 16.4, 5), s.W(4.6, 16.4, 5), s.W(0, 16.4, 6.8)], [(0, 1, 2)], bialy)
+    for x in (-5, -1.6, 1.6, 5): s.box(x-.18, 17.3, x+.18, 17.66, 1.2, 5.1, bialy)
+    for x, w in ((0, 2.2), (-3.2, 1.4), (3.2, 1.4)): s.okno('y', 16.4, x, 1.2, w, 2.8, s.drzwi, False)
+    for i in range(5): s.box(-6.2-i*.1, 17.6+i*.55, 6.2+i*.1, 18.2+i*.55, 0, 1.0-i*.2, beton)
+    return s.g
+
+
+def remiza(b, env):
+    s = Loc(b, env); m = s.mat
+    krem = m('krem', 'eddcae', .85, 0, 0, .03, 3); czer = m('czerwony', 'b3202a', .5); cok = m('cokolc', 'a5524a', .9); 
+    # Garaze z lekko wygietym dachem.
+    pr = [(-10.3, -2.5), (4.4, -2.5), (4.4, 20.4), (-9.9, 20.4)]; f = lambda x, y: 6.85-((y-4)/16.4)**2*.95
+    n = 10
+    for i in range(n):
+        y0, y1 = -2.5+22.9*i/n, -2.5+22.9*(i+1)/n
+        s.poly([(-10, y0), (4.4, y0), (4.4, y1), (-10, y1)], 0, lambda x, y: f(x, y)-.05, krem)
+        s.poly([(-11.2, y0-(.8 if i == 0 else 0)), (5.0, y0-(.8 if i == 0 else 0)), (5.0, y1+(.9 if i == n-1 else 0)), (-11.2, y1+(.9 if i == n-1 else 0))], lambda x, y: f(x, y)-.12, lambda x, y: f(x, y)+.12, s.dach)
+    s.box(-10.05, -2.5, 4.5, 20.5, 0, .7, cok)
+    for i in range(5): s.okno('x', 4.4, 5.5+i*3.1, 3.4, 1.7, 1.2, None)
+    s.okno('x', 4.4, 3.2, .1, 1.2, 2.3, czer, False)
+    for i in range(4): s.okno('y', 20.4, -7.6+i*3.2, 2.2, 1.6, 1.5, None)
+    # Czesc wysoka z lukiem.
+    luk = [(-5.4, -2.6), (-5.5, -8), (-6.5, -12), (-3.6, -15), (0, -19.3), (2.1, -20.7), (6.8, -20.2), (11.2, -18.1), (12.0, -14.4), (11.9, -10.5), (11.4, -7.3), (10.2, -3.8), (8.6, -1.1), (6.2, 1.6), (4.1, 3.3), (-5, 3.3)]
+    z = lambda x, y: 9.0+(3.3-y)*.062-max(0, -14-y)*.12
+    s.poly(luk, 0, lambda x, y: z(x, y)-.05, krem); s.poly([(x*1.06, (y+8.5)*1.06-8.5) for x, y in luk], lambda x, y: z(x, y)-.14, lambda x, y: z(x, y)+.14, s.dach)
+    for (ax, ay), (bx, by) in zip(luk[7:14], luk[8:15]):
+        L = math.dist((ax, ay), (bx, by)); t = ((bx-ax)/L, (by-ay)/L); nn = (-t[1], t[0]); cx, cy = (ax+bx)/2, (ay+by)/2
+        for zz in (1.5, 5.6):
+            for w, d, mm, e in ((1.9, .05, czer, .14), (1.6, .1, s.szyba, 0)):
+                q = [(cx+t[0]*w/2*u-nn[0]*0+(-nn[0]*0)+(nn[0]*0), cy+t[1]*w/2*u) for u in (-1, 1)]
+                k = -1 if nn[0]*cx+nn[1]*(cy+8) < 0 else 1; o = [(x+nn[0]*k*d, y+nn[1]*k*d) for x, y in q]
+                s.poly([q[0], q[1], o[1], o[0]], zz-e, zz+1.6+e, mm)
+    s.g.cyl(s.W(-5.6, -12.4, 5.4), 1.9, 10.8, krem, 'z', 24); s.g.cyl(s.W(-5.6, -12.4, 10.9), 2.15, .25, s.papa, 'z', 24)
+    s.maszt(-5.6, -12.4, 11, 20, .55, m('maszt', 'd8dcdf', .5, .4))
+    return s.g
+
+
+def urzad(b, env):
+    s = Loc(b, env); m = s.mat
+    bez = m('bez', 'd9c9a6', .9, 0, 0, .05, 3); pil = m('pilaster', 'c9b184', .9, 0, 0, .05, 3); szary = m('beton', 'c9c6bf', .9, 0, 0, .08, 3)
+    f = lambda x, y: 11.55+y*.085
+    s.box(-12.7, -5.3, 12.7, 5.3, 0, 11.0, bez); s.box(-12.75, -5.35, 12.75, 5.35, 0, .9, s.kamien)
+    s.poly([(-13, -5.6), (13, -5.6), (13, 5.6), (-13, 5.6)], 11.0, lambda x, y: f(x, y)+.35, bez); s.poly([(-12.6, -5.2), (12.6, -5.2), (12.6, 5.2), (-12.6, 5.2)], 11.2, lambda x, y: f(x, y)+.45, s.papa)
+    for i in range(13): s.box(-5.2+i*1.49-.14, 5.25, -5.2+i*1.49+.14, 5.62, .9, 11.3, pil)
+    for r in range(3):
+        for i in range(12):
+            if r == 0 and i < 2: continue
+            s.okno('y', 5.3, -4.45+i*1.49, 1.7+r*3.25, 1.05, 1.65)
+        for y in (-2.6, 2.6): s.okno('x', 12.7, y, 1.7+r*3.25, 1.3, 1.6)
+    s.box(-5.4, 5.3, -2.2, 8.3, 0, 1.3, szary); s.okno('y', 5.3, -3.8, 1.3, 2.4, 2.5, None); s.box(-5.6, 5.2, -2.0, 8.4, 4.1, 4.4, s.papa)
+    for x in (-5.4, -2.2): s.box(x-.08, 8.1, x+.08, 8.26, 1.3, 4.1, s.stal)
+    for i in range(6): s.box(-5.2, 8.3+i*.35, -2.4, 8.7+i*.35, 0, 1.1-i*.2, szary)
+    tab = m('tablica', 'b5262e', .5)
+    s.okno('y', 5.3, -8.4, 2.4, .9, 2.4, tab, False)
+    for i, (h, c) in enumerate((('ec', '2f4fa5'), ('pl', 'e8e8ea'))): s.box(-11.2+i*.8, 5.3, -10.6+i*.8, 5.5, 3.6, 4.9, m('flaga'+h, c, .8))
+    s.box(-10.4, 5.3, -9.8, 5.51, 3.6, 4.25, m('flagacz', 'cf2030', .8))
+    # Maszt i bocianie gniazdo.
+    s.box(-.1, -.4, .1, -.2, 12, 20, s.stal)
+    for a in range(4): s.box(4.2+1.1*(a % 2), -1.0+1.1*(a//2), 4.32+1.1*(a % 2), -.88+1.1*(a//2), 11.6, 14.0, s.stal)
+    gn = m('gniazdo', '6b5236', .95, 0, 0, .35, 9, .8); s.g.cyl(s.W(4.8, -.4, 14.2), 1.25, .55, gn, 'z', 18)
+    bc = m('bialy', 'f3f2ec', .8, 0, 0, .02, 3); cz = m('czarny', '26282b', .7); cr = m('dziob', 'd8452a', .6)
+    s.box(4.4, -.6, 5.1, -.2, 15.1, 15.55, bc); s.box(4.15, -.55, 4.6, -.25, 15.15, 15.45, cz); s.box(5.0, -.48, 5.14, -.32, 15.4, 16.1, bc); s.box(5.1, -.44, 5.65, -.36, 15.95, 16.05, cr)
+    for x in (4.65, 4.85): s.box(x-.03, -.43, x+.03, -.37, 14.4, 15.1, cr)
+    return s.g
+
+
+def policja(b, env):
+    s = Loc(b, env); bi = s.mat('bialy', 'f3f2ec', .8, 0, 0, .02, 3); nb = s.mat('niebieski', '2536a8', .5)
+    s.bryla(-4.6, -7.0, 3.4, 6.2, 'hip', [6.9, 4.4, 4.0], bi, o=.6); s.bryla(-1.5, -1.2, 5.4, 6.2, 'hip', [6.7, 4.4, 3.6], bi, o=.6)
+    s.box(-4.65, -7.05, 3.45, 6.25, 0, .5, s.kamien); s.box(0, -1.25, 5.45, 6.25, 0, .5, s.kamien)
+    for x in (-3.2, 3.9): s.okno('y', 6.2, x, 1.4, 1.3, 1.5)
+    s.okno('y', 6.2, -.4, .5, 1.2, 2.3, s.mat('drzwic', '3c4149', .5), False); s.box(-1.4, 6.2, .6, 7.4, 2.95, 3.12, s.stal)
+    s.box(-1.8, 6.2, 1.0, 7.8, 0, .5, s.kamien); s.box(1.0, 6.9, 5.2, 7.8, 0, .28, s.kamien)
+    s.okno('y', 6.2, 1.75, 3.05, 1.7, .5, nb, False)
+    for y in (1.0, 4.2): s.okno('x', 5.4, y, 1.4, 1.2, 1.5)
+    for y in (-5.2, -3): s.okno('x', 3.4, y, 1.4, 1.1, 1.5)
+    s.komin(-1.8, -1, 5.5, 8.2, bi); s.komin(.6, 1.6, 5.5, 8.0, bi); s.maszt(-.4, 3.4, 6.2, 14.5, .22)
+    return s.g
+
+
+def policja_garaz(b, env):
+    s = Loc(b, env); bi = s.mat('bialy', 'f3f2ec', .8, 0, 0, .02, 3); p = b['parts'][0]; a, c = max(p[2], 3.2), max(p[3], 3.2)
+    s.bryla(-a, -c, a, c, 'hip', [4.7, 2.7, min(a, c)], bi, o=.6); s.box(-a-.05, -c-.05, a+.05, c+.05, 0, .4, s.kamien)
+    for x in (-1.6, 1.6): s.okno('y', c, x, 1.2, .9, .9)
+    s.okno('x', a, 0, 1.2, .9, .9)
+    return s.g
+
+
+def szkola(b, env):
+    s = Loc(b, env); m = s.mat
+    jas = m('jasny', 'dcd8d0', .85, 0, 0, .04, 2); cie = m('ciemny', 'a6a39d', .9, 0, 0, .08, 3); beton = m('beton', 'c9c6bf', .9, 0, 0, .08, 3); cz = m('cegla', 'a8583f', .85, 0, 0, .14, 7, .2)
+    s.bryla(-14.8, -5.6, 27.3, 7.3, 'gx', [13.8, 10.2, 11.2, .6], jas, o=.6); s.bryla(-28.3, -10, -15.4, 3.0, 'gx', [14.1, 10.6, 11.2, .6], cie, o=.6)
+    s.bryla(-18.9, -5.5, -14.6, 1.6, 'flat', [9.6], jas, s.papa, .2)
+    s.box(-14.85, -5.65, 27.35, 7.35, 0, 1.5, s.kamien); s.box(-28.35, -10.05, -15.35, 3.05, 0, 1.3, s.kamien)
+    for i in range(14):
+        x = -12.9+i*2.93
+        for z in (2.9, 6.6): s.okno('y', 7.3, x, z, 1.45, 2.0)
+        s.okno('y', 7.35, x, .55, 1.0, .6, None, False)
+    for x in (-26.2, -21.9, -17.6):
+        for z in (2.6, 6.2): s.okno('y', 3.0, x, z, 1.7, 1.9)
+        s.okno('y', 3.0, x, 9.5, 1.3, .8)
+    for y in (-3, 1.2, 4.6):
+        for z in (2.9, 6.6): s.okno('x', 27.3, y, z, 1.4, 2.0)
+    s.okno('y', 1.6, -16.6, .2, 1.9, 2.7, None); s.box(-18.8, 1.5, -14.8, 4.4, 3.3, 3.55, s.papa); s.okno('y', 1.6, -16.6, 5.6, 2.6, 1.8)
+    for i in range(3): s.box(-18.4, 1.6+i*.5, -15, 2.3+i*.5, 0, .55-i*.18, beton)
+    for x in (-10, 1, 11, 21): s.komin(x, -.4, 12, 15, cz, .5)
+    for x in (-25, -19): s.komin(x, -3, 12, 15.2, cz, .5)
+    return s.g
+
+
+def przedszkole(b, env):
+    s = Loc(b, env); m = s.mat
+    krem = m('krem2', 'ece6cf', .85, 0, 0, .03, 3); zie = m('zielpas', 'b9bf3a', .7); nie = m('niebpas', 'a9b9c4', .7); beton = m('beton', 'c9c6bf', .9, 0, 0, .08, 3)
+    f = lambda x, y: 5.75-abs(y+1)*.07
+    s.box(-16.2, -6.2, 16.3, 6.2, 0, 5.2, krem); s.poly([(-16.6, -6.6), (16.7, -6.6), (16.7, 6.6), (-16.6, 6.6)], 5.1, lambda x, y: f(x, y)+.12, s.papa)
+    s.box(-16.25, -6.25, 16.35, 6.25, 0, .7, s.kamien)
+    def pasy(side, c, a0, a1):
+        x = a0; k = 0
+        while x < a1-.3: s.okno(side, c, x+.3, 1.7, .6, 1.9, (zie, nie, zie, krem)[k % 4], False, .03); x += .62; k += 1
+    pasy('y', 6.2, -15.8, 16); pasy('x', 16.3, -5.8, 5.8)
+    for x in (-13.6, -11, -8.4, -3.6, -1, 1.6, 6.4, 9, 11.6): s.okno('y', 6.2, x, 1.65, 1.9, 2.0)
+    for y in (-3.6, 0, 3.6): s.okno('x', 16.3, y, 1.65, 1.8, 2.0)
+    s.okno('y', 6.2, 14.4, .7, 1.4, 2.6, None); s.box(13.2, 6.2, 15.8, 8, 0, .7, beton); s.box(13, 6.1, 16, 8, 3.6, 3.8, s.papa)
+    for i in range(4): s.box(13.3, 8+i*.35, 15.7, 8.4+i*.35, 0, .6-i*.15, beton)
+    s.komin(-6, -1, 5, 7.3, m('ceglaj', 'c98a4e', .85, 0, 0, .14, 7, .2), .55)
+    return s.g
+
+
+def kaplica(b, env):
+    s = Loc(b, env); kr = s.mat('kremj', 'f0ead6', .85, 0, 0, .02, 3)
+    s.bryla(-9.2, -4.6, 7.4, 4.9, 'gx', [9.6, 4.6, 4.6, 0], kr, o=.7); s.bryla(-7.2, -8.0, -1.6, 8.2, 'gy', [8.6, 5.0, 5.0, 0], kr, o=.7)
+    s.box(-9.25, -4.65, 7.45, 4.95, 0, .4, s.kamien); s.box(-7.25, -8.05, -1.55, 8.25, 0, .4, s.kamien)
+    s.bryla(8.0, -4.6, 11.6, 5.0, 'hip', [5.6, 3.6, 2.2], s.stal, o=.5, z0=3.4)
+    for y in (-4, 0, 4.4): s.box(11, y-.18, 11.36, y+.18, 0, 3.6, kr)
+    s.okno('x', 7.4, .1, .2, 2.0, 2.8, s.drzwi, False)
+    for x in (0, 2.6, 5.2): s.okno('y', 4.9, x, 1.5, .9, 2.6)
+    s.okno('y', 8.2, -4.4, 1.5, 1.2, 4.2); s.okno('x', 7.4, .1, 6.2, .9, 1.2)
+    s.box(-1.2, -.35, -.5, .35, 9.4, 11.0, s.stal); s.tri([(-1.4, -.5, 11), (-.3, -.5, 11), (-.85, 0, 13)], s.stal, .1); s.tri([(-.3, -.5, 11), (-.3, .6, 11), (-.85, 0, 13)], s.stal, .1); s.tri([(-.3, .6, 11), (-1.4, .6, 11), (-.85, 0, 13)], s.stal, .1)
+    s.box(-.9, -.05, -.8, .05, 12.8, 14.4, s.stal); s.box(-1.25, -.05, -.45, .05, 13.7, 13.8, s.stal)
+    return s.g
+
+
+def dworzec(b, env):
+    s = Loc(b, env); zo = s.mat('zolty', 'e3c377', .85, 0, 0, .05, 3); cz = s.mat('cegla', 'a8583f', .85, 0, 0, .14, 7, .2)
+    p = max(b['parts'], key=lambda q: q[2]*q[3]); a, c = p[2], p[3]; x, y = p[0], p[1]; lo = min(a, c)
+    s.bryla(x-a, y-c, x+a, y+c, 'hip', [max(8.6, p[5][0]), 6.1, lo*.9], zo, o=.8); s.box(x-a-.06, y-c-.06, x+a+.06, y+c+.06, 0, .8, s.kamien)
+    for side, e, h, w in (('y', y+c, a, x), ('x', x+a, c, y)):
+        n = max(2, int(2*h/2.7))
+        for i in range(n):
+            t = w-h+(i+.5)*2*h/n
+            if side == 'y' and i == n//2: s.okno(side, e, t, .3, 1.5, 2.6, s.drzwi, False)
+            else: s.okno(side, e, t, 1.3, 1.2, 1.8)
+            s.okno(side, e, t, 4.1, 1.0, 1.3)
+    s.komin(x-a*.35, y, 7, 10.6, cz, .6); s.komin(x+a*.35, y, 7, 10.4, cz, .6)
+    return s.g
+
+
+def trybuna(b, env):
+    """Zadaszona trybuna stadionu: rzedy siedzen pod czerwonym dachem, otwarta w strone boiska (+x)."""
+    s = Loc(b, env); be = s.mat('beton', 'c9c6bf', .9, 0, 0, .08, 3); si = s.mat('siedzenia', '3f79b5', .6); wa = s.mat('jasny', 'dcd8d0', .85, 0, 0, .04, 2)
+    a, c = b['parts'][0][2], b['parts'][0][3]
+    s.box(-a, -c, -a+2.6, c, 0, 3.4, wa)
+    for i in range(4):
+        x = -a+2.6+i*.95; s.box(x, -c, x+.95, c, 0, 2.3-i*.55, be); s.box(x+.2, -c+.3, x+.65, c-.3, 2.3-i*.55, 2.65-i*.55, si)
+    s.poly([(-a-.4, -c-.4), (a+.3, -c-.4), (a+.3, c+.4), (-a-.4, c+.4)], lambda x, y: 4.2+x*.07, lambda x, y: 4.42+x*.07, s.dach)
+    for i in range(6): s.box(a-.3, -c+i*2*c/5-.07, a-.16, -c+i*2*c/5+.07, 0, 4.4, s.stal)
+    return s.g
+
+
+def bramka(b, env):
+    """Bramka pilkarska, slupki wzdluz x, siatka w strone -y."""
+    s = Loc(b, env); w = s.mat('biel', 'fbfaf4', .5); si = s.mat('siatka', 'e4e8ea', .8); g = .09
+    for x in (-3.7, 3.7):
+        s.box(x-g, -g, x+g, g, 0, 2.5, w); s.box(x-.05, -1.8, x+.05, 0, .02, .12, w); s.tri([(x, 0, 2.5), (x, -1.8, .1), (x+.08, -1.8, .1), (x+.08, 0, 2.5)], w, .06)
+    s.box(-3.7-g, -g, 3.7+g, g, 2.4, 2.58, w); s.box(-3.7, -1.85, 3.7, -1.75, .02, .12, w)
+    for i in range(1, 15):
+        x = -3.7+i*7.4/15; s.tri([(x, 0, 2.45), (x, -1.8, .1), (x+.035, -1.8, .1), (x+.035, 0, 2.45)], si, .03)
+    for i in range(1, 6): z = 2.45-i*.4; y = -1.8*i/6; s.box(-3.7, y-.02, 3.7, y+.02, z, z+.035, si)
+    return s.g
+
+
+def zjezdzalnia(b, env):
+    s = Loc(b, env); w = s.mat('drewno', '7a4b2c', .6, 0, 0, .15, 4); zo = s.mat('zolty', 'f0b92b', .5); ni = s.mat('niebieski', '2a6fc4', .5); cz = s.mat('czerwony', 'cc3a30', .5)
+    for x in (-.8, .8):
+        for y in (-.8, .8): s.box(x-.08, y-.08, x+.08, y+.08, 0, 3.2, w)
+    s.box(-.9, -.9, .9, .9, 1.4, 1.52, w)
+    for q in (-1, 1): s.tri([(0, -1.2, 4.0), (0, 1.2, 4.0), (q*1.2, 1.2, 3.0), (q*1.2, -1.2, 3.0)], cz, .1)
+    s.tri([(.85, -.35, 1.55), (.85, .35, 1.55), (3.6, .35, .25), (3.6, -.35, .25)], zo, .08)
+    for y in (-.4, .4): s.tri([(.85, y-.05, 1.85), (.85, y+.05, 1.85), (3.6, y+.05, .5), (3.6, y-.05, .5)], zo, .3)
+    for i in range(5): s.box(-1.7+i*.17, -.35, -1.5+i*.17, .35, .28*i, .28*i+.1, ni)
+    return s.g
+
+
+def hustawka(b, env):
+    s = Loc(b, env); ni = s.mat('niebieski', '2a6fc4', .5); cz = s.mat('czerwony', 'cc3a30', .5)
+    for x in (-2, 2):
+        for y in (-1, 1): s.tri([(x-.07, 0, 2.6), (x+.07, 0, 2.6), (x+.07, y, .05), (x-.07, y, .05)], ni, .14)
+    s.box(-2.1, -.07, 2.1, .07, 2.52, 2.66, ni)
+    for x in (-.9, .9):
+        for d in (-.25, .25): s.box(x+d-.02, -.02, x+d+.02, .02, .55, 2.55, s.stal)
+        s.box(x-.32, -.16, x+.32, .16, .5, .57, cz)
+    return s.g
+
+
+MIEJSCA = {'405660917': kosciol, '239530769': remiza, '405659285': urzad, '405659441': policja, '1540855439': policja_garaz, '372327455': szkola, '372327442': przedszkole, '906576764': kaplica, 'trybuna': trybuna}

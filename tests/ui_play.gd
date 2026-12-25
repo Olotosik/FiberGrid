@@ -526,6 +526,22 @@ func _initialize() -> void:
 	g.dialogs.worker(g.sim.jobs.crews[0].id)
 	await wait(20)
 	await shot("41_monter")
+	# Przeciazona ekipa: alert po lewej, licznik na przycisku i opis w oknie.
+	g.dialogs.close()
+	g.sim.jobs.queue.clear()
+	var here: Vector2 = g.sim.graph.nodes.values()[0].pos
+	for i in g.sim.jobs.count("aerial") * 3 + 3:
+		g.sim.jobs.add_job("aerial", "test", 90000 + i, here, 40.0)
+	await wait(30)
+	ok(g.sim.jobs.workload("aerial").busy, "ekipa słupowa przeciążona")
+	await shot("42_przeciazona")
+	await press("Ekipy")
+	await wait(20)
+	await shot("43_kolejka")
+	g.dialogs.close()
+	g.sim.jobs.queue.clear()
+	for i in 200:
+		g.sim.jobs.cancel("test", 90000 + i)
 	# Uslugi.
 	await press("Usługi")
 	await press("Stacja telewizyjna")

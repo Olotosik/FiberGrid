@@ -123,3 +123,10 @@ static func bar(value: float, color := CYAN, height := 10) -> ProgressBar:
 static func time_text(s: float) -> String:
 	var n := int(ceilf(s))
 	return "%d:%02d" % [n / 60, n % 60]
+
+
+## Polska odmiana: 1 zlecenie, 2 zlecenia, 5 zlecen.
+static func plural(n: int, one: String, few: String, many: String) -> String:
+	if n == 1:
+		return one
+	return few if n % 10 in [2, 3, 4] and not n % 100 in [12, 13, 14] else many

@@ -15,6 +15,14 @@ const ROAD_COLOR := [Color("5b626b"), Color("626971"), Color("6a7078"), Color("7
 	Color("c3ab7f"), Color("5d5650")]
 const WALLS := [Color("f3e6c8"), Color("efe9dd"), Color("e8d3a4"), Color("d9c7ae"), Color("c98a6b"), Color("f0dcc0")]
 const ROOFS := [Color("b5533c"), Color("a3452f"), Color("55606b"), Color("414b57"), Color("8a5a3c"), Color("6d3f33")]
+## Nawierzchnie: asfalt, kostka, zwir, bieznia, kort, boisko zielone, piasek, murawa, murawa w pasy, niebieska.
+const YARD_COLOR := [Color("8f959b"), Color("cbc7bd"), Color("cfc0a1"), Color("7d828c"), Color("c4605a"), Color("6fae93"),
+	Color("e3d3a6"), Color("7dbb58"), Color("72b04e"), Color("6fa3cf")]
+const YARD_SNOW := [0.35, 0.45, 0.6, 0.6, 0.6, 0.6, 0.7, 0.9, 0.9, 0.4]
+const PLANTS := [Color("5f9a3f"), Color("7fb04a"), Color("4a8538"), Color("93b85c")]
+const BLOOM := [Color("e2574c"), Color("f2c14e"), Color("f4f0e6"), Color("c66bb0"), Color("e88b3c")]
+const FENCE_COLOR := [Color("8c989c"), Color("a87c4f"), Color("4f7d3a"), Color("5b5550"), Color("4a5258")]
+const FENCE_H := [1.35, 1.15, 1.6, 1.3, 1.3]
 const GLASS := Color("4b6b86")
 
 var verts := PackedVector2Array()
@@ -125,8 +133,8 @@ func _ground(d: Dictionary, c: Vector2i, cm: float) -> void:
 		if int(a[0]) in [0, 2]:
 			poly(Iso.path(MapData.to_points(a[1])), AREA_COLOR[int(a[0])], Vector2(AREA_SNOW[int(a[0])], AREA_AUTUMN[int(a[0])]))
 	for p in d.p:
-		if int(p[1]) == 1:
-			_field(str(p[0]), MapData.to_points(p[3]))
+		if int(p[1]) & 3 == 1:
+			_field(str(p[0]), MapData.to_points(p[3]), int(p[1]) & 4 != 0)
 	for a in d.a:
 		var k := int(a[0])
 		if k in [0, 2]:
@@ -149,6 +157,7 @@ func _ground(d: Dictionary, c: Vector2i, cm: float) -> void:
 		strip(MapData.to_points(w[1]), w[0] * 0.05 + 0.8, Color("8fae6a"), Vector2(0.8, 0.1), 0.5)
 	for a in water:
 		poly(Iso.path(MapData.to_points(a[1])), AREA_COLOR[5], Vector2(0.35, 0))
+	_yards(d)
 	for w in d.w:
 		strip(MapData.to_points(w[1]), w[0] * 0.05, AREA_COLOR[5], Vector2(0.3, 0), 0.5)
 	var roads: Array = []
@@ -175,15 +184,93 @@ func _ground(d: Dictionary, c: Vector2i, cm: float) -> void:
 		poly(sh, Color(0.1, 0.18, 0.1, 0.22))
 
 
+## Podjazdy, place, boiska i ogrodki odczytane ze zdjec lotniczych (tools/detail_sk.py).
+func _yards(d: Dictionary) -> void:
+	for q in d.get("v", []):
+		var k := int(q[0])
+		var pts := MapData.to_points(q.slice(1))
+		poly(Iso.path(pts), YARD_COLOR[k], Vector2(YARD_SNOW[k], 0.1 if k in [7, 8] else 0.0))
+	for q in d.get("g", []):
+		_garden(int(q[0]), MapData.to_points(q.slice(1)))
+	for q in d.get("l", []):
+		strip(MapData.to_points(q.slice(1)), q[0] * 0.1, Color(1, 1, 1, 0.85), Vector2(0.3, 0))
+
+
+## Warzywnik (0) to grzadki z zielonymi rzedami, kwiaty (1) to waski klomb.
+func _garden(kind: int, p: PackedVector2Array) -> void:
+	poly(Iso.path(p), Color("8a6a49") if kind == 0 else Color("7b5c40"), Vector2(0.75, 0))
+	if p.size() != 4:
+		return
+	var a := p[1] - p[0]
+	var b := p[3] - p[0]
+	if a.length() < b.length():
+		var t := a
+		a = b
+		b = t
+	var h := absi(int(p[0].x * 13.0 + p[0].y * 7.0))
+	var rows := maxi(2, int(b.length() / 1.1)) if kind == 0 else 1
+	var n := maxi(3, int(a.length() / (0.75 if kind == 0 else 0.55)))
+	for r in rows:
+		var col: Color = PLANTS[(h + r * 5) % PLANTS.size()]
+		for i in n:
+			var c := p[0] + a * ((i + 0.5) / n) + b * ((r + 0.5) / rows)
+			var s := 0.34 if kind == 0 else 0.42
+			if kind == 1:
+				col = BLOOM[(h + i * 3) % BLOOM.size()]
+			var m := Iso.at(c)
+			quad(m + Vector2(-s, -0.1), m + Vector2(0, -s * 1.3), m + Vector2(s, -0.1), m + Vector2(0, s * 0.45), Color("5c8a3a") if kind == 1 else col, Vector2(0.8, 0.3))
+			if kind == 1:
+				quad(m + Vector2(-0.2, -0.4), m + Vector2(0, -0.62), m + Vector2(0.2, -0.4), m + Vector2(0, -0.2), col, Vector2(0.9, 0.6))
+
+
+## Kawalek ogrodzenia od a do b. Kolejnosc rysowania ustala _objects.
+func _fence(style: int, a: Vector2, b: Vector2) -> void:
+	var e := b - a
+	var l := e.length()
+	var dir := e / l
+	var n := Vector2(-dir.y, dir.x)
+	if n.x + n.y < 0.0:
+		n = -n
+	if style == 2:
+		var h := 1.55 + 0.12 * sin(a.x * 1.7 + a.y)
+		var w := n * 0.45
+		var g := Color("4f7d3a").lerp(Color("5f8f42"), 0.5 + 0.5 * sin(a.x * 0.9 + a.y * 1.3))
+		quad(Iso.at(a + w), Iso.at(b + w), Iso.at(b + w, h), Iso.at(a + w, h), shade(g, n), Vector2(0.15, 0.05))
+		var cap := dir if dir.x + dir.y > 0.0 else -dir
+		var end := b if dir.x + dir.y > 0.0 else a
+		quad(Iso.at(end + w), Iso.at(end - w), Iso.at(end - w, h), Iso.at(end + w, h), shade(g, cap), Vector2(0.15, 0.05))
+		quad(Iso.at(a + w, h), Iso.at(b + w, h), Iso.at(b - w, h), Iso.at(a - w, h), g.lightened(0.16), Vector2(0.9, 0.05))
+		return
+	var col: Color = FENCE_COLOR[style]
+	var top: float = FENCE_H[style]
+	var lit := shade(col, n)
+	if style == 1:
+		# Sztachety: deski co 40 cm.
+		quad(Iso.at(a, 0.35), Iso.at(b, 0.35), Iso.at(b, 0.47), Iso.at(a, 0.47), lit.darkened(0.2))
+		quad(Iso.at(a, 0.85), Iso.at(b, 0.85), Iso.at(b, 0.97), Iso.at(a, 0.97), lit.darkened(0.2))
+		var k := maxi(1, int(l / 0.62))
+		for i in k:
+			var c := a + e * ((i + 0.5) / k)
+			quad(Iso.at(c - dir * 0.17, 0.05), Iso.at(c + dir * 0.17, 0.05), Iso.at(c + dir * 0.17, top), Iso.at(c - dir * 0.17, top), lit, Vector2(0.1, 0))
+		return
+	if style == 3:
+		quad(Iso.at(a), Iso.at(b), Iso.at(b, 0.45), Iso.at(a, 0.45), shade(Color("cfc5b4"), n), Vector2(0.15, 0))
+	quad(Iso.at(a, 0.1), Iso.at(b, 0.1), Iso.at(b, top), Iso.at(a, top), Color(lit, 0.32 if style == 0 else 0.55), Vector2(0.05, 0))
+	quad(Iso.at(a, top - 0.08), Iso.at(b, top - 0.08), Iso.at(b, top), Iso.at(a, top), lit, Vector2(0.5, 0))
+	var pw := 0.2 if style == 3 else 0.06
+	var post := shade(Color("b9a58c"), n) if style == 3 else lit.darkened(0.12)
+	quad(Iso.at(a - dir * pw), Iso.at(a + dir * pw), Iso.at(a + dir * pw, top + 0.1), Iso.at(a - dir * pw, top + 0.1), post, Vector2(0.15, 0))
+
+
 ## Kazda dzialka dostaje lekko inny odcien, a duze pola wygladaja jak uprawy.
-func _field(id: String, pts: PackedVector2Array) -> void:
+func _field(id: String, pts: PackedVector2Array, lawn := false) -> void:
 	var h := absi(hash(id))
 	var area := 0.0
 	for i in pts.size():
 		area += pts[i].cross(pts[(i + 1) % pts.size()])
 	area = absf(area) * 0.5
 	var col: Color
-	if area > 2600.0:
+	if area > 2600.0 and not lawn:
 		col = [Color(0.93, 0.83, 0.45, 0.62), Color(0.55, 0.74, 0.33, 0.5), Color(0.74, 0.8, 0.42, 0.55),
 			Color(0.66, 0.53, 0.36, 0.42), Color(0.5, 0.7, 0.38, 0.45), Color(0.86, 0.84, 0.55, 0.5)][h % 6]
 	else:
@@ -223,6 +310,17 @@ func _objects(d: Dictionary) -> void:
 		items.append([(d.t[i] + d.t[i + 1]) * 0.1, 1, Vector2(d.t[i], d.t[i + 1]) * 0.1, int(d.t[i + 2])])
 	for i in range(0, d.s.size(), 3):
 		items.append([(d.s[i] + d.s[i + 1]) * 0.1, 2, Vector2(d.s[i], d.s[i + 1]) * 0.1])
+	for f in d.get("f", []):
+		var line := MapData.to_points(f.slice(1))
+		for i in range(1, line.size()):
+			var span := line[i - 1].distance_to(line[i])
+			if span < 0.05:
+				continue
+			var parts := maxi(1, roundi(span / 2.5))
+			for k in parts:
+				var a := line[i - 1].lerp(line[i], float(k) / parts)
+				var b := line[i - 1].lerp(line[i], float(k + 1) / parts)
+				items.append([(a.x + a.y + b.x + b.y) * 0.5, 3, int(f[0]), a, b])
 	items.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for it in items:
 		match it[1]:
@@ -232,6 +330,8 @@ func _objects(d: Dictionary) -> void:
 				_tree(it[2], it[3])
 			2:
 				_pole(it[2])
+			3:
+				_fence(it[2], it[3], it[4])
 
 
 static func shade(c: Color, n: Vector2) -> Color:

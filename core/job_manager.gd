@@ -39,6 +39,21 @@ func idle_count(type: String) -> int:
 	return crews.filter(func(c: Dictionary) -> bool: return c.type == type and c.job.is_empty()).size()
 
 
+## Obciazenie zespolu: {waiting, wait_s (orientacyjny czas do ostatniego zlecenia), busy}.
+func workload(type: String) -> Dictionary:
+	var waiting := 0
+	var work := 0.0
+	for j in queue:
+		if j.crew == type:
+			waiting += 1
+			work += j.work + B.JOB_TRAVEL_S
+	for c in crews:
+		if c.type == type and not c.job.is_empty() and waiting > 0:
+			work += c.job.eta
+	var n := maxi(count(type), 1)
+	return {"waiting": waiting, "wait_s": work / n, "busy": waiting >= B.CREW_BUSY_MIN and waiting >= n * B.CREW_BUSY_PER_WORKER}
+
+
 ## kind: "edge" (budowa linii) lub "incident" (naprawa); ref: id krawedzi lub awarii.
 func add_job(crew_type: String, kind: String, ref: int, pos: Vector2, work_s: float,
 		work_path := PackedVector2Array(), urgent := false) -> Dictionary:

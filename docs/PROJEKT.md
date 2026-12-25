@@ -42,3 +42,10 @@ Zmiana w `boot/`, `project.godot`, uprawnieniach lub wersji silnika wymaga noweg
 ## Praca przy ciężkich zadaniach
 
 Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie dużych map) proponować jego komputer: Windows, i5-11600K, 32 GB RAM, RTX 5060 Ti, zainstalowany Blender. Sprawdzony sposób: paczka zip z plikiem `START.bat` (wzór w `tools/art/START.bat`), rozpakowana w Pobranych, a wynik wraca jako `wynik.zip` w tym samym folderze. Skrypt pokazuje procenty i czas do końca. Przy małych obrazkach warto uruchomić kilka procesów Blendera naraz, bo wąskim gardłem jest procesor.
+
+## Skołyszyn od nowa (id 12)
+
+- `tools/clean_roofs.py` układa dachy z czystych brył na podstawie pomiaru, a domy bez pomiaru odtwarza z obrysu.
+- `tools/art/miejsca.py` to modele ważnych miejsc na wymiar. Render: `tools/art/jaslo/domy.py` (najszybciej na karcie graficznej).
+- `tools/detail_sk.py` uruchamia się po `build_map.py`. Dopisuje do kafli nawierzchnie i stadion z ortofotomapy, ogrodzenia i ogródki oraz usuwa zbędne słupy. Położenie nawierzchni jest prawdziwe, ogrodzenia i ogródki są zmyślone.
+- `JobManager.workload()` liczy kolejkę ekip; próg przeciążenia jest w `balance.gd`.

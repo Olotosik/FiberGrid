@@ -68,11 +68,11 @@ const CABINET_PORTS := [8, 16, 32, 64, 128]
 const CABINET_COST := [2500, 2000, 4000, 8000, 15000]
 const CABINET_UPKEEP := 25.0
 const FLAT_COST := 120
-const FLAT_EVERY_S := 16.0
+const FLAT_EVERY_S := 19.0
 const FLAT_WAITING := 3
 const PEAK_USAGE := 0.09
 const REQUEST_RANGE_M := 420.0
-const REQUEST_EVERY_S := 36.0
+const REQUEST_EVERY_S := 46.0
 ## Wiekszosc zgloszen przychodzi z okolicy muf z wolnymi portami.
 const REQUEST_NEAR_M := 140.0
 const REQUEST_NEAR_SHARE := 0.8
@@ -88,7 +88,11 @@ const CREW_NAME := { "aerial": "Ekipa słupowa", "ground": "Ekipa ziemna", "serv
 const CREW_HIRE_COST := { "aerial": 6000, "ground": 9000, "service": 7000 }
 const CREW_WAGE_MONTH := 40.0
 const CREW_SPEED_MPS := 32.0
+const JOB_TRAVEL_S := 8.0
 const CREW_MAX := 6
+## Ekipa jest przeciazona, gdy na jednego pracownika czeka tyle zlecen (i co najmniej tyle razem).
+const CREW_BUSY_PER_WORKER := 2.0
+const CREW_BUSY_MIN := 3
 ## Doswiadczenie potrzebne na kolejne poziomy montera, przyrost tempa i podwyzka na poziom.
 const STAFF_EXP := [0, 12, 40, 100, 220]
 const STAFF_PACE := 0.12
@@ -149,6 +153,9 @@ const BANKRUPT_MONTHS := 3.0
 
 const CAMPAIGN_COST := 800
 const CAMPAIGN_S := 150.0
+## Ile razy szybciej zglaszaja sie chetni w czasie kampanii i ile wiecej moze czekac naraz.
+const CAMPAIGN_SPEED := 3.0
+const CAMPAIGN_EXTRA := 3
 
 # --- usuwanie i przebudowa kabli ---
 ## Jaka czesc ceny materialu wraca po zdjeciu kabla.

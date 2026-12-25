@@ -24,6 +24,7 @@ var _edges: Dictionary = {}
 var _materials: Dictionary = {}
 var _trenches := Node2D.new()
 var _poles := Node2D.new()
+var _bare: Dictionary = {}
 var _cables := Node2D.new()
 var _devices := Node2D.new()
 var _actors := Node2D.new()
@@ -306,6 +307,8 @@ func _draw_devices() -> void:
 	var list: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT)
 	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.pos.x + a.pos.y < b.pos.x + b.pos.y)
 	for n in list:
+		if n.kind in [B.Kind.SPLIT8, B.Kind.SPLIT16] and _needs_pole(n):
+			_devices.draw_line(Iso.at(n.pos), Iso.at(n.pos, 8.4), Color("70503a"), 0.42)
 		_draw_device(n.kind, n.pos, n.level, signal_color(n))
 	for p in pole_marks:
 		Shapes.ellipse(_devices, Iso.at(p), 3.2, Color(1.0, 0.75, 0.2, 0.55), 0.7)
@@ -317,6 +320,13 @@ func _draw_devices() -> void:
 			Shapes.ellipse(_devices, Iso.at(ghost.pos), RANGE_R, Color(col, 0.9), 1.0)
 		Shapes.ellipse(_devices, Iso.at(ghost.pos), 11.0 + sin(_time * 5.0), Color(col, 0.35))
 		_draw_device(ghost.kind, ghost.pos, 1, col)
+
+
+## Mufa ze starszego zapisu moze wisiec tam, gdzie mapa nie ma juz slupa. Wtedy rysujemy go razem z nia.
+func _needs_pole(n: Dictionary) -> bool:
+	if not _bare.has(n.id):
+		_bare[n.id] = map.nearest_pole(n.pos, 2.5).is_empty()
+	return _bare[n.id]
 
 
 func _draw_device(kind: int, pos: Vector2, level: int, col: Color) -> void:

@@ -49,6 +49,7 @@ func _init() -> void:
 	test_cables()
 	test_contracts()
 	test_staff()
+	test_workload()
 	test_services()
 	test_goals()
 	test_requests()
@@ -651,6 +652,26 @@ func test_staff() -> void:
 	ok(t.jobs.crews.size() == 4 and t.jobs.names()[0] != "", "ekipy ze starego zapisu dostają imiona")
 
 
+func test_workload() -> void:
+	var s := new_sim(B.Mode.CALM)
+	var j = s.jobs
+	while j.count("aerial") < 1:
+		j.hire("aerial")
+	var n: int = j.count("aerial")
+	ok(j.workload("aerial").waiting == 0 and not j.workload("aerial").busy, "bez zleceń nikt nie jest przeciążony")
+	for i in n + 2:
+		j.add_job("aerial", "edge", 900 + i, Vector2(500 + i * 40, 500), 30.0)
+	ok(j.workload("aerial").waiting == 2 and not j.workload("aerial").busy, "dwa czekające zlecenia to jeszcze nie przeciążenie")
+	for i in n * 3:
+		j.add_job("aerial", "edge", 950 + i, Vector2(500 + i * 40, 500), 30.0)
+	var w: Dictionary = j.workload("aerial")
+	ok(w.busy and w.wait_s > 30.0, "długa kolejka oznacza przeciążenie")
+	ok(not j.workload("ground").busy, "druga ekipa ma wolne")
+	j.hire("aerial")
+	j.hire("aerial")
+	ok(j.workload("aerial").wait_s < w.wait_s, "nowi pracownicy skracają kolejkę")
+
+
 func test_services() -> void:
 	var s := new_sim(B.Mode.CALM)
 	s.level = 5
@@ -734,11 +755,14 @@ func test_goals() -> void:
 
 func test_requests() -> void:
 	var s := new_sim(B.Mode.CALM)
-	var want := {1: 2, 2: 3, 4: 4, 6: 5}
+	var want := {1: 2, 3: 3, 6: 4, 9: 5}
 	for l in want:
 		s.level = l
 		s.client_units = 100
 		ok(s.max_requests() == want[l], "poziom %d: najwyżej %d zgłoszeń" % [l, want[l]])
+	s.campaign_until = s.time_s + 10.0
+	ok(s.max_requests() == 5 + B.CAMPAIGN_EXTRA, "reklama: więcej chętnych naraz")
+	s.campaign_until = 0.0
 	var spot := map.nearest_pole(map.regions[0].center, 300.0)
 	var hub: int = s.graph.add_node(B.Kind.HUB, spot.pos + Vector2(0, 300))
 	var m: int = s.graph.add_node(B.Kind.SPLIT8, spot.pos)

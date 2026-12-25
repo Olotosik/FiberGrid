@@ -1,5 +1,18 @@
 [
   {
+    "id": 12,
+    "date": "25 grudnia 2026",
+    "title": "Nowy Skołyszyn",
+    "items": [
+      "Wszystkie domy w Skołyszynie narysowane od nowa: proste dachy, lukarny i kominy, a także domy, których wcześniej brakowało.",
+      "Kościół, szkoła, przedszkole, urząd, policja, remiza, dworzec i kaplica mają własne modele. Stadion ma bieżnię, boisko, korty i trybunę.",
+      "Przy domach są podjazdy, place, ogrodzenia i ogródki.",
+      "Zniknęły zbędne słupy, które stały obok prawdziwych.",
+      "Gra pokazuje, która ekipa jest przeciążona i ile zleceń czeka w kolejce.",
+      "Chętnych bez reklamy jest trochę mniej, za to kampania daje więcej zgłoszeń naraz."
+    ]
+  },
+  {
     "id": 11,
     "date": "24 grudnia 2026",
     "title": "Mniej bałaganu i prostszy sygnał",
