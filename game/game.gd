@@ -70,6 +70,7 @@ func _ready() -> void:
 	sim.jobs.path_finder = planner.crew_path
 	sim.jobs.rng.randomize()
 	sim.services.rng.randomize()
+	sim.homes.rng.randomize()
 	RenderingServer.set_default_clear_color(Color("9cc26f"))
 	view = MapView.new()
 	add_child(view)
@@ -232,6 +233,9 @@ func _connect_sim() -> void:
 	sim.mission_done.connect(func(m: Dictionary) -> void:
 		play("level")
 		hud.toast("Zadanie wykonane: +%s" % B.money_text(m.reward), "good"))
+	sim.homes.changed.connect(func(id: int) -> void: view.refresh(Vector2i(map.lots[id].pos / map.chunk_m)))
+	for id in map.sites:
+		view.refresh(Vector2i(map.lots[id].pos / map.chunk_m))
 	sim.region_unlocked.connect(func(i: int) -> void:
 		view.clear_fog(i)
 		hud.toast("Nowy obszar: " + map.regions[i].name, "good"))
@@ -596,6 +600,11 @@ func _tap(p: Vector2) -> void:
 		if mast != 0:
 			play("tap")
 			dialogs.pole(mast)
+			return
+		var site := map.site_at(world, 14.0) if not view.show_consents else 0
+		if site != 0 and not map.clients.has(site):
+			play("tap")
+			dialogs.site(site)
 			return
 		var c := map.nearest_client(world, 14.0)
 		if c != 0 and sim.rival.homes.has(c) and not view.show_consents:
@@ -964,7 +973,8 @@ func _open_cable(x: int, y: int) -> void:
 
 func _variants(a: Vector2, b: Vector2, drop: bool, own: Array, refused: Array) -> Array:
 	var out: Array = []
-	var media := [B.Medium.AERIAL]
+	var buried := map.buried_only(a) or map.buried_only(b)
+	var media := [] if buried else [B.Medium.AERIAL]
 	if sim.level >= B.BURIED_LEVEL:
 		media.append(B.Medium.BURIED)
 	for m in media:
@@ -1098,7 +1108,7 @@ func open_request(id: int, turn := 0) -> void:
 		"a": node.pos, "b": c.pos,
 		"note": "Blok, %d mieszkań. W piwnicy stanie szafa serwerowa za %s, a mieszkania podłączysz potem po kolei." % [
 			c.units, B.money_text(B.CABINET_COST[0])] if c.kind == 1 else "Działka %s, pakiet %s, %s / mies.%s" % [str(c.parcel).get_slice(".", 2), plan.name,
-			B.money_text(sim.price_of(fake)) + (" (cennik + 23% VAT)" if c.kind in B.VAT_KINDS else ""), " Pierwsze %d mies. za darmo." % B.FREE_MONTHS if sim.requests[id].free else ""],
+			B.money_text(sim.price_of(fake)) + (" (cennik + 23% VAT)" if c.kind in B.VAT_KINDS else ""), (" Pierwsze %d mies. za darmo." % B.FREE_MONTHS if sim.requests[id].free else "") + (" Nowy dom: przyłącze tylko w ziemi." if c.has("lot") else "")],
 		"hint": "Bliżej jest %s, ale %s." % [found.skipped[0].node.name, found.skipped[0].why] if turn == 0 and not found.skipped.is_empty() else "",
 		"margin": func(l: float) -> float: return sim.graph.predict_margin(node.id, l),
 		"extra": [["Inna mufa", func() -> void: open_request(id, turn + 1)]] if found.list.size() > 1 else [],

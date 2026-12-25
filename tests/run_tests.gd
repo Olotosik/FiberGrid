@@ -53,6 +53,7 @@ func _init() -> void:
 	test_own_poles()
 	test_rival()
 	test_dig_time()
+	test_new_homes()
 	test_services()
 	test_goals()
 	test_requests()
@@ -858,6 +859,57 @@ func test_services() -> void:
 	var b := {"units": 2, "tv": [2, 1, 0], "tel": [0, 0, 1]}
 	Services.trim(b)
 	ok(b.tv == [1, 1, 0] and b.tel == [0, 0, 1], "po odejściu mieszkania znika też jego usługa")
+
+
+func test_new_homes() -> void:
+	ok(map.lots.size() > 200, "dużo działek pod nowe domy (%d)" % map.lots.size())
+	for r in map.regions.size():
+		ok(map.lots.values().filter(func(l: Dictionary) -> bool: return l.region == r).size() >= 20, "działki pod budowę w obszarze %d" % r)
+	var s := new_sim(B.Mode.CALM)
+	var base := map.clients.size()
+	for i in 1200:
+		s.tick(1.0)
+	ok(s.homes.sites.is_empty(), "bez sieci nikt nie buduje")
+	s.level = 3
+	s.money = 500000.0
+	var id: int = s.homes.pick(s)
+	ok(id != 0 and map.lots[id].region == 0, "działka z odblokowanego obszaru")
+	var hub: int = s.graph.add_node(B.Kind.HUB, map.lots[id].pos + Vector2(200, 0))
+	var m: int = s.graph.add_node(B.Kind.SPLIT8, map.lots[id].pos + Vector2(60, 0))
+	wire(s.graph, hub, m)
+	ok(s.homes.begin(id, s) and not s.homes.begin(id, s), "budowa rusza raz")
+	ok(map.sites[id] == 0 and not map.clients.has(id), "na budowie nie ma jeszcze klienta")
+	ok(map.obstacle_at(map.lots[id].pos, 1.0) == "building", "na budowie nie stanie słup")
+	for i in int(B.HOME_BUILD_S * 0.5):
+		s.tick(1.0)
+	ok(map.sites[id] == 1, "stoją mury")
+	s = reload(s)
+	ok(s.homes.sites.has(id) and map.sites[id] == 1, "budowa jest w zapisie")
+	for i in int(B.HOME_BUILD_S * 0.6):
+		s.tick(1.0)
+	ok(map.sites[id] == 2 and map.clients.has(id) and s.requests.has(id), "gotowy dom zgłasza się po internet")
+	ok(map.buried_only(map.clients[id].pos), "nowy dom chce kabla w ziemi")
+	var cash: float = s.money
+	ok(s.connect_client(id, m, flat_route(s.graph.nodes[m].pos, map.clients[id].pos, B.Medium.AERIAL, true)) == 0 and s.money == cash and s.requests.has(id), "kabel ze słupa odrzucony")
+	ok(s.connect_client(id, m, flat_route(s.graph.nodes[m].pos, map.clients[id].pos, B.Medium.BURIED, true)) != 0, "przyłącze w ziemi przyjęte")
+	for i in 400:
+		s.tick(1.0)
+	ok(s.subscribers.has(id), "nowy dom podłączony")
+	s = reload(s)
+	ok(s.subscribers.has(id) and map.clients.has(id) and s.map_refund == 0.0, "nowy dom i klient zostają po wczytaniu")
+	# Rzadkosc: przez 20 miesiecy rusza kilka budow, a nie kilkadziesiat.
+	for i in 5:
+		s.subscribers[-i - 1] = s.subscribers[id]
+	var before: int = s.homes.sites.size()
+	for i in int(B.MONTH_S * 20):
+		s.homes.tick(1.0, s)
+		s.time_s += 1.0
+	var made: int = s.homes.sites.size() - before
+	ok(made >= 5 and made <= 11, "nowe domy są rzadkie: %d na 20 miesięcy" % made)
+	for l in s.homes.sites:
+		ok(map.lots[l].region in s.unlocked, "budowa tylko w odblokowanym obszarze")
+	new_sim(B.Mode.CALM)
+	ok(map.clients.size() == base and map.sites.is_empty(), "nowa gra zaczyna bez budów")
 
 
 func test_goals() -> void:

@@ -27,6 +27,10 @@ var known: Dictionary = {}
 var approx_poles: Dictionary = {}
 ## Gotowe slupy postawione przez gracza (ustawia je symulacja).
 var own_poles := PackedVector2Array()
+## Puste dzialki pod nowe domy: id -> {pos, parcel, region, color, poly, drive (dm), radius}.
+var lots: Dictionary = {}
+## Trwajace i skonczone budowy: id dzialki -> etap (0 fundamenty, 1 mury, 2 dom). Ustawia je symulacja.
+var sites: Dictionary = {}
 ## Kafel -> {b: obrysy budynkow, w: woda, l: [linia, polowa szerokosci]}, czyli miejsca, gdzie slup nie stanie.
 var _solid_cache: Dictionary = {}
 
@@ -83,6 +87,14 @@ func load_all() -> bool:
 		_cells[key].append(d.id)
 		if d.parcel != "" and not _by_parcel.has(d.parcel):
 			_by_parcel[d.parcel] = d.id
+	for q in read_file("lots.bin") if FileAccess.file_exists(DIR + "lots.bin") else []:
+		var poly := to_points(q[6])
+		var at := Vector2(q[1], q[2]) * 0.1
+		var far := 0.0
+		for v in poly:
+			far = maxf(far, v.distance_to(at))
+		lots[int(q[0])] = {"pos": at, "parcel": str(q[3]), "region": int(q[4]), "color": int(q[5]),
+			"raw": q[6], "poly": poly, "drive": q[7], "radius": far}
 	for p in pois:
 		if not Contracts.PLACES.has(p.name):
 			continue
@@ -99,6 +111,55 @@ func load_all() -> bool:
 		if clients[id].kind == 3 and not big_places.has(id):
 			big_places[id] = "Zakład"
 	return true
+
+
+# --- nowe domy ---
+
+func set_site(id: int, stage: int) -> void:
+	sites[id] = stage
+	if stage < 2 or clients.has(id):
+		return
+	var l: Dictionary = lots[id]
+	clients[id] = {"id": id, "pos": l.pos, "kind": 0, "units": 1, "region": l.region, "parcel": l.parcel, "lot": true}
+	var key := Vector2i(l.pos / CELL)
+	if not _cells.has(key):
+		_cells[key] = []
+	_cells[key].append(id)
+	if not _by_parcel.has(l.parcel):
+		_by_parcel[l.parcel] = id
+
+
+func clear_sites() -> void:
+	for id in sites:
+		if clients.has(id):
+			clients.erase(id)
+			_cells[Vector2i(lots[id].pos / CELL)].erase(id)
+			if _by_parcel.get(lots[id].parcel, 0) == id:
+				_by_parcel.erase(lots[id].parcel)
+	sites = {}
+
+
+func site_at(pos: Vector2, dist: float) -> int:
+	for id in sites:
+		if lots[id].pos.distance_to(pos) <= dist:
+			return id
+	return 0
+
+
+## Budowy na kaflu dla rysowania: [id, etap, kolor dachu, obrys dm, podjazd dm, dzialka].
+func sites_in_chunk(c: Vector2i) -> Array:
+	var out: Array = []
+	for id in sites:
+		var l: Dictionary = lots[id]
+		if Vector2i(l.pos / chunk_m) == c:
+			out.append([id, sites[id], l.color, l.raw, l.drive, l.parcel])
+	return out
+
+
+## Nowy dom w tym punkcie: kabel tylko w ziemi.
+func buried_only(pos: Vector2) -> bool:
+	var id := site_at(pos, 0.5)
+	return id != 0 and clients.has(id)
 
 
 func clients_near(pos: Vector2, radius: float) -> Array:
@@ -189,6 +250,9 @@ static func _line_distance(p: Vector2, line: PackedVector2Array) -> float:
 
 ## Co stoi w tym miejscu: "building", "water", "rail" albo "" (droge sprawdza planer).
 func obstacle_at(pos: Vector2, wall: float) -> String:
+	for id in sites:
+		if lots[id].pos.distance_to(pos) < lots[id].radius + wall + 1.0:
+			return "building"
 	for x in [-20.0, 20.0]:
 		for y in [-20.0, 20.0]:
 			var c := Vector2i(((pos + Vector2(x, y)) / chunk_m).floor())

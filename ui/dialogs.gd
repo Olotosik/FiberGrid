@@ -3,6 +3,7 @@ extends Control
 
 const S := preload("res://ui/style.gd")
 const Rival := preload("res://core/rival.gd")
+const Homes := preload("res://core/homes.gd")
 const B := preload("res://core/balance.gd")
 const RepairTool := preload("res://ui/repair_tool.gd")
 const LocalEvents := preload("res://core/local_events.gd")
@@ -680,6 +681,25 @@ func cable(id: int, ask := false) -> void:
 	_footer(foot)
 
 
+## Budowa nowego domu.
+func site(id: int) -> void:
+	var lot: Dictionary = sim.world.lots[id]
+	_open("site", "Budowa domu", "shovel")
+	_line("Działka", str(lot.parcel).get_slice(".", 2))
+	var state := _line("Etap", "")
+	var left := _line("Gotowy za", "")
+	_live = func() -> void:
+		if sim.world.clients.has(id):
+			close()
+			return
+		state.text = Homes.STAGE_NAME[sim.homes.stage(id, sim.time_s)]
+		left.text = S.time_text(sim.homes.left_s(id, sim.time_s))
+	_live.call()
+	_body.add_child(S.wrap("Gdy dom będzie gotowy, właściciel zgłosi się po internet. Do nowych domów kabel można poprowadzić tylko w ziemi, więc przyda się mufa w pobliżu.", 20))
+	if sim.world.region_at(lot.pos) in sim.unlocked:
+		_footer([S.button("Zamknij", close, 68), _primary("Zawieś mufę w pobliżu", func() -> void: game.place_near(lot.pos))])
+
+
 ## Dom obslugiwany przez konkurencje.
 func rival_home(id: int) -> void:
 	var r: RefCounted = sim.rival
@@ -816,6 +836,8 @@ func no_splitter(id: int, skipped := []) -> void:
 	_line("Działka", str(c.parcel).get_slice(".", 2))
 	_line("Pakiet", B.PLANS[sim.requests[id].plan].name)
 	_body.add_child(S.wrap("W zasięgu %d m nie ma mufy z wolnym portem i sygnałem. Zawieś ją na słupie obok tego domu." % int(B.MAX_DROP_M)))
+	if c.has("lot"):
+		_body.add_child(S.wrap("To nowy dom: przyłącze będzie tylko w ziemi.", 20, S.AMBER))
 	for s in skipped.slice(0, 3):
 		_line(s.node.name + ", %d m" % int(s.d), s.why, S.AMBER)
 	if not game.free_source_exists():

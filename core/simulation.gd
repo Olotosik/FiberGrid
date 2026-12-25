@@ -12,6 +12,7 @@ const LocalEvents := preload("res://core/local_events.gd")
 const Staff := preload("res://core/staff.gd")
 const Services := preload("res://core/services.gd")
 const Rival := preload("res://core/rival.gd")
+const Homes := preload("res://core/homes.gd")
 const Achievements := preload("res://core/achievements.gd")
 const Missions := preload("res://core/missions.gd")
 
@@ -46,6 +47,7 @@ var events := LocalEvents.new()
 var contracts := Contracts.new()
 var services := Services.new()
 var rival := Rival.new()
+var homes := Homes.new()
 var achievements := Achievements.new()
 var consents := ConsentService.new()
 ## Dane swiata: clients (Dictionary id -> dane), clients_near(pos, r), regions (Array).
@@ -112,6 +114,7 @@ func start_new(game_mode: int, company_name: String) -> void:
 	for t in ["aerial", "ground", "service"]:
 		jobs.hire(t)
 	_sync_poles()
+	homes.from_dict({}, self)
 
 
 # --- petla czasu ---
@@ -134,6 +137,7 @@ func _step(dt: float) -> void:
 	contracts.tick(dt, self)
 	services.tick(dt, self)
 	rival.tick(dt, self)
+	homes.tick(dt, self)
 	incidents.tick(dt, {
 		"age": time_s, "clients": subscribers.size(), "storm": weather == "storm",
 		"blizzard": weather == "blizzard", "frost": season() == 3,
@@ -316,7 +320,7 @@ func buildings_in(region: int) -> int:
 
 func region_buildings(region: int) -> int:
 	if _region_total.is_empty() and world != null:
-		for c in world.clients.values():
+		for c in world.clients.values().filter(func(v: Dictionary) -> bool: return not v.has("lot")):
 			_region_total[c.region] = int(_region_total.get(c.region, 0)) + 1
 	return _region_total.get(region, 0)
 
@@ -800,7 +804,16 @@ static func build_time(route: Dictionary) -> float:
 	return hang if route.medium == B.Medium.AERIAL else hang * B.DIG_FACTOR
 
 
+## Do nowego domu kabel wchodzi tylko pod ziemia.
+func buried_only(node: int) -> bool:
+	var n: Dictionary = graph.nodes.get(node, {})
+	return not n.is_empty() and n.kind == B.Kind.CLIENT and world != null and world.clients.get(n.ref, {}).has("lot")
+
+
 func build_edge(x: int, y: int, route: Dictionary) -> int:
+	if route.medium == B.Medium.AERIAL and (buried_only(x) or buried_only(y)):
+		message.emit("Nowy dom można podłączyć tylko kablem w ziemi.", "bad")
+		return 0
 	if route.medium == B.Medium.BURIED and level < B.BURIED_LEVEL:
 		message.emit("Przekopy odblokujesz na poziomie %d." % B.BURIED_LEVEL, "bad")
 		return 0
@@ -1057,6 +1070,9 @@ func rebuild_cable(old: int, source: int, route: Dictionary) -> int:
 		message.emit("Tego kabla nie da się teraz przebudować.", "bad")
 		return 0
 	var e: Dictionary = graph.edges[old]
+	if route.medium == B.Medium.AERIAL and buried_only(e.b):
+		message.emit("Nowy dom można podłączyć tylko kablem w ziemi.", "bad")
+		return 0
 	if route.medium == B.Medium.BURIED and level < B.BURIED_LEVEL:
 		message.emit("Przekopy odblokujesz na poziomie %d." % B.BURIED_LEVEL, "bad")
 		return 0
@@ -1256,7 +1272,7 @@ func to_dict() -> Dictionary:
 		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
-		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month, "rival": rival.to_dict(),
+		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month, "rival": rival.to_dict(), "homes": homes.to_dict(),
 		"poles": poles.keys().map(func(id: int) -> Array: return [id, poles[id].pos.x, poles[id].pos.y, int(poles[id].ready), poles[id].since]),
 	}
 
@@ -1334,6 +1350,7 @@ func from_dict(d: Dictionary) -> void:
 	for k in d.stats:
 		stats[k] = d.stats[k] if k in ["earned", "spent"] else int(d.stats[k])
 	graph.from_dict(d.graph)
+	homes.from_dict(d.get("homes", {}), self)
 	_adapt_to_map()
 	for s in subscribers.values():
 		if s.has("flats"):

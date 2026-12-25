@@ -61,3 +61,11 @@ Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie 
 - `core/rival.gd`: TurboKret, tylko tryb trudny. Stałe `RIVAL_*` w `balance.gd`.
 - `network_view._update_lanes()`: kable biegnące razem dostają pasy, `bundles` opisuje wiązki.
 - `tools/art/pack_near.py` pakuje domy Jasła po jednym pliku na kafel (`data/art/near`). `map_view.gd` doczytuje je tylko dla oglądanej okolicy (`MAX_ART`).
+
+## Prawdziwe wsie i nowe budowy (id 18)
+
+- Kolejność dla nowego obszaru: `build_map.py`, `read_photos.py` (zmienna `FOTO`), `photo_patch.py`, `detail_sk.py` (zmienna `REGIONY`), `read_roofs.py`, `clean_roofs.py`, render, `lots.py`, `pack_near.py`.
+- `core/homes.gd`: budowy nowych domów. Stałe `HOME_*` w `balance.gd`. Etapy trzyma `map_data.sites`, a gotowy dom trafia do `map_data.clients` z polem `lot`.
+- `data/map/lots.bin` (z `tools/lots.py`) to wybrane puste działki. Nie wolno usuwać z niego wpisów, bo korzystają z nich zapisy graczy.
+- Obrazek domu ma numer działki, fundamenty numer + 1, mury numer + 2.
+- Do domu z polem `lot` wchodzi tylko kabel w ziemi: pilnują tego `simulation.buried_only()` i `game._variants()`.

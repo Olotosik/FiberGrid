@@ -2,7 +2,7 @@
 """Odczytuje z ortofotomapy (GUGiK, arkusze GeoTIFF) kolory dachow i polozenie drzew.
 
 Uzycie: python3 tools/read_photos.py <katalog_zrodlowy> <arkusz.tif> [...]
-Wynik: <katalog_zrodlowy>/photos.json. Same zdjecia nie trafiaja do gry.
+Wynik: <katalog_zrodlowy>/photos.json (nazwe zmienia zmienna FOTO). Same zdjecia nie trafiaja do gry.
 """
 import json, math, os, pickle, sys
 import cv2
@@ -116,6 +116,9 @@ for f in SHEETS:
     block = rasterize([p.buffer(1.0) for p in allb if inside(p)] + [q for q in roads if q.intersects(Polygon.from_bounds(*frame))],
                       out_shape=can.shape, transform=t2)
     can[block > 0] = 0
+    # Kontrast w promieniu kilku metrow: korona rzuca cien, a pole czy laka sa rowne.
+    soft = cv2.GaussianBlur(gray, (0, 0), 1.2)
+    con = np.sqrt(np.maximum(cv2.GaussianBlur(soft * soft, (0, 0), 7) - cv2.GaussianBlur(soft, (0, 0), 7) ** 2, 0))
     k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     can = cv2.morphologyEx(can, cv2.MORPH_OPEN, k5)
     can = cv2.morphologyEx(can, cv2.MORPH_CLOSE, k5)
@@ -129,6 +132,8 @@ for f in SHEETS:
     for i in order:
         y, x = int(ys[i]), int(xs[i])
         if used[y, x]:
+            continue
+        if not wood[y, x] and con[y, x] < 12.5:
             continue
         rad = 38 if wood[y, x] else 14
         cv2.circle(used, (x, y), rad, 1, -1)
@@ -147,5 +152,5 @@ for t in trees:
     if k not in seen:
         seen.add(k)
         uniq.append(t)
-json.dump({"roofs": roofs, "trees": uniq, "covers": covers}, open(os.path.join(SRC, "photos.json"), "w"))
+json.dump({"roofs": roofs, "trees": uniq, "covers": covers}, open(os.path.join(SRC, os.environ.get("FOTO", "photos.json")), "w"))
 print("razem dachy", len(roofs), "drzewa", len(uniq))

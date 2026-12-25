@@ -638,6 +638,7 @@ func _initialize() -> void:
 	await press("Graj dalej")
 	ok(not g.dialogs.is_open(), "po finale gra toczy się dalej")
 	await rival_and_models()
+	await new_home()
 	# Trasa do klienta, inna mufa, wyroznienie kabli i POP bez kabla.
 	g.sim.money = 200000.0
 	var asked := 0
@@ -820,3 +821,55 @@ func rival_and_models() -> void:
 				g.sim.incidents.resolve(inc.id)
 				break
 	g.sim.graph.recompute()
+
+
+## Budowa nowego domu: trzy etapy na mapie, karta budowy i przylacze tylko w ziemi.
+func new_home() -> void:
+	g.dialogs.close()
+	g.sim.level = maxi(g.sim.level, 4)
+	g.sim.money = 900000.0
+	var id := 0
+	var best := INF
+	for k in g.map.lots:
+		if not g.map.lots[k].region in g.sim.unlocked or g.sim.homes.in_use(k, g.sim):
+			continue
+		for n in g.sim.graph.nodes.values():
+			if B.SPLIT_PORTS.has(int(n.kind)) and n.online and n.pos.distance_to(g.map.lots[k].pos) < best:
+				best = n.pos.distance_to(g.map.lots[k].pos)
+				id = k
+	ok(id != 0, "jest działka pod nowy dom")
+	g.sim.homes.begin(id, g.sim)
+	var at: Vector2 = g.map.lots[id].pos
+	g.fly_to(at, 5.0)
+	await settle()
+	await wait(40)
+	await shot("80_budowa_fundamenty")
+	await tap(g.markers.to_screen(at, 1.0))
+	await wait(10)
+	ok(g.dialogs.kind == "site", "dotknięcie budowy otwiera kartę")
+	await shot("81_budowa_karta")
+	g.dialogs.close()
+	g.sim.homes.sites[id] = g.sim.time_s - B.HOME_BUILD_S * 0.6
+	await sim_run(1.0)
+	await wait(60)
+	await shot("82_budowa_mury")
+	g.sim.homes.sites[id] = g.sim.time_s - B.HOME_BUILD_S
+	await sim_run(1.0)
+	await wait(60)
+	ok(g.sim.requests.has(id), "nowy dom zgłosił się po internet")
+	await shot("83_nowy_dom")
+	var near := 0
+	for n in g.sim.graph.nodes.values():
+		if n.kind == B.Kind.HUB:
+			near = n.id
+	var m: int = g.sim.graph.add_node(B.Kind.SPLIT8, at + Vector2(45, 30))
+	g.sim.graph.add_edge(near, m, B.Medium.AERIAL, PackedVector2Array([g.sim.graph.nodes[near].pos, at + Vector2(45, 30)]), {"state": 1})
+	g.sim.graph.recompute()
+	g.open_request(id)
+	await wait(20)
+	ok(g.dialogs.kind == "route", "karta przyłącza nowego domu (%s)" % g.dialogs.kind)
+	await shot("84_tylko_ziemia")
+	var vs: Array = g._variants(g.sim.graph.nodes[m].pos, at, true, [], [])
+	ok(not vs.is_empty() and vs.all(func(v: Dictionary) -> bool: return v.medium == B.Medium.BURIED), "tylko warianty w ziemi")
+	g.cancel_tool()
+	g.dialogs.close()

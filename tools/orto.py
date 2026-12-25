@@ -4,7 +4,7 @@ from rasterio.warp import reproject,Resampling
 from rasterio.transform import from_origin
 KX=111320*math.cos(math.radians(49.7425));KY=111226
 _t=Transformer.from_crs(4326,2180,always_xy=True)
-sheets=[rasterio.open(p) for p in sorted(glob.glob('/mnt/user-data/uploads/Downloads/*.tif'))]
+sheets=[rasterio.open(p) for p in sorted(glob.glob('/mnt/user-data/uploads/Downloads/*.tif')+glob.glob('/home/claude/raw/tif/*.tif'))]
 def g2p(x,y):return _t.transform(21.30+np.asarray(x)/KX,49.77-np.asarray(y)/KY)
 def area(x0,y0,w,h,px=.25):
     """Wycinek w ukladzie gry (x na wschod, y na poludnie), px metrow na piksel. Zwraca RGB i maske pokrycia."""

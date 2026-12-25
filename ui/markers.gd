@@ -262,6 +262,12 @@ func _draw_requests(screen: Rect2) -> void:
 		draw_arc(p, r + 1.0, -PI / 2, -PI / 2 + TAU * left, 28, S.NAVY, 3.0, true)
 		if zoom > 3.3:
 			plate(p + Vector2(0, -r - 16), B.PLANS[sim.requests[id].plan].name, 16, Color(S.NAVY, 0.92), S.TEXT)
+	if zoom > 0.9:
+		for id in map.sites:
+			if map.sites[id] < 2:
+				var q := to_screen(map.lots[id].pos, 11.0)
+				if screen.has_point(q):
+					badge(q, "shovel", 12.0, Color("d9883a"), Color.WHITE)
 	for id in sim.pending:
 		var p := to_screen(map.clients[id].pos, 12.0)
 		if screen.has_point(p):

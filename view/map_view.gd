@@ -24,6 +24,8 @@ var _mutex := Mutex.new()
 var _art_tasks: Dictionary = {}
 var _art_ready: Array = []
 var _small_art := false
+## Kafle do narysowania od nowa, bo zmienil sie etap budowy domu.
+var _redo: Dictionary = {}
 var _fog_nodes: Dictionary = {}
 var _tick := 0
 var pending := 0
@@ -113,6 +115,11 @@ func update_view(view: Rect2, zoom: float) -> void:
 	want.sort_custom(func(p: Vector2i, q: Vector2i) -> bool:
 		return mid.distance_squared_to(Vector2(p)) < mid.distance_squared_to(Vector2(q)))
 	pending = 0
+	for c in _redo.keys():
+		if not _tasks.has(c) and _tasks.size() < 3:
+			_redo.erase(c)
+			if _loaded.has(c):
+				_start(c)
 	for c in want:
 		if _loaded.has(c):
 			_loaded[c].seen = _tick
@@ -121,7 +128,7 @@ func update_view(view: Rect2, zoom: float) -> void:
 			continue
 		pending += 1
 		if not _tasks.has(c) and _tasks.size() < 3:
-			_tasks[c] = WorkerThreadPool.add_task(_work.bind(c), false, "kafel")
+			_start(c)
 	_trim_art()
 	if _loaded.size() > MAX_LOADED:
 		var old := _loaded.keys().filter(func(c: Vector2i) -> bool: return _loaded[c].seen < _tick)
@@ -133,8 +140,16 @@ func update_view(view: Rect2, zoom: float) -> void:
 			_loaded.erase(c)
 
 
-func _work(c: Vector2i) -> void:
-	var data := Builder.new().build(c, map.chunk_m)
+func refresh(c: Vector2i) -> void:
+	_redo[c] = true
+
+
+func _start(c: Vector2i) -> void:
+	_tasks[c] = WorkerThreadPool.add_task(_work.bind(c, map.sites_in_chunk(c)), false, "kafel")
+
+
+func _work(c: Vector2i, sites: Array) -> void:
+	var data := Builder.new().build(c, map.chunk_m, sites)
 	_mutex.lock()
 	_results.append([c, data])
 	_mutex.unlock()
@@ -157,6 +172,7 @@ func _collect() -> void:
 	if not item[1].get("models", {}).is_empty():
 		models.merge(item[1].models)
 		models_changed.emit()
+	var old: Dictionary = _loaded.get(c, {})
 	var nodes: Array = []
 	var art_node: MeshInstance2D = null
 	for pair in [["ground", _ground], ["objects", _objects]]:
@@ -178,9 +194,21 @@ func _collect() -> void:
 			n.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			art_node = n
 		else:
-			n.create_tween().tween_property(n, "modulate:a", 1.0, 0.3)
+			if old.is_empty():
+				n.create_tween().tween_property(n, "modulate:a", 1.0, 0.3)
 		nodes.append(n)
-	_loaded[c] = {"nodes": nodes, "seen": _tick, "near": near if art_node != null else {}, "art": art_node, "has_art": false, "small": false, "mb": 0.0}
+	var now := {"nodes": nodes, "seen": _tick, "near": near if art_node != null else {}, "art": art_node, "has_art": false, "small": false, "mb": 0.0}
+	if not old.is_empty():
+		# Podmiana bez migniecia: nowe siatki przejmuja wczytany juz obrazek.
+		if old.has_art and art_node != null:
+			art_node.visible = true
+			art_node.texture = old.art.texture
+			now.merge({"has_art": true, "small": old.small, "mb": old.mb}, true)
+		for n in nodes:
+			n.modulate.a = 1.0
+		for n in old.nodes:
+			n.queue_free()
+	_loaded[c] = now
 
 
 # --- obrazki kafli z domami ---

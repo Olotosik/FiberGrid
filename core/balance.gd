@@ -87,6 +87,13 @@ const REQUEST_NEAR_M := 140.0
 const REQUEST_NEAR_SHARE := 0.8
 const REQUEST_LIFETIME_S := 420.0
 
+# --- budowy nowych domow ---
+const HOME_FIRST_S := 300.0
+const HOME_EVERY_S := 390.0
+const HOME_BUILD_S := 360.0
+const HOME_MIN_CLIENTS := 4
+const HOME_NEAR_M := 500.0
+
 # --- konkurencja (tylko tryb trudny) ---
 const RIVAL_START_S := 600.0
 const RIVAL_MIN_CLIENTS := 8

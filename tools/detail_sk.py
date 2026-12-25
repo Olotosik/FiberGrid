@@ -25,7 +25,8 @@ SRC, DST = sys.argv[1:3]
 CH = 512
 only = [tuple(map(int, sys.argv[i:i+2])) for i in range(3, len(sys.argv)-1, 2)]
 WORLD = json.loads(gzip.open(os.path.join(DST, "../world.bin")).read())
-REG = unary_union([Polygon(PV.pts(q)).buffer(0) for q in WORLD["regions"][0]["polys"]])
+# Obszary do opracowania: zmienna REGIONY, np. "0,1" (Skolyszyn i Slawecin).
+REG = unary_union([Polygon(PV.pts(q)).buffer(0) for i in map(int, os.environ.get("REGIONY", "0").split(",")) for q in WORLD["regions"][i]["polys"]])
 sq = lambda x0, y0, x1, y1: [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
@@ -212,7 +213,7 @@ def one(cx, cy, keep):
             q = [(x+p*math.cos(an)-w*math.sin(an), y+p*math.sin(an)+w*math.cos(an)) for p, w in sq(-u, -v, u, v)]
             d["b"].append([i, -1, 1, [], [round(c*10) for p in q for c in p], col])
     for b in d["b"]:
-        if len(b) > 5 and b[5] >= 0 and b[0] < 99000000: b[5] = clean_color(b[5])
+        if len(b) > 5 and b[5] >= 0 and not 99000000 <= b[0] < 100000000: b[5] = clean_color(b[5])
     for b in d["b"]:
         if b[0] in ROOF: b[5:] = [ROOF[b[0]]]
         elif b[0] in NEW and len(b) > 5 and b[5] >= 0 and (b[5] >> 8 & 255) >= (b[5] >> 16) and (b[5] >> 8 & 255) > (b[5] & 255)+12:
@@ -253,7 +254,7 @@ if __name__ == "__main__":
     inside = [p for p in P if REG.contains(Point(p[:2]))]; real = thin([p for p in inside if p[2]], 6.0); T_ = STRtree([Point(p[:2]) for p in real])
     # Slupy zgadywane wzdluz drog zostaja tylko tam, gdzie w poblizu nie ma prawdziwego ani innego zgadywanego.
     keep = real+thin([p for p in inside if not p[2] and not ZONE_ALL.buffer(4).contains(Point(p[:2])) and not len(T_.query(Point(p[:2]), predicate="dwithin", distance=26))], 26.0)+[p for p in P if not REG.contains(Point(p[:2]))]
-    print("kafli", len(todo), "slupow w Skolyszynie", len(inside), "->", len(keep)-len(P)+len(inside), flush=True)
+    print("kafli", len(todo), "slupow", len(inside), "->", len(keep)-len(P)+len(inside), flush=True)
     for c in sorted(only or todo):
         print(c, one(*c, keep), flush=True)
     # Kafle poza Skolyszynem dostaja tylko poprawione kolory dachow.

@@ -16,6 +16,12 @@ PAD = 4
 CAP = 7.5e6
 
 
+# Budowy nowych domow (tools/lots.py) nie sa w kaflach mapy, tylko w pliku domow.
+EXTRA = {}
+for _i, _b in D.items():
+    if "kafel" in _b: EXTRA.setdefault(_b["kafel"], []).append(_i)
+
+
 def load(i, K):
     if D[i].get("ostre"): K = min(1.0, K/.75)   # Skolyszyn w pelnej ostrosci
     a, m = cv2.imread(f"{SRC}/{i}.png", -1), cv2.imread(f"{SRC}/{i}_m.png", -1)
@@ -50,6 +56,7 @@ def load(i, K):
 def tile(f):
     n = os.path.basename(f)[:-4]
     ids = [str(b[0]) for b in json.loads(gzip.open(f).read())["b"] if str(b[0]) in D and os.path.exists(f"{SRC}/{b[0]}_m.png")]
+    ids += [i for i in EXTRA.get(n, []) if os.path.exists(f"{SRC}/{i}_m.png")]
     it = [t for t in (load(i, K) for i in ids) if t]
     # Gesta zabudowa: mniejsza skala, zeby jeden obraz nie zajal pol pamieci telefonu.
     area = sum((t[1].shape[0]+PAD)*(t[1].shape[1]+PAD) for t in it)

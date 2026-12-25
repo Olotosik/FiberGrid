@@ -420,4 +420,71 @@ def kuna(b, env):
     return s.g
 
 
+def _plac(s, dom, seed):
+    """Rozjezdzona ziemia pod budowa i zapas materialow. Zwraca skrajne wymiary domu."""
+    import random
+    q = random.Random(seed); x0, x1 = min(c[0]-c[2] for c in dom), max(c[0]+c[2] for c in dom); y0, y1 = min(c[1]-c[3] for c in dom), max(c[1]+c[3] for c in dom)
+    m = s.mat; zi = m('grunt', '9a7a52', .95, 0, 0, .22, 1.2, .8); n = 26; w = []
+    for i in range(n):
+        a = i/n*math.tau; c, d = math.cos(a), math.sin(a); k = (abs(c)**4+abs(d)**4)**-.25*q.uniform(.93, 1.05); w.append(((x0+x1)/2+c*k*((x1-x0)/2+2.1), (y0+y1)/2+d*k*((y1-y0)/2+2.1)))
+    s.poly(w, -.03, .05, zi)
+    _kopiec(s, x0-1.0, y0+.8, 1.7, 1.3, m('ziemia', '6b4a30', .95, 0, 0, .3, 7, .8), seed); _kopiec(s, x1+1.1, y1-1.2, 1.15, .8, m('piasek', 'dcc58e', .95, 0, 0, .1, 6, .5), seed+1)
+    pal = m('paleta', 'b08a55', .85); pus = m('pustak', 'c9653f', .9, 0, 0, .1, 4)
+    for i in range(3):
+        x = x0+1.0+i*1.5; y = y1+1.15; s.box(x-.55, y-.45, x+.55, y+.45, .05, .18, pal)
+        if i < 2: s.box(x-.5, y-.4, x+.5, y+.4, .18, .18+.35*(3-i), pus)
+    for i in range(5): s.box(x1-3.2, y1+.8+i*.17, x1-.2, y1+.93+i*.17, .06, .24+.05*(i % 2), pal)
+    return x0, x1, y0, y1
+
+
+def budowa0(b, env):
+    """Etap 1: ziemia, lawy fundamentowe i zbrojenie."""
+    s = Loc(b, env); m = s.mat; _plac(s, b['dom'], b.get('nr', 1)); be = m('beton', 'b9bbb8', .9, 0, 0, .08, 5, .2); pr = m('pret', '8a4a30', .7, .4); dn = m('chudziak', '9b9c98', .95, 0, 0, .1, 3)
+    for i, (cx, cy, a, c, *_) in enumerate(b['dom']):
+        e = .015*i; s.box(cx-a+.05, cy-c+.05, cx+a-.05, cy+c-.05, .02, .2+e, dn)
+        for q in ((cx-a, cy-c, cx+a, cy-c+.4), (cx-a, cy+c-.4, cx+a, cy+c), (cx-a, cy-c+.4, cx-a+.4, cy+c-.4), (cx+a-.4, cy-c+.4, cx+a, cy+c-.4)): s.box(*q, 0, .62+e, be)
+        if a > 3: s.box(cx-.2, cy-c, cx+.2, cy+c, 0, .6, be)
+        for x in (-1, 1):
+            for y in (-1, 1): s.box(cx+x*(a-.2)-.06, cy+y*(c-.2)-.06, cx+x*(a-.2)+.06, cy+y*(c-.2)+.06, .6, 1.5, pr)
+    return s.g
+
+
+def budowa1(b, env):
+    """Etap 2: mury z pustakow, otwory okienne, strop i wiezba dachowa."""
+    s = Loc(b, env); m = s.mat; _plac(s, b['dom'], b.get('nr', 1)); mur = m('mur', 'cf7449', .9, 0, 0, .12, 5, .3); be = m('beton', 'b9bbb8', .9, 0, 0, .08, 5, .2); ot = m('otwor', '2c2522', 1); dr = m('krokiew', 'd2a566', .8, 0, 0, .1, 4)
+    for i, (cx, cy, a, c, n, p, *_) in enumerate(b['dom']):
+        eav = (p[0] if n == 'flat' else p[1])-.02*i
+        for q in ((cx-a, cy-c, cx+a, cy-c+.3), (cx-a, cy+c-.3, cx+a, cy+c), (cx-a, cy-c+.3, cx-a+.3, cy+c-.3), (cx+a-.3, cy-c+.3, cx+a, cy+c-.3)): s.box(*q, 0, eav-.12, mur)
+        s.box(cx-a-.02, cy-c-.02, cx+a+.02, cy+c+.02, 0, .5, be); s.box(cx-a+.1, cy-c+.1, cx+a-.1, cy+c-.1, eav-.45, eav-.2, be)
+        for f in range(max(1, int((eav+.4)/2.9))):
+            z = 1.2+f*2.85
+            if f: s.box(cx-a-.03, cy-c-.03, cx+a+.03, cy+c+.03, z-1.45, z-1.2, be)
+            for side, L, o in (('y', a, cx), ('x', c, cy)):
+                k = max(1, int(2*L/3.1))
+                for j in range(k):
+                    # Otwor na wylot: widac go na obu przeciwleglych scianach.
+                    dz = side == 'y' and j == k//2 and f == 0; q = o+(j-(k-1)/2)*2*L/k; w = .55 if dz else .65; z0, z1 = (.52, 2.6) if dz else (z, z+1.35)
+                    s.box(*((q-w, cy-c-.02, q+w, cy+c+.02) if side == 'y' else (cx-a-.02, q-w, cx+a+.02, q+w)), z0, z1, ot)
+        if n in ('gx', 'gy'):
+            L, H = (a, c) if n == 'gx' else (c, a); P = (lambda u, v, z: (cx+u, cy+v, z)) if n == 'gx' else (lambda u, v, z: (cx+v, cy+u, z)); k = int(2*L/1.0)
+            for j in range(k+1):
+                u = -L+.1+j*(2*L-.2)/k
+                for d in (-1, 1): _belka(s, P(u, d*(H+.45), eav-.3), P(u, 0, p[0]), .13, dr, .2)
+                _belka(s, P(u, -H*.5, (eav+p[0])/2-.1), P(u, H*.5, (eav+p[0])/2-.1), .1, dr, .16)
+            _belka(s, P(-L, 0, p[0]-.05), P(L, 0, p[0]-.05), .16, dr, .22)
+        elif n == 'hip':
+            r = p[2]; al = a >= c; R = max(a, c)-r; ends = [((-R, 0) if al else (0, -R)), ((R, 0) if al else (0, R))]
+            _belka(s, (cx+ends[0][0]-.01, cy+ends[0][1], p[0]), (cx+ends[1][0]+.01, cy+ends[1][1], p[0]), .16, dr, .22)
+            for x in (-1, 1):
+                for y in (-1, 1): e = ends[(x if al else y) > 0]; _belka(s, (cx+x*(a+.4), cy+y*(c+.4), eav-.25), (cx+e[0], cy+e[1], p[0]), .16, dr, .22)
+            for t in [i/6 for i in range(1, 6)]:
+                for d in (-1, 1):
+                    for w, ln in ((0, a), (1, c)):
+                        u = -ln+2*ln*t; k = (max(a, c) if (w == 0) == al else 0); q = min(1, (ln-abs(u))/r) if (w == 0) == al else (1-abs(u)/ln)
+                        g_ = c if w == 0 else a; run = g_ if (w == 0) == al else r
+                        A = (cx+u, cy+d*g_) if w == 0 else (cx+d*g_, cy+u); B_ = (cx+u, cy+d*(g_-run*q)) if w == 0 else (cx+d*(g_-run*q), cy+u)
+                        _belka(s, (*A, eav-.1), (*B_, eav+(p[0]-eav)*q), .12, dr, .18)
+    return s.g
+
+
 MIEJSCA = {'405660917': kosciol, '239530769': remiza, '405659285': urzad, '405659441': policja, '1540855439': policja_garaz, '372327455': szkola, '372327442': przedszkole, '906576764': kaplica, 'trybuna': trybuna}

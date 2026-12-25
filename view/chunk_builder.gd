@@ -37,16 +37,40 @@ var _origin := Vector2.ZERO
 var _near: Dictionary = {}
 
 
-func build(c: Vector2i, chunk_m: float) -> Dictionary:
+## sites: budowy nowych domow na tym kaflu (MapData.sites_in_chunk).
+func build(c: Vector2i, chunk_m: float, sites: Array = []) -> Dictionary:
 	var d = MapData.read_file("chunks/%d_%d.bin" % [c.x, c.y])
 	if d == null:
 		return {}
+	_add_sites(d, sites)
 	_origin = Iso.at(Vector2(c) * chunk_m)
 	_ground(d, c, chunk_m)
 	var ground := _take()
 	_near = Sprites.read_near(c)
 	_objects(d)
 	return {"ground": ground, "objects": _take(), "models": models, "near": _near, "lookup": MapData.parse_lookup(d)}
+
+
+func _add_sites(d: Dictionary, sites: Array) -> void:
+	for s in sites:
+		var done: bool = s[1] == 2
+		# Obrazki etapow maja numery id + 1 (fundamenty) i id + 2 (mury).
+		d.b.append([s[0] if done else s[0] + 1 + s[1], 0, 1 if s[1] > 0 else 0, [], s[3], s[2]])
+		if not d.has("v"):
+			d.v = []
+		d.v.append([1 if done else 2] + s[4])
+		var keep: Array = []
+		var plot := MapData.to_points(s[3])
+		var way := MapData.to_points(s[4])
+		var area: PackedVector2Array = Geometry2D.offset_polygon(plot, 3.5)[0]
+		for i in range(0, d.t.size(), 3):
+			var p := Vector2(d.t[i], d.t[i + 1]) * 0.1
+			if not Geometry2D.is_point_in_polygon(p, area) and not Geometry2D.is_point_in_polygon(p, way):
+				keep.append_array([d.t[i], d.t[i + 1], d.t[i + 2]])
+		d.t = keep
+		for p in d.p:
+			if str(p[0]) == s[5]:
+				p[1] = int(p[1]) | 4
 
 
 func _take() -> Array:
@@ -184,6 +208,8 @@ func _ground(d: Dictionary, c: Vector2i, cm: float) -> void:
 		elif r[0] == 6:
 			_dashes(r[1], Color("a89f92"), 1.2, 0.5, 1.6)
 	for b in d.b:
+		if int(b[2]) == 0:
+			continue
 		var pts := MapData.to_points(b[4])
 		var h := 2.0 + minf(float(b[2]), 6.0)
 		var sh := PackedVector2Array()
