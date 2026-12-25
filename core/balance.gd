@@ -40,6 +40,12 @@ const NODE_LEVEL := { Kind.HUB: 1, Kind.SPLIT8: 1, Kind.SPLIT16: 2, Kind.POP: 4 
 const CABLE_COST_M := { Medium.AERIAL: 6.0, Medium.BURIED: 22.0 }
 const DROP_COST_M := { Medium.AERIAL: 2.0, Medium.BURIED: 9.0 }
 const OWN_POLE_COST := 350
+## Slupy stawiane recznie: czas pracy, najmniejszy odstep od innego slupa, odstep od budynku i zwrot przy zdjeciu.
+const POLE_WORK_S := 9.0
+const POLE_GAP_M := 8.0
+const POLE_WALL_M := 1.5
+## Kabel korzysta ze slupa, ktory stoi nie dalej od trasy.
+const POLE_REACH_M := 9.0
 const POLE_SPACING_M := 40.0
 const POLE_RENT_MONTH := 0.5
 const MAX_DROP_M := 260.0
@@ -72,7 +78,7 @@ const FLAT_EVERY_S := 19.0
 const FLAT_WAITING := 3
 const PEAK_USAGE := 0.09
 const REQUEST_RANGE_M := 420.0
-const REQUEST_EVERY_S := 46.0
+const REQUEST_EVERY_S := 42.0
 ## Wiekszosc zgloszen przychodzi z okolicy muf z wolnymi portami.
 const REQUEST_NEAR_M := 140.0
 const REQUEST_NEAR_SHARE := 0.8

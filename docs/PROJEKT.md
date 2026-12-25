@@ -49,3 +49,9 @@ Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie 
 - `tools/art/miejsca.py` to modele ważnych miejsc na wymiar. Render: `tools/art/jaslo/domy.py` (najszybciej na karcie graficznej).
 - `tools/detail_sk.py` uruchamia się po `build_map.py`. Dopisuje do kafli nawierzchnie i stadion z ortofotomapy, ogrodzenia i ogródki oraz usuwa zbędne słupy. Położenie nawierzchni jest prawdziwe, ogrodzenia i ogródki są zmyślone.
 - `JobManager.workload()` liczy kolejkę ekip; próg przeciążenia jest w `balance.gd`.
+
+## Słupy gracza (id 13)
+
+- `simulation.gd`: `poles`, `place_pole()`, `remove_pole()`, `pole_problem()`. Budowa to zlecenie `pole` ekipy ziemnej.
+- `map_data.own_poles` to gotowe słupy gracza. Korzystają z nich `nearest_pole()`, `poles_near_path()` i planer tras.
+- `since` w rekordzie słupa: z nowego słupa korzystają tylko kable zbudowane po nim.

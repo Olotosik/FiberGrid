@@ -50,6 +50,7 @@ func _init() -> void:
 	test_contracts()
 	test_staff()
 	test_workload()
+	test_own_poles()
 	test_services()
 	test_goals()
 	test_requests()
@@ -670,6 +671,60 @@ func test_workload() -> void:
 	j.hire("aerial")
 	j.hire("aerial")
 	ok(j.workload("aerial").wait_s < w.wait_s, "nowi pracownicy skracają kolejkę")
+
+
+func test_own_poles() -> void:
+	var s := new_sim(B.Mode.CALM)
+	s.money = 100000.0
+	var c: Vector2 = map.regions[0].center
+	var spot := Vector2.INF
+	var why := {}
+	for i in 900:
+		var p := c + Vector2.from_angle(i * 2.4) * (4.0 + i * 0.35)
+		var w: String = s.pole_problem(p)
+		why[w] = p
+		if w == "" and spot == Vector2.INF and s.pole_parcels(p).is_empty() and map.nearest_pole(p, 16.0).is_empty():
+			spot = p
+	ok(spot != Vector2.INF, "jest miejsce na słup")
+	ok(why.has("Za blisko budynku.") and why.has("Za blisko innego słupa."), "słup nie stanie w domu ani przy innym słupie")
+	var home: Vector2 = map.clients[map.nearest_client(c, 400.0)].pos
+	ok(s.pole_problem(home) != "" and s.place_pole(home) == 0, "słup nie stanie na domu")
+	var cash := s.money
+	var id := s.place_pole(spot)
+	ok(id != 0 and is_equal_approx(s.money, cash - B.OWN_POLE_COST), "słup kosztuje %d zł" % B.OWN_POLE_COST)
+	ok(map.nearest_pole(spot, 2.0).is_empty(), "słup w budowie jeszcze nie działa")
+	ok(s.place_pole(spot + Vector2(3, 0)) == 0, "drugi słup tuż obok nie stanie")
+	var before := reload(s)
+	ok(before.poles.size() == 1 and not before.jobs.find("pole", id).is_empty(), "budowa słupa przetrwa zapis")
+	before.tick(90.0)
+	ok(before.poles[id].ready, "słup po wczytaniu zostaje dokończony")
+	s.tick(90.0)
+	ok(s.poles[id].ready and map.nearest_pole(spot, 2.0).get("own", false), "słup stoi i jest na mapie")
+	var m := s.place_node(B.Kind.SPLIT8, spot, map.region_at(spot))
+	ok(m != 0 and s.pole_load(id) != "" and not s.remove_pole(id), "na słupie wisi mufa, więc nie można go zdjąć")
+	s.remove_device(m)
+	# Kabel obok slupa: jeden dostawiany slup mniej i bez dzierzawy za wlasny.
+	var a := spot + Vector2(-60, 0)
+	var b := spot + Vector2(60, 0)
+	var mine: Dictionary = planner.direct(a, b, B.Medium.AERIAL, false)
+	map.own_poles = PackedVector2Array()
+	var none: Dictionary = planner.direct(a, b, B.Medium.AERIAL, false)
+	s._sync_poles()
+	ok(mine.own_poles == none.own_poles - 1 and mine.poles == none.poles, "kabel korzysta z własnego słupa (%d zamiast %d)" % [mine.own_poles, none.own_poles])
+	cash = s.money
+	ok(s.pole_load(id) == "" and s.remove_pole(id) and s.money > cash, "pusty słup można zdjąć")
+	ok(map.nearest_pole(spot, 2.0).is_empty(), "zdjęty słup znika z mapy")
+	# Prywatna dzialka wymaga zgody.
+	for w_ in 900:
+		var p := c + Vector2.from_angle(w_ * 2.4) * (4.0 + w_ * 0.35)
+		var own: Array = s.pole_parcels(p)
+		if s.pole_problem(p) == "" and not own.is_empty():
+			ok(s.place_pole(p) == 0, "bez zgody słup na cudzej działce nie stanie")
+			s.consents.grant(own[0], B.Medium.AERIAL)
+			ok(s.place_pole(p) != 0, "ze zgodą można")
+			break
+	new_sim(B.Mode.CALM)
+	ok(map.own_poles.is_empty(), "nowa gra zaczyna bez słupów gracza")
 
 
 func test_services() -> void:

@@ -20,6 +20,8 @@ const MIN_ZOOM := 0.42
 const MAX_ZOOM := 8.0
 const CONFIG_PATH := "user://settings.cfg"
 const KIND_OF_TOOL := {"hub": 0, "pop": 1, "mufa": 2}
+## Polowa szerokosci jezdni wedlug klasy drogi (jak w chunk_builder.ROAD_W).
+const ROAD_HALF := [4.5, 4.0, 3.5, 2.8, 1.8, 1.3, 1.6]
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 
 var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0, "night": true}
@@ -557,6 +559,9 @@ func _tap(p: Vector2) -> void:
 	if KIND_OF_TOOL.has(tool):
 		_aim(_splitter if tool == "mufa" else KIND_OF_TOOL[tool], world)
 		return
+	if tool == "pole":
+		_aim_pole(world)
+		return
 	if tool == "cable":
 		_cable_tap(p)
 		return
@@ -586,6 +591,11 @@ func _tap(p: Vector2) -> void:
 		markers.picked = node
 		dialogs.node(node)
 	else:
+		var mast := _pick_pole(p) if not view.show_consents else 0
+		if mast != 0:
+			play("tap")
+			dialogs.pole(mast)
+			return
 		var c := map.nearest_client(world, 14.0)
 		var line := _pick_cable(p) if not view.show_consents else 0
 		var own: bool = c != 0 and sim.subscribers.has(c)
@@ -641,8 +651,8 @@ func _on_tool(t: String) -> void:
 		return
 	tool = t
 	hud.set_tool(t)
-	hud.hint("Dotknij pierwszy węzeł albo gotowy kabel" if t == "cable" else "Dotknij słupa, na którym zawiśnie mufa" if t == "mufa" else "Wskaż miejsce przy drodze")
-	if t == "mufa":
+	hud.hint("Dotknij pierwszy węzeł albo gotowy kabel" if t == "cable" else "Dotknij słupa, na którym zawiśnie mufa" if t == "mufa" else "Dotknij miejsca, w którym ma stanąć słup" if t == "pole" else "Wskaż miejsce przy drodze")
+	if t in ["mufa", "pole"]:
 		if camera.zoom.x < 2.6:
 			fly_to(Iso.to_world(camera.position), 2.6)
 		_mark_poles(Iso.to_world(camera.position))
@@ -691,13 +701,62 @@ func _mark_poles(center: Vector2) -> void:
 	net.refresh()
 
 
+## Slup staje tam, gdzie wskazuje palec. Z jezdni odsuwa sie na pobocze.
+func _aim_pole(world: Vector2) -> void:
+	var road := planner.nearest_road(world, 8.0)
+	if not road.is_empty():
+		var clear: float = ROAD_HALF[planner.edges[road.edge].cls] + 1.4
+		if road.dist < clear:
+			var side: Vector2 = world - road.point
+			if side.length() < 0.2:
+				var e: PackedVector2Array = planner.edges[road.edge].path
+				side = (e[e.size() - 1] - e[0]).orthogonal()
+			world = road.point + side.normalized() * clear
+	_show_pole({"pole": world, "parcels": sim.pole_parcels(world)})
+	play("tap")
+
+
+func _show_pole(job: Dictionary) -> void:
+	var why := sim.pole_problem(job.pole)
+	_place = job
+	net.ghost = {"kind": -1, "pos": job.pole, "ok": why == ""}
+	view.set_route(job.parcels, B.Medium.AERIAL)
+	_mark_poles(job.pole)
+	dialogs.pole_place(job, why)
+
+
+func confirm_pole() -> void:
+	if not _place.has("pole") or sim.place_pole(_place.pole) == 0:
+		return
+	play("build")
+	# Narzedzie zostaje wlaczone, bo zwykle stawia sie kilka slupow z rzedu.
+	_place = {}
+	net.ghost = {}
+	view.set_route([], 0)
+	net.refresh()
+	dialogs.close()
+	hud.hint("Ekipa ziemna już wie. Dotknij następnego miejsca albo zakończ przyciskiem Słup")
+
+
+func _pick_pole(p: Vector2) -> int:
+	var best := 0
+	var bd := 30.0
+	for id in sim.poles:
+		for h in [0.0, 4.0, 8.0]:
+			var d := markers.to_screen(sim.poles[id].pos, h).distance_to(p)
+			if d < bd:
+				bd = d
+				best = id
+	return best
+
+
 func _aim_mufa(kind: int, world: Vector2) -> void:
 	var pole := map.nearest_pole(world, 140.0)
 	if pole.is_empty():
-		hud.toast("W pobliżu nie ma słupa. Mufa musi wisieć na istniejącym słupie.", "warn")
+		hud.toast("W pobliżu nie ma słupa. Postaw własny narzędziem Słup.", "warn")
 		return
 	var ok := true
-	var reason := "położenie z pomiaru" if pole.exact else "położenie przybliżone"
+	var reason := "Twój własny" if pole.own else "położenie z pomiaru" if pole.exact else "położenie przybliżone"
 	for n in sim.graph.nodes.values():
 		if n.kind != B.Kind.CLIENT and n.pos.distance_to(pole.pos) < 2.0:
 			ok = false
@@ -909,6 +968,9 @@ func _variants(a: Vector2, b: Vector2, drop: bool, own: Array, refused: Array) -
 
 
 func show_route(job: Dictionary) -> void:
+	if job.has("pole"):
+		_show_pole(job)
+		return
 	var r: Dictionary = job.variants[job.index]
 	if markers.preview != r.path:
 		_frame_path(r.path)

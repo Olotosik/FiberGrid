@@ -13,7 +13,7 @@ signal incident_picked(id: int)
 signal event_picked
 
 const TOOLS := [
-	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["mufa", "mufa", "Mufa"], ["pop", "pop", "POP"],
+	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["mufa", "mufa", "Mufa"], ["pole", "pole", "Słup"], ["pop", "pop", "POP"],
 ]
 const MENUS := [["crews", "crew", "Ekipy"], ["services", "tv", "Usługi"], ["ads", "ads", "Reklama"], ["consents", "consent", "Zgody"], ["regions", "map", "Obszary"], ["stats", "stats", "Statystyki"]]
 const WEATHER := {"clear": "Pogodnie", "rain": "Deszcz", "storm": "Wichura", "snow": "Śnieg", "blizzard": "Śnieżyca"}
@@ -306,6 +306,10 @@ func refresh() -> void:
 		var kind: int = {"hub": 0, "pop": 1, "mufa": 2}.get(t[0], -1)
 		var b: Button = _tools[t[0]]
 		var c: Label = b.get_meta("cost")
+		if t[0] == "pole":
+			c.text = B.money_text(B.OWN_POLE_COST)
+			c.add_theme_color_override("font_color", Color("8fe3a3") if sim.money >= B.OWN_POLE_COST else Color("ff9d97"))
+			continue
 		if kind < 0:
 			c.text = "od %d zł/m" % int(B.CABLE_COST_M[0])
 			continue

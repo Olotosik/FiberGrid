@@ -1,5 +1,16 @@
 [
   {
+    "id": 13,
+    "date": "25 grudnia 2026",
+    "title": "Własne słupy",
+    "items": [
+      "Nowe narzędzie Słup: dotknij mapy i postaw słup tam, gdzie go brakuje. Stawia go ekipa ziemna.",
+      "Na własnym słupie powiesisz mufę, a nowe kable same z niego skorzystają.",
+      "Za własny słup nie ma miesięcznej dzierżawy. Na prywatnej działce potrzebna jest zgoda właściciela.",
+      "Dotknij swojego słupa, żeby go zdjąć, jeśli nic na nim nie wisi."
+    ]
+  },
+  {
     "id": 12,
     "date": "25 grudnia 2026",
     "title": "Nowy Skołyszyn",

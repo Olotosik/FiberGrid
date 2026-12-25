@@ -20,7 +20,7 @@ const GUIDE := [
 	{"art": "flow", "title": "Jak działa sieć", "text": "Światło biegnie z centrali HUB kablem do mufy na słupie, a stamtąd do domów. Kolejność jest zawsze ta sama: HUB, kabel, mufa, dom."},
 	{"art": "hub", "title": "HUB, czyli centrala", "text": "Początek całej sieci, od niego zaczynasz. Każdy kabel zajmuje jeden port. Gdy porty się skończą, dotknij HUB i go rozbuduj, zamiast stawiać drugi."},
 	{"art": "cable", "title": "Kabel", "text": "Łączy dwa urządzenia: wybierz Kabel i dotknij jednego, a potem drugiego. Na słupach jest tani, ale boi się wichur i śniegu. W ziemi kosztuje więcej i grożą mu koparki. Przez prywatną działkę potrzebna jest zgoda właściciela. Gotowy kabel dotknij na mapie, żeby go przebudować albo usunąć."},
-	{"art": "splitters", "title": "Mufa i splitter", "text": "Mufę wieszasz na istniejącym słupie i wybierasz, jaki splitter ma w środku. 1:8 obsłuży 8 domów, a 1:16 aż 16, ale słabszym sygnałem. Mufy możesz łączyć jedną za drugą, zwykle 4 lub 5 z rzędu. Potem światła robi się za mało."},
+	{"art": "splitters", "title": "Mufa i splitter", "text": "Mufę wieszasz na słupie z mapy albo na własnym (narzędzie Słup) i wybierasz, jaki splitter ma w środku. 1:8 obsłuży 8 domów, a 1:16 aż 16, ale słabszym sygnałem. Mufy możesz łączyć jedną za drugą, zwykle 4 lub 5 z rzędu. Potem światła robi się za mało."},
 	{"art": "block", "title": "Blok i firmy", "text": "Do bloku prowadzisz jeden kabel, a w piwnicy staje szafa serwerowa. Mieszkania podłączasz potem po kolei, bez kabla z ulicy. Szafę można rozbudować. Firmy płacą zwykły cennik plus 23% VAT. Szkoły, urzędy i markety czasem proponują większą umowę: szukaj fioletowej teczki na mapie."},
 	{"art": "pop", "title": "Stacja POP", "text": "Wzmacnia sygnał we wszystkich mufach w swoim kole, sama i bez kabla. Postaw ją tam, gdzie domy świecą na pomarańczowo. Gdy doprowadzisz do niej kabel, dostaniesz też 8 nowych portów. Odblokujesz ją na poziomie 4."},
 	{"art": "signal", "title": "Kolory i awarie", "text": "Przy awarii wyślij ekipę serwisową. Jeśli wcześniej połączysz kablem dwie działające mufy (jedna musi mieć wolny port), powstanie linia zapasowa i ruch puścisz objazdem."},
@@ -177,8 +177,8 @@ func placement(node_kind: int, ok: bool, reason: String) -> void:
 	var info: String = {
 		B.Kind.HUB: "Serce sieci. Stąd wychodzą kable do muf i stacji POP. Najlepiej przy skrzyżowaniu, blisko domów.",
 		B.Kind.POP: "Sama wzmacnia wszystkie mufy w kole (%d m). Nie potrzebuje do tego kabla." % int(B.POP_RANGE_M),
-		B.Kind.SPLIT8: "Mufa wisi na istniejącym słupie. W środku montujesz splitter, który dzieli kabel na domy.",
-		B.Kind.SPLIT16: "Mufa wisi na istniejącym słupie. W środku montujesz splitter, który dzieli kabel na domy.",
+		B.Kind.SPLIT8: "Mufa wisi na słupie: istniejącym albo Twoim. W środku montujesz splitter, który dzieli kabel na domy.",
+		B.Kind.SPLIT16: "Mufa wisi na słupie: istniejącym albo Twoim. W środku montujesz splitter, który dzieli kabel na domy.",
 	}[node_kind]
 	_body.add_child(S.wrap(info))
 	if B.SPLIT_PORTS.has(node_kind):
@@ -191,6 +191,43 @@ func placement(node_kind: int, ok: bool, reason: String) -> void:
 	_line("Koszt", B.money_text(sim.node_cost(node_kind)))
 	_body.add_child(S.wrap(reason if not ok else ("Słup: %s. Dotknij innego, żeby zmienić." % reason if B.SPLIT_PORTS.has(node_kind) else "Dotknij mapy, żeby zmienić miejsce."), 20, S.RED if not ok else S.MUTED))
 	_footer([S.button("Anuluj", game.cancel_tool), _primary("Postaw", game.confirm_placement, ok and sim.money >= sim.node_cost(node_kind))])
+
+
+## Nowy slup. job: {pole: miejsce, parcels}. reason: dlaczego nie mozna, pusty tekst gdy mozna.
+func pole_place(job: Dictionary, reason: String) -> void:
+	_open("place", "Nowy słup", "pole")
+	_body.add_child(S.wrap("Powiesisz na nim mufę, a kable na słupach same z niego skorzystają. Za własny słup nie płacisz miesięcznej dzierżawy."))
+	var missing: Array = sim.consents.missing(job.parcels, B.Medium.AERIAL)
+	_line("Koszt", B.money_text(B.OWN_POLE_COST))
+	_line("Stawia", B.CREW_NAME.ground)
+	if reason == "" and not job.parcels.is_empty():
+		_consents(job, {"parcels": job.parcels, "medium": B.Medium.AERIAL}, missing)
+	_body.add_child(S.wrap(reason if reason != "" else "Dotknij mapy, żeby zmienić miejsce.", 20, S.RED if reason != "" else S.MUTED))
+	var ok: bool = reason == "" and missing.is_empty() and sim.money >= B.OWN_POLE_COST
+	_footer([S.button("Koniec", game.cancel_tool), _primary("Postaw" if missing.is_empty() or reason != "" else "Brakuje zgody", game.confirm_pole, ok)])
+
+
+## Karta postawionego slupa.
+func pole(id: int) -> void:
+	_open("pole", "Twój słup", "pole")
+	var p: Dictionary = sim.poles[id]
+	var ready: bool = p.ready
+	var used: String = sim.pole_load(id)
+	if not p.ready:
+		_line("Stan", "w budowie" if sim.jobs.find("pole", id).get("active", false) else "czeka na ekipę ziemną", S.AMBER)
+	else:
+		_line("Wisi na nim", used if used != "" else "nic", S.CYAN if used != "" else S.MUTED)
+	if used != "":
+		_body.add_child(S.wrap("Żeby zdjąć słup, najpierw usuń albo przenieś to, co na nim wisi."))
+	_live = func() -> void:
+		if not sim.poles.has(id):
+			close()
+		elif sim.poles[id].ready != ready:
+			pole(id)
+	_footer([S.button("Zamknij", close, 64), _primary("Zdejmij, zwrot %s" % B.money_text(sim.pole_refund(id)), func() -> void:
+		if sim.remove_pole(id):
+			game.play("coin")
+		close(), used == "")])
 
 
 ## Dwa przyciski z wyborem splittera montowanego w mufie.
@@ -335,7 +372,7 @@ func _consents(job: Dictionary, r: Dictionary, missing: Array) -> void:
 			_body.add_child(S.row(opts))
 	if missing.size() > 12:
 		_body.add_child(S.wrap("…i jeszcze %d działek." % (missing.size() - 12)))
-	if refused > 0:
+	if refused > 0 and not job.has("pole"):
 		_body.add_child(S.button("Znajdź obejście", func() -> void: game.find_detour(job), 58))
 
 

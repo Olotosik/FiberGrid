@@ -526,6 +526,40 @@ func _initialize() -> void:
 	g.dialogs.worker(g.sim.jobs.crews[0].id)
 	await wait(20)
 	await shot("41_monter")
+	# Wlasny slup.
+	g.dialogs.close()
+	await press("Słup")
+	ok(g.tool == "pole", "narzędzie słup włączone")
+	var free_at := Vector2.INF
+	var middle: Vector2 = g.screen_to_world(Vector2(520, 380))
+	for i in 600:
+		var q := middle + Vector2.from_angle(i * 2.4) * (i * 0.12)
+		if g.sim.pole_problem(q) == "" and g.sim.pole_parcels(q).is_empty() and g.map.nearest_pole(q, 14.0).is_empty():
+			free_at = q
+			break
+	if free_at == Vector2.INF:
+		ok(false, "brak miejsca na słup w kadrze")
+	else:
+		await tap(g.markers.to_screen(free_at))
+		await wait(20)
+		ok(g.dialogs.kind == "place", "karta nowego słupa")
+		await shot("60_slup")
+		var had: int = g.sim.poles.size()
+		await press("Postaw")
+		ok(g.sim.poles.size() == had + 1 and g.tool == "pole", "słup zamówiony, narzędzie dalej działa")
+		await wait(10)
+		await shot("61_slup_budowa")
+		await press("Słup")
+		var pid: int = g.sim.poles.keys().back()
+		for i in 60:
+			g.sim.tick(2.0)
+		ok(g.sim.poles[pid].ready, "słup postawiony")
+		await wait(20)
+		g.dialogs.pole(pid)
+		await wait(20)
+		await shot("62_slup_karta")
+		await press("Zdejmij")
+		ok(not g.sim.poles.has(pid), "słup zdjęty dotykiem")
 	# Przeciazona ekipa: alert po lewej, licznik na przycisku i opis w oknie.
 	g.dialogs.close()
 	g.sim.jobs.queue.clear()

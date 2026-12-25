@@ -31,11 +31,15 @@ signal edge_removed(id: int)
 signal flats_changed(building: int)
 ## Klienci sa juz we wszystkich obszarach.
 signal finished
+signal poles_changed
 
 const STEP := 0.5
 
 var graph := NetworkGraph.new()
 var jobs := JobManager.new()
+## Slupy postawione przez gracza: id -> {pos, ready, since}. Korzystaja z nich kable o numerze od since wzwyz.
+var poles: Dictionary = {}
+var _next_pole := 1
 var incidents: IncidentManager
 var events := LocalEvents.new()
 var contracts := Contracts.new()
@@ -105,6 +109,7 @@ func start_new(game_mode: int, company_name: String) -> void:
 	money = B.START_MONEY[mode]
 	for t in ["aerial", "ground", "service"]:
 		jobs.hire(t)
+	_sync_poles()
 
 
 # --- petla czasu ---
@@ -632,7 +637,7 @@ func place_node(kind: int, pos: Vector2, region: int) -> int:
 		return 0
 	var mufa := B.SPLIT_PORTS.has(kind)
 	if mufa and world.nearest_pole(pos, B.POLE_SNAP_M).is_empty():
-		message.emit("Mufa musi wisieć na istniejącym słupie.", "bad")
+		message.emit("Mufa musi wisieć na słupie.", "bad")
 		return 0
 	if not spend(node_cost(kind), B.KIND_NAME[kind]):
 		return 0
@@ -648,6 +653,110 @@ func place_node(kind: int, pos: Vector2, region: int) -> int:
 	add_xp(5)
 	node_added.emit(id)
 	return id
+
+
+# --- slupy gracza ---
+
+func _sync_poles() -> void:
+	if world != null:
+		var ready := PackedVector2Array()
+		for p in poles.values():
+			if p.ready:
+				ready.append(p.pos)
+		world.own_poles = ready
+	poles_changed.emit()
+
+
+## Dlaczego slup nie moze tu stanac; pusty tekst, gdy moze. Zgode wlasciciela sprawdza place_pole.
+func pole_problem(pos: Vector2) -> String:
+	if not world.region_at(pos) in unlocked:
+		return "Ten obszar jest jeszcze zablokowany."
+	match world.obstacle_at(pos, B.POLE_WALL_M):
+		"building":
+			return "Za blisko budynku."
+		"water":
+			return "Tu jest woda."
+		"rail":
+			return "Tu są tory."
+	for p in poles.values():
+		if p.pos.distance_to(pos) < B.POLE_GAP_M:
+			return "Za blisko innego słupa."
+	if not world.nearest_pole(pos, B.POLE_GAP_M).is_empty():
+		return "Za blisko innego słupa."
+	for n in graph.nodes.values():
+		if n.kind in [B.Kind.HUB, B.Kind.POP] and n.pos.distance_to(pos) < B.POLE_GAP_M:
+			return "Za blisko stacji."
+	return ""
+
+
+## Prywatne dzialki pod slupem (najwyzej jedna).
+func pole_parcels(pos: Vector2) -> Array:
+	var p: Dictionary = world.parcel_at(pos)
+	return [] if p.is_empty() or p.public else [p.id]
+
+
+func place_pole(pos: Vector2) -> int:
+	var why := pole_problem(pos)
+	if why == "" and not consents.missing(pole_parcels(pos), B.Medium.AERIAL).is_empty():
+		why = "Najpierw potrzebna jest zgoda właściciela działki."
+	if why != "":
+		message.emit(why, "bad")
+		return 0
+	if not spend(B.OWN_POLE_COST, "Słup"):
+		return 0
+	var id := _next_pole
+	_next_pole += 1
+	poles[id] = {"pos": pos, "ready": false, "since": 0}
+	jobs.add_job("ground", "pole", id, pos, B.POLE_WORK_S)
+	poles_changed.emit()
+	return id
+
+
+func pole_near(pos: Vector2, dist: float) -> int:
+	var best := 0
+	for id in poles:
+		var d: float = poles[id].pos.distance_to(pos)
+		if d <= dist:
+			dist = d
+			best = id
+	return best
+
+
+## Kabel starszy od slupa wisi po staremu i z niego nie korzysta.
+func uses_pole(id: int, edge: int) -> bool:
+	return edge >= poles[id].since
+
+
+## Co wisi na slupie: nazwa mufy, "kabel" albo pusty tekst.
+func pole_load(id: int) -> String:
+	var pos: Vector2 = poles[id].pos
+	if not poles[id].ready:
+		return ""
+	for n in graph.nodes.values():
+		if B.SPLIT_PORTS.has(int(n.kind)) and n.pos.distance_to(pos) < 2.0:
+			return n.name
+	for e in graph.edges.values():
+		if e.medium != B.Medium.AERIAL or not uses_pole(id, e.id):
+			continue
+		for i in range(1, e.path.size()):
+			if Geometry2D.get_closest_point_to_segment(pos, e.path[i - 1], e.path[i]).distance_to(pos) <= B.POLE_REACH_M:
+				return "kabel"
+	return ""
+
+
+func pole_refund(id: int) -> int:
+	return int(B.OWN_POLE_COST * B.SALVAGE) if poles[id].ready or jobs.find("pole", id).get("active", false) else B.OWN_POLE_COST
+
+
+func remove_pole(id: int) -> bool:
+	if not poles.has(id) or pole_load(id) != "":
+		return false
+	var refund := pole_refund(id)
+	jobs.cancel("pole", id)
+	poles.erase(id)
+	earn(refund, "Zwrot za słup")
+	_sync_poles()
+	return true
 
 
 ## Wymiana splittera w istniejacej mufie, bez ruszania kabli.
@@ -742,6 +851,14 @@ func _on_job_finished(job: Dictionary) -> void:
 			stats.repairs += 1
 			add_xp(15)
 			incidents.on_repaired(job.ref)
+		return
+	if job.kind == "pole":
+		if poles.has(job.ref):
+			poles[job.ref].ready = true
+			poles[job.ref].since = graph.next_id
+			add_xp(3)
+			_sync_poles()
+			message.emit("Słup stoi. Możesz powiesić na nim mufę albo poprowadzić kabel.", "good")
 		return
 	if not graph.edges.has(job.ref):
 		return
@@ -1134,6 +1251,7 @@ func to_dict() -> Dictionary:
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
 		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month,
+		"poles": poles.keys().map(func(id: int) -> Array: return [id, poles[id].pos.x, poles[id].pos.y, int(poles[id].ready), poles[id].since]),
 	}
 
 
@@ -1219,6 +1337,11 @@ func from_dict(d: Dictionary) -> void:
 		else:
 			graph.demand[s.node] = plan_demand_mbps(s.plan, s.units) + Services.demand_mbps(s)
 	incidents.from_dict(d.incidents)
+	poles = {}
+	for a in d.get("poles", []):
+		poles[int(a[0])] = {"pos": Vector2(a[1], a[2]), "ready": bool(int(a[3])), "since": int(a[4])}
+		_next_pole = maxi(_next_pole, int(a[0]) + 1)
+	_sync_poles()
 	jobs.from_dict(d.jobs, graph)
 	consents.records = {}
 	for p in d.consents:

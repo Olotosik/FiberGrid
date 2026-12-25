@@ -25,6 +25,7 @@ var _materials: Dictionary = {}
 var _trenches := Node2D.new()
 var _poles := Node2D.new()
 var _bare: Dictionary = {}
+var _masts: Array = []
 var _cables := Node2D.new()
 var _devices := Node2D.new()
 var _actors := Node2D.new()
@@ -70,6 +71,8 @@ func setup(simulation: RefCounted, map_data: RefCounted) -> void:
 	sim.graph.topology_changed.connect(refresh)
 	sim.edge_added.connect(func(_id: int) -> void: refresh())
 	sim.edge_removed.connect(_drop_edge)
+	sim.poles_changed.connect(_refresh_masts)
+	_refresh_masts()
 	refresh()
 
 
@@ -170,6 +173,24 @@ func _node_height(id: int) -> float:
 	return 6.0
 
 
+## Gotowe slupy gracza. Te w budowie rysuje _draw_devices.
+func _refresh_masts() -> void:
+	for n in _masts:
+		n.queue_free()
+	_masts.clear()
+	_bare.clear()
+	var list: Array = sim.poles.values().filter(func(p: Dictionary) -> bool: return p.ready)
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.pos.x + a.pos.y < b.pos.x + b.pos.y)
+	if not list.is_empty():
+		var bld := Builder.new()
+		for p in list:
+			bld.sprite("pd", Iso.at(p.pos), 1.0, Color.WHITE)
+		var m := _mesh_node(bld._take(), _poles)
+		m.material = map_material
+		_masts.append(m)
+	_devices.queue_redraw()
+
+
 func _make_edge(e: Dictionary) -> void:
 	var drop: bool = sim.graph.nodes[e.b].kind == B.Kind.CLIENT
 	var pts := PackedVector2Array()
@@ -180,7 +201,10 @@ func _make_edge(e: Dictionary) -> void:
 		var last := 0.0
 		var chain: Array = map.poles_near_path(e.path, 9.0)
 		chain.append([e.length, null])
+		var late: Array = sim.poles.values().filter(func(p: Dictionary) -> bool: return p.ready and e.id < p.since).map(func(p: Dictionary) -> Vector2: return p.pos)
 		for c in chain:
+			if c[1] != null and c[1] in late:
+				continue
 			var gap: float = c[0] - last
 			if c[1] != null and (gap < 20.0 or e.length - c[0] < 9.0):
 				continue
@@ -310,6 +334,10 @@ func _draw_devices() -> void:
 		if n.kind in [B.Kind.SPLIT8, B.Kind.SPLIT16] and _needs_pole(n):
 			_devices.draw_line(Iso.at(n.pos), Iso.at(n.pos, 8.4), Color("70503a"), 0.42)
 		_draw_device(n.kind, n.pos, n.level, signal_color(n))
+	for p in sim.poles.values():
+		if not p.ready:
+			_devices.draw_dashed_line(Iso.at(p.pos), Iso.at(p.pos, 8.4), Color(1.0, 0.8, 0.3, 0.9), 0.5, 1.2)
+			Shapes.ellipse(_devices, Iso.at(p.pos), 2.4, Color(1.0, 0.8, 0.3, 0.5))
 	for p in pole_marks:
 		Shapes.ellipse(_devices, Iso.at(p), 3.2, Color(1.0, 0.75, 0.2, 0.55), 0.7)
 		_devices.draw_line(Iso.at(p), Iso.at(p, 8.4), Color(1.0, 0.8, 0.3), 0.55)
@@ -319,6 +347,10 @@ func _draw_devices() -> void:
 			Shapes.ellipse(_devices, Iso.at(ghost.pos), RANGE_R, Color(col, 0.1))
 			Shapes.ellipse(_devices, Iso.at(ghost.pos), RANGE_R, Color(col, 0.9), 1.0)
 		Shapes.ellipse(_devices, Iso.at(ghost.pos), 11.0 + sin(_time * 5.0), Color(col, 0.35))
+		if ghost.kind < 0:
+			_devices.draw_line(Iso.at(ghost.pos), Iso.at(ghost.pos, 8.6), col, 0.8)
+			_devices.draw_line(Iso.at(ghost.pos, 8.0) - Vector2(1.6, 0), Iso.at(ghost.pos, 8.0) + Vector2(1.6, 0), col, 0.6)
+			return
 		_draw_device(ghost.kind, ghost.pos, 1, col)
 
 

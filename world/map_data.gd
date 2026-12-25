@@ -25,6 +25,10 @@ const CACHE := 110
 var known: Dictionary = {}
 ## Slupy, ktorych polozenie jest tylko przyblizone.
 var approx_poles: Dictionary = {}
+## Gotowe slupy postawione przez gracza (ustawia je symulacja).
+var own_poles := PackedVector2Array()
+## Kafel -> {b: obrysy budynkow, w: woda, l: [linia, polowa szerokosci]}, czyli miejsca, gdzie slup nie stanie.
+var _solid_cache: Dictionary = {}
 
 
 static func read_file(name: String) -> Variant:
@@ -155,7 +159,57 @@ static func parse_lookup(d: Variant) -> Array:
 			poles.append(Vector2(d.s[i], d.s[i + 1]) * 0.1)
 			if int(d.s[i + 2]) == 0:
 				approx[poles[poles.size() - 1]] = true
-	return [out, poles, approx]
+	return [out, poles, approx, _parse_solid(d)]
+
+
+static func _parse_solid(d: Variant) -> Dictionary:
+	var s := {"b": [], "w": [], "l": []}
+	if d == null:
+		return s
+	for b in d.b:
+		if b[4].size() >= 6:
+			s.b.append(to_points(b[4]))
+	for a in d.a:
+		if int(a[0]) == 5 and a[1].size() >= 6:
+			s.w.append(to_points(a[1]))
+	for w in d.w:
+		s.l.append([to_points(w[1]), w[0] * 0.05 + 0.6])
+	for r in d.r:
+		if int(r[0]) == 6:
+			s.l.append([to_points(r[1]), 2.6])
+	return s
+
+
+static func _line_distance(p: Vector2, line: PackedVector2Array) -> float:
+	var best := INF
+	for i in range(1, line.size()):
+		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, line[i - 1], line[i])))
+	return best
+
+
+## Co stoi w tym miejscu: "building", "water", "rail" albo "" (droge sprawdza planer).
+func obstacle_at(pos: Vector2, wall: float) -> String:
+	for x in [-20.0, 20.0]:
+		for y in [-20.0, 20.0]:
+			var c := Vector2i(((pos + Vector2(x, y)) / chunk_m).floor())
+			parcels_in_chunk(c)
+			var s: Dictionary = _solid_cache.get(c, {})
+			if s.is_empty():
+				continue
+			for q in s.b:
+				if Geometry2D.is_point_in_polygon(pos, q):
+					return "building"
+				var ring: PackedVector2Array = q.duplicate()
+				ring.append(q[0])
+				if _line_distance(pos, ring) < wall:
+					return "building"
+			for q in s.w:
+				if Geometry2D.is_point_in_polygon(pos, q):
+					return "water"
+			for l in s.l:
+				if _line_distance(pos, l[0]) < l[1]:
+					return "rail" if l[1] == 2.6 else "water"
+	return ""
 
 
 func store_lookup(c: Vector2i, data: Array) -> void:
@@ -163,11 +217,13 @@ func store_lookup(c: Vector2i, data: Array) -> void:
 		var oldest: Vector2i = _parcel_cache.keys()[0]
 		_parcel_cache.erase(oldest)
 		_pole_cache.erase(oldest)
+		_solid_cache.erase(oldest)
 	_parcel_cache[c] = data[0]
 	for p in data[0]:
 		known[p.id] = p
 	_pole_cache[c] = data[1]
 	approx_poles.merge(data[2])
+	_solid_cache[c] = data[3]
 
 
 func parcel_at(pos: Vector2) -> Dictionary:
@@ -220,7 +276,7 @@ func poles_near_path(path: PackedVector2Array, max_dist: float) -> Array:
 		for x in range(c0.x, c1.x + 1):
 			for y in range(c0.y, c1.y + 1):
 				parcels_in_chunk(Vector2i(x, y))
-				for p in _pole_cache.get(Vector2i(x, y), PackedVector2Array()):
+				for p in _pole_cache.get(Vector2i(x, y), PackedVector2Array()) + own_poles:
 					if seen.has(p) or not r.has_point(p):
 						continue
 					var q := Geometry2D.get_closest_point_to_segment(p, a, b)
@@ -245,7 +301,12 @@ func nearest_pole(pos: Vector2, max_dist: float, taken: Array = []) -> Dictionar
 				var d: float = p.distance_to(pos)
 				if d <= bd and not taken.any(func(t: Vector2) -> bool: return t.distance_to(p) < 2.0):
 					bd = d
-					best = {"pos": p, "exact": not approx_poles.has(p), "dist": d}
+					best = {"pos": p, "exact": not approx_poles.has(p), "own": false, "dist": d}
+	for p in own_poles:
+		var d: float = p.distance_to(pos)
+		if d <= bd and not taken.any(func(t: Vector2) -> bool: return t.distance_to(p) < 2.0):
+			bd = d
+			best = {"pos": p, "exact": true, "own": true, "dist": d}
 	return best
 
 
@@ -256,4 +317,7 @@ func poles_in_rect(r: Rect2) -> Array:
 			for p in _pole_cache[c]:
 				if r.has_point(p):
 					out.append(p)
+	for p in own_poles:
+		if r.has_point(p):
+			out.append(p)
 	return out

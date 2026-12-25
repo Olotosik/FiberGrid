@@ -220,9 +220,15 @@ func _finish(path: PackedVector2Array, medium: int, drop: bool, parcels: Diction
 	var length := length_of(path)
 	var total := int(length / B.POLE_SPACING_M)
 	var aerial := medium == B.Medium.AERIAL
+	# Slupy gracza stojace przy trasie zastepuja te, ktore trzeba by dostawic. Dzierzawy za nie nie ma.
+	var mine := 0
+	if aerial and not map.own_poles.is_empty():
+		for p in map.poles_near_path(path, B.POLE_REACH_M):
+			mine += int(map.own_poles.has(p[1]))
+	var fresh := maxi(0, missing - mine)
 	return {
 		"path": path, "length": length, "medium": medium, "drop": drop, "parcels": parcels.keys(), "label": label,
-		"own_poles": missing if aerial else 0, "poles": maxi(0, total - missing) if aerial and not drop else 0,
+		"own_poles": fresh if aerial else 0, "poles": maxi(0, total - maxi(missing, mine)) if aerial and not drop else 0,
 	}
 
 
