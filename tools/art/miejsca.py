@@ -488,3 +488,6 @@ def budowa1(b, env):
 
 
 MIEJSCA = {'405660917': kosciol, '239530769': remiza, '405659285': urzad, '405659441': policja, '1540855439': policja_garaz, '372327455': szkola, '372327442': przedszkole, '906576764': kaplica, 'trybuna': trybuna}
+
+
+from miejsca2 import *

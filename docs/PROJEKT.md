@@ -76,3 +76,8 @@ Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie 
 - Dym: `view/smoke.gdshader`, położenie kominów dopisuje `tools/art/kominy.py`. Uruchamiać po każdym `pack_near.py`.
 - Osiedla i bloki to wpisy w `lots.bin` z polami `rodzaj` i `grupa`. Szanse i czasy: `HOME_*`, `ESTATE_*`, `BLOCK_*` w `balance.gd`, podane w prawdziwych sekundach przy prędkości 1x.
 - Wyłącznik: `config.life`.
+
+## Ważne miejsca we wsiach (id 20)
+
+- `tools/art/miejsca2.py`: modele i spis `WSIE` (id budynku, model, wariant). `wpis()` zamienia pomiar budynku na wpis do renderu. Zdjęcia z Wikimedia Commons służyły tylko do obejrzenia, żadne nie jest w grze.
+- Paczka do renderu musi zawierać też `miejsca2.py`.
