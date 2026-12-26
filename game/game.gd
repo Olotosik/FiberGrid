@@ -1127,6 +1127,11 @@ func _cheapest(vs: Array) -> int:
 func open_request(id: int, turn := 0) -> void:
 	play("tap")
 	cancel_tool()
+	# Zgloszenie moglo wygasnac, gdy karta byla otwarta.
+	if not sim.requests.has(id):
+		dialogs.close()
+		markers.picked = 0
+		return
 	var c: Dictionary = map.clients[id]
 	var found := _mufa_options(id)
 	if found.list.is_empty():

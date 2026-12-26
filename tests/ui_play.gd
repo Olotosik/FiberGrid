@@ -891,7 +891,7 @@ func new_home() -> void:
 		await wait(50)
 		await shot("85_osiedle" if want == "estate" else "86_blok")
 		ok(g.sim.requests.has(k), "zgłoszenie z nowej budowy: " + want)
-	g.open_request(g.map.sites.keys().filter(func(i: int) -> bool: return g.map.lots[i].kind == 1)[0])
+	g.open_request(g.map.sites.keys().filter(func(i: int) -> bool: return g.map.lots[i].kind == 1 and g.sim.requests.has(i))[0])
 	await wait(12)
 	ok(g.dialogs.is_open(), "karta nowego bloku")
 	await shot("87_blok_karta")
