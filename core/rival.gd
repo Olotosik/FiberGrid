@@ -122,7 +122,7 @@ func _end_contracts(sim: RefCounted) -> void:
 		var h: Dictionary = homes[id]
 		if sim.time_s < h.until:
 			continue
-		if sim.satisfaction >= B.RIVAL_LOYAL_ABOVE and in_reach(sim, id) and sim.requests.size() < sim.max_requests() and rng.randf() < 0.5:
+		if sim.satisfaction >= B.RIVAL_LOYAL_ABOVE and in_reach(sim, id) and sim.open_requests() < sim.max_requests() and rng.randf() < 0.5:
 			homes.erase(id)
 			won += 1
 			sim.add_request(id, sim._random_plan(), false)

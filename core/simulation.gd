@@ -435,7 +435,7 @@ func _tick_requests(dt: float) -> void:
 	if _request_t > 0.0:
 		return
 	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.06 + client_units / 200.0)
-	if requests.size() < max_requests():
+	if open_requests() < max_requests():
 		spawn_request()
 
 
@@ -508,6 +508,11 @@ func sync_demand(s: Dictionary) -> void:
 	elif not s.has("big"):
 		graph.demand[s.node] = plan_demand_mbps(s.plan, s.units) + Services.demand_mbps(s)
 		graph.recompute()
+
+
+## Zwykle zgloszenia. Nowe budowy maja wlasne tempo i nie blokuja innych klientow.
+func open_requests() -> int:
+	return requests.keys().filter(func(id: int) -> bool: return world == null or not world.clients.get(id, {}).has("lot")).size()
 
 
 func max_requests() -> int:
@@ -812,7 +817,7 @@ func buried_only(node: int) -> bool:
 
 func build_edge(x: int, y: int, route: Dictionary) -> int:
 	if route.medium == B.Medium.AERIAL and (buried_only(x) or buried_only(y)):
-		message.emit("Nowy dom można podłączyć tylko kablem w ziemi.", "bad")
+		message.emit("Nowy budynek można podłączyć tylko kablem w ziemi.", "bad")
 		return 0
 	if route.medium == B.Medium.BURIED and level < B.BURIED_LEVEL:
 		message.emit("Przekopy odblokujesz na poziomie %d." % B.BURIED_LEVEL, "bad")
@@ -1071,7 +1076,7 @@ func rebuild_cable(old: int, source: int, route: Dictionary) -> int:
 		return 0
 	var e: Dictionary = graph.edges[old]
 	if route.medium == B.Medium.AERIAL and buried_only(e.b):
-		message.emit("Nowy dom można podłączyć tylko kablem w ziemi.", "bad")
+		message.emit("Nowy budynek można podłączyć tylko kablem w ziemi.", "bad")
 		return 0
 	if route.medium == B.Medium.BURIED and level < B.BURIED_LEVEL:
 		message.emit("Przekopy odblokujesz na poziomie %d." % B.BURIED_LEVEL, "bad")

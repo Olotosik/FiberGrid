@@ -1,5 +1,19 @@
 [
   {
+    "id": 19,
+    "date": "26 grudnia 2026",
+    "title": "Życie na mapie",
+    "items": [
+      "Po drogach jeżdżą auta, autobusy, ciężarówki i traktory. W nocy świecą światłami, a przed przejazdem czekają na pociąg.",
+      "Po torach jeżdżą pociągi osobowe i towarowe. Osobowe stają na stacjach.",
+      "Zimą z kominów leci dym.",
+      "Wśród nowych budów trafiają się osiedla po 4-5 domów i bloki z 12 mieszkaniami. Kabel do nich tylko w ziemi.",
+      "Nowa budowa rusza co 8-10 minut grania.",
+      "Ruch i dym możesz wyłączyć w ustawieniach.",
+      "Nowy dziennik techniczny w ustawieniach: skopiuj go i wyślij, gdy coś przycina albo nie działa."
+    ]
+  },
+  {
     "id": 18,
     "date": "26 grudnia 2026",
     "title": "Prawdziwe wsie i nowe budowy",

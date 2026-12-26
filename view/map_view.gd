@@ -4,6 +4,7 @@ extends Node2D
 const Iso := preload("res://view/iso.gd")
 const Builder := preload("res://view/chunk_builder.gd")
 const Sprites := preload("res://view/sprites.gd")
+const Traffic := preload("res://view/traffic.gd")
 const MapData := preload("res://world/map_data.gd")
 const OBJECT_ZOOM := 0.75
 const MAX_LOADED := 90
@@ -17,6 +18,10 @@ var material_map := ShaderMaterial.new()
 var _ground := Node2D.new()
 var _objects := Node2D.new()
 var _fog := Node2D.new()
+var traffic := Traffic.new()
+var _smoke := Node2D.new()
+var _smoke_mat := ShaderMaterial.new()
+var _smoke_quad := QuadMesh.new()
 var _loaded: Dictionary = {}
 var _tasks: Dictionary = {}
 var _results: Array = []
@@ -29,6 +34,8 @@ var _redo: Dictionary = {}
 var _fog_nodes: Dictionary = {}
 var _tick := 0
 var pending := 0
+## Ile dymi z kominow (zima 1).
+var smoke := 0.0
 var models: Dictionary = {}
 signal models_changed
 var _mood: Dictionary = {}
@@ -50,8 +57,15 @@ func setup(m: MapData) -> void:
 	for i in Sprites.pages.size():
 		material_map.set_shader_parameter("atlas" + (str(i) if i > 0 else ""), Sprites.pages[i][0])
 		material_map.set_shader_parameter("mask" + (str(i) if i > 0 else ""), Sprites.pages[i][1])
-	for n in [_ground, _consent, _objects, _fog]:
+	for n in [_ground, _consent, traffic, _objects, _smoke, _fog]:
 		add_child(n)
+	# Kafle z domami maja rosnacy z_index, a dym jest nad wszystkimi.
+	_smoke.z_index = 190
+	_smoke.visible = false
+	_smoke_mat.shader = preload("res://view/smoke.gdshader")
+	_smoke_quad.size = Vector2(19.0, 21.0)
+	# Wylot komina wypada w lewym dolnym rogu prostokata, bo wiatr wieje w prawo.
+	_smoke_quad.center_offset = Vector3(5.7, -10.5, 0.0)
 	_consent.draw.connect(_draw_consents)
 
 
@@ -90,6 +104,9 @@ func _exit_tree() -> void:
 ## Wywolywane co klatke z prostokatem widoku w jednostkach sceny.
 func update_view(view: Rect2, zoom: float) -> void:
 	_objects.visible = zoom >= OBJECT_ZOOM
+	_smoke.visible = smoke > 0.01 and zoom >= 1.15
+	if _smoke.visible:
+		_smoke_mat.set_shader_parameter("amount", smoke * clampf((zoom - 1.15) * 3.0, 0.0, 1.0))
 	_small_art = zoom < FULL_ART_ZOOM
 	_tick += 1
 	_collect()
@@ -138,6 +155,10 @@ func update_view(view: Rect2, zoom: float) -> void:
 			for n in _loaded[c].nodes:
 				n.queue_free()
 			_loaded.erase(c)
+
+
+func loaded_count() -> int:
+	return _loaded.size()
 
 
 func refresh(c: Vector2i) -> void:
@@ -208,7 +229,10 @@ func _collect() -> void:
 			n.modulate.a = 1.0
 		for n in old.nodes:
 			n.queue_free()
+		_drop_smoke(old)
 	_loaded[c] = now
+	if now.has_art:
+		_add_smoke(c)
 
 
 # --- obrazki kafli z domami ---
@@ -256,13 +280,53 @@ func _collect_art() -> void:
 		var e: Array = Sprites.near_entry(l.near.s[id], 0.5 if l.small else 1.0)
 		e.append(t)
 		Sprites.near["B" + id] = e
+	_add_smoke(c)
 	models_changed.emit()
+
+
+## Kominy domow z kafla jako jedna siatka. Uklad wpisu: tools/art/kominy.py.
+func _add_smoke(c: Vector2i) -> void:
+	var l: Dictionary = _loaded[c]
+	_drop_smoke(l)
+	var list: Array = []
+	for id in l.near.s:
+		var e: Array = l.near.s[id]
+		# Dzialki pod nowe domy maja obrazki od poczatku, ale dymia dopiero gotowe domy.
+		if e.size() > 10 and (int(id) < 98000000000 or map.clients.has(int(id))):
+			list.append([int(id), Iso.at(Vector2(e[7], e[8])) + Vector2(e[9], e[10])])
+	if list.is_empty():
+		return
+	var m := MultiMesh.new()
+	m.transform_format = MultiMesh.TRANSFORM_2D
+	m.use_custom_data = true
+	m.mesh = _smoke_quad
+	m.instance_count = list.size()
+	for i in list.size():
+		var id: int = list[i][0]
+		m.set_instance_transform_2d(i, Transform2D(0.0, list[i][1]))
+		m.set_instance_custom_data(i, Color(fposmod(id * 0.618034, 1.0), fposmod(id * 0.7548777, 1.0), 0.0))
+	var n := MultiMeshInstance2D.new()
+	n.multimesh = m
+	n.material = _smoke_mat
+	_smoke.add_child(n)
+	l.smoke = n
+
+
+func _drop_smoke(l: Dictionary) -> void:
+	if l.get("smoke") != null:
+		l.smoke.queue_free()
+		l.smoke = null
+
+
+func set_smoke(v: float, time := 4.0) -> void:
+	create_tween().tween_property(self, "smoke", v, time)
 
 
 func _drop_art(c: Vector2i) -> void:
 	var l: Dictionary = _loaded[c]
 	if not l.has_art:
 		return
+	_drop_smoke(l)
 	l.has_art = false
 	l.mb = 0.0
 	l.art.texture = null
@@ -292,10 +356,19 @@ func _trim_art() -> void:
 func set_mood(key: String, value: float, time := 1.2) -> void:
 	var from: float = _mood.get(key, 0.0)
 	_mood[key] = value
-	create_tween().tween_method(func(v: float) -> void: material_map.set_shader_parameter(key, v), from, value, time)
+	create_tween().tween_method(func(v: float) -> void: _set_mood(key, v), from, value, time)
+
+
+func _set_mood(key: String, v: float) -> void:
+	material_map.set_shader_parameter(key, v)
+	if key == "emergency":
+		traffic.material.set_shader_parameter(key, v)
 
 
 func set_night(v: float) -> void:
+	traffic.set_night(v)
+	_smoke_mat.set_shader_parameter("night", v)
+	_smoke_mat.set_shader_parameter("share", lerpf(0.35, 0.6, v))
 	material_map.set_shader_parameter("night", v)
 
 

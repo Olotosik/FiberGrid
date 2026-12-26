@@ -10,6 +10,8 @@ const Achievements := preload("res://core/achievements.gd")
 const SaveSystem := preload("res://core/save_system.gd")
 const MapData := preload("res://world/map_data.gd")
 const Planner := preload("res://world/route_planner.gd")
+const Traffic := preload("res://view/traffic.gd")
+const Iso := preload("res://view/iso.gd")
 
 var fails := 0
 var checks := 0
@@ -55,6 +57,7 @@ func _init() -> void:
 	test_dig_time()
 	test_new_homes()
 	test_services()
+	test_traffic()
 	test_goals()
 	test_requests()
 	test_modes()
@@ -872,7 +875,7 @@ func test_new_homes() -> void:
 	ok(s.homes.sites.is_empty(), "bez sieci nikt nie buduje")
 	s.level = 3
 	s.money = 500000.0
-	var id: int = s.homes.pick(s)
+	var id: int = s.homes.pick_kind("home", s)
 	ok(id != 0 and map.lots[id].region == 0, "działka z odblokowanego obszaru")
 	var hub: int = s.graph.add_node(B.Kind.HUB, map.lots[id].pos + Vector2(200, 0))
 	var m: int = s.graph.add_node(B.Kind.SPLIT8, map.lots[id].pos + Vector2(60, 0))
@@ -897,24 +900,104 @@ func test_new_homes() -> void:
 	ok(s.subscribers.has(id), "nowy dom podłączony")
 	s = reload(s)
 	ok(s.subscribers.has(id) and map.clients.has(id) and s.map_refund == 0.0, "nowy dom i klient zostają po wczytaniu")
+	# Osiedle i blok.
+	var est: int = s.homes.pick_kind("estate", s)
+	var blk: int = s.homes.pick_kind("block", s)
+	ok(est != 0 and map.estates[est].size() >= 4 and blk != 0, "jest miejsce na osiedle i blok")
+	ok(s.homes.begin(est, s) and s.homes.begin(blk, s), "rusza osiedle i blok")
+	ok(map.estates[est].all(func(k: int) -> bool: return map.sites.get(k, -1) == 0), "budują się wszystkie domy osiedla")
+	var ready := [0]
+	var start: float = s.time_s
+	var times: Array = []
+	while s.time_s - start < B.BLOCK_BUILD_S + 200.0:
+		s.time_s += 1.0
+		s.homes.tick(1.0, s)
+		var n: int = map.estates[est].filter(func(k: int) -> bool: return map.clients.has(k)).size()
+		if n > ready[0]:
+			ready[0] = n
+			times.append(s.time_s - start)
+	ok(times.size() == map.estates[est].size() and times[0] >= B.ESTATE_BUILD_S - 1.0, "domy osiedla kończą się po kolei %s" % str(times))
+	ok(s.requests.size() - s.open_requests() >= 4, "osiedle nie blokuje zwykłych zgłoszeń")
+	ok(map.clients[blk].kind == 1 and map.clients[blk].units == 12, "blok ma 12 mieszkań")
+	s.requests[blk] = {"plan": 0, "expires": s.time_s + 500.0, "free": false}
+	var hb: int = s.graph.nodes.keys()[0]
+	ok(s.connect_client(blk, hb, flat_route(s.graph.nodes[hb].pos, map.clients[blk].pos, B.Medium.AERIAL, true)) == 0, "blok: kabel ze słupa odrzucony")
 	# Rzadkosc: przez 20 miesiecy rusza kilka budow, a nie kilkadziesiat.
 	for i in 5:
 		s.subscribers[-i - 1] = s.subscribers[id]
-	var before: int = s.homes.sites.size()
+	var before := 3
 	for i in int(B.MONTH_S * 20):
 		s.homes.tick(1.0, s)
 		s.time_s += 1.0
-	var made: int = s.homes.sites.size() - before
-	ok(made >= 4 and made <= 7, "nowe domy są rzadkie: %d na 20 miesięcy" % made)
-	var starts: Array = s.homes.sites.values()
+	var begun := {}
+	for l in s.homes.sites:
+		begun[map.lots[l].group if map.lots[l].group != 0 else l] = s.homes.sites[l]
+	var made: int = begun.size() - before
+	ok(made >= 5 and made <= 8, "nowe domy są rzadkie: %d na 20 miesięcy" % made)
+	var starts: Array = begun.values()
 	starts.sort()
-	for i in range(2, starts.size()):
+	for i in range(4, starts.size()):
 		var gap: float = starts[i] - starts[i - 1]
-		ok(gap >= 479.0 and gap <= 601.0, "przerwa między budowami 8-10 minut: %d s" % int(gap))
+		ok(gap / B.TIME_SCALE >= 478.0 and gap / B.TIME_SCALE <= 602.0, "przerwa między budowami 8-10 minut: %d s" % int(gap / B.TIME_SCALE))
 	for l in s.homes.sites:
 		ok(map.lots[l].region in s.unlocked, "budowa tylko w odblokowanym obszarze")
 	new_sim(B.Mode.CALM)
 	ok(map.clients.size() == base and map.sites.is_empty(), "nowa gra zaczyna bez budów")
+
+
+func test_traffic() -> void:
+	seed(7)
+	var t := Traffic.new()
+	t.setup(planner)
+	ok(t.rail_len > 15000.0 and t.stations.size() == 4 and t._cross.size() > 10, "tory, stacje i przejazdy")
+	# Widok na przejazd kolejowy w Przysiekach.
+	var at := Iso.at(t.rail_at(7600.0)[0])
+	var view := Rect2(at - Vector2(280, 160), Vector2(560, 320))
+	var off := 0
+	var jumps := 0
+	var hits := 0
+	var most := 0
+	var seen := 0
+	for i in 9000:
+		if i % 1500 == 0:
+			t.start_train(i % 3000 == 0, true)
+			t.train.s = 7200.0
+			t.train.seen = [0, 1, 2, 3]
+		var was := {}
+		for c in t.cars:
+			was[c] = c.p
+		t.update(1.0 / 30.0, view, 3.0)
+		most = maxi(most, t.cars.size())
+		for c in t.cars:
+			seen += 1
+			if was.has(c) and c.p.distance_to(was[c]) > 1.1:
+				jumps += 1
+			if i % 15 == 0:
+				if planner.nearest_road(c.p, 30.0).get("dist", 99.0) > 5.0:
+					off += 1
+				if not t.train.is_empty():
+					for k in range(0, int(t.train.len), 6):
+						var s: float = t._train_pos(k)
+						if s > 0.0 and s < t.rail_len and t.rail_at(s)[0].distance_to(c.p) < 3.0:
+							hits += 1
+							break
+	ok(most >= 8, "auta jeżdżą (%d naraz)" % most)
+	ok(jumps == 0, "auta nie przeskakują (%d z %d)" % [jumps, seen])
+	ok(off < seen / 15 * 0.02, "auta trzymają się dróg (%d z %d)" % [off, seen / 15])
+	ok(hits == 0, "nikt nie wjeżdża pod pociąg (%d)" % hits)
+	t.start_train(false, false)
+	var stops := 0
+	var held := false
+	var time := 0.0
+	while not t.train.is_empty() and time < 3000.0:
+		t._tick_train(0.1)
+		time += 0.1
+		if not t.train.is_empty():
+			if t.train.hold > 0.0 and not held:
+				stops += 1
+			held = t.train.hold > 0.0
+	ok(stops == 4 and time < 1500.0, "osobowy staje na 4 stacjach i kończy bieg (%d, %d s)" % [stops, int(time)])
+	t.free()
 
 
 func test_goals() -> void:

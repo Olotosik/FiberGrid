@@ -69,3 +69,10 @@ Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie 
 - `data/map/lots.bin` (z `tools/lots.py`) to wybrane puste działki. Nie wolno usuwać z niego wpisów, bo korzystają z nich zapisy graczy.
 - Obrazek domu ma numer działki, fundamenty numer + 1, mury numer + 2.
 - Do domu z polem `lot` wchodzi tylko kabel w ziemi: pilnują tego `simulation.buried_only()` i `game._variants()`.
+
+## Życie na mapie, osiedla i bloki (id 19)
+
+- `view/traffic.gd`: auta i pociąg, sam wygląd. Obrazki: `tools/art/pojazdy.py` (`ruch.png`, `ruch.json`). Tory, stacje i przejazdy: `tools/rail.py` (`rail.bin`). Po zmianie `roads.bin` trzeba uruchomić `rail.py` jeszcze raz, bo przejazdy trzymają numery dróg.
+- Dym: `view/smoke.gdshader`, położenie kominów dopisuje `tools/art/kominy.py`. Uruchamiać po każdym `pack_near.py`.
+- Osiedla i bloki to wpisy w `lots.bin` z polami `rodzaj` i `grupa`. Szanse i czasy: `HOME_*`, `ESTATE_*`, `BLOCK_*` w `balance.gd`, podane w prawdziwych sekundach przy prędkości 1x.
+- Wyłącznik: `config.life`.

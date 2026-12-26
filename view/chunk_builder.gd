@@ -55,7 +55,7 @@ func _add_sites(d: Dictionary, sites: Array) -> void:
 	for s in sites:
 		var done: bool = s[1] == 2
 		# Obrazki etapow maja numery id + 1 (fundamenty) i id + 2 (mury).
-		d.b.append([s[0] if done else s[0] + 1 + s[1], 0, 1 if s[1] > 0 else 0, [], s[3], s[2]])
+		d.b.append([s[0] if done else s[0] + 1 + s[1], s[6], (4 if s[6] == 1 else 1) if s[1] > 0 else 0, [], s[3], s[2]])
 		if not d.has("v"):
 			d.v = []
 		d.v.append([1 if done else 2] + s[4])

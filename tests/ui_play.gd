@@ -831,7 +831,7 @@ func new_home() -> void:
 	var id := 0
 	var best := INF
 	for k in g.map.lots:
-		if not g.map.lots[k].region in g.sim.unlocked or g.sim.homes.in_use(k, g.sim):
+		if g.map.lots[k].group != 0 or g.map.lots[k].kind != 0 or not g.map.lots[k].region in g.sim.unlocked or g.sim.homes.in_use(k, g.sim):
 			continue
 		for n in g.sim.graph.nodes.values():
 			if B.SPLIT_PORTS.has(int(n.kind)) and n.online and n.pos.distance_to(g.map.lots[k].pos) < best:
@@ -872,4 +872,46 @@ func new_home() -> void:
 	var vs: Array = g._variants(g.sim.graph.nodes[m].pos, at, true, [], [])
 	ok(not vs.is_empty() and vs.all(func(v: Dictionary) -> bool: return v.medium == B.Medium.BURIED), "tylko warianty w ziemi")
 	g.cancel_tool()
+	g.dialogs.close()
+	# Osiedle i blok obok siebie w czasie.
+	for want in ["estate", "block"]:
+		var k: int = g.sim.homes.pick_kind(want, g.sim)
+		ok(k != 0 and g.sim.homes.begin(k, g.sim), "rusza " + want)
+		var spot: Vector2 = g.map.lots[k].pos
+		if want == "estate":
+			var all: Array = g.map.estates[k]
+			spot = (g.map.lots[all[0]].pos + g.map.lots[all[all.size() - 1]].pos) * 0.5
+			for i in all.size():
+				g.sim.homes.sites[all[i]] = g.sim.time_s - g.sim.homes.build_s(all[i]) * (1.0 if i < 2 else 0.6 if i < 4 else 0.1)
+		else:
+			g.sim.homes.sites[k] = g.sim.time_s - g.sim.homes.build_s(k)
+		await sim_run(1.0)
+		g.fly_to(spot, 4.2)
+		await settle()
+		await wait(50)
+		await shot("85_osiedle" if want == "estate" else "86_blok")
+		ok(g.sim.requests.has(k), "zgłoszenie z nowej budowy: " + want)
+	g.open_request(g.map.sites.keys().filter(func(i: int) -> bool: return g.map.lots[i].kind == 1)[0])
+	await wait(12)
+	ok(g.dialogs.is_open(), "karta nowego bloku")
+	await shot("87_blok_karta")
+	g.cancel_tool()
+	g.dialogs.close()
+	g.view.traffic.start_train(false, true)
+	g.view.traffic.train.s = 3500.0
+	g.fly_to(g.view.traffic.rail_at(3600.0)[0], 3.5)
+	await settle()
+	await shot("88_pociag")
+	g.set_option("life", false)
+	await wait(40)
+	ok(not g.view.traffic.visible, "wyłącznik ruchu działa")
+	g.set_option("life", true)
+	g.dialogs.settings()
+	await wait(10)
+	await shot("89_ustawienia")
+	push_error("próbny błąd do dziennika")
+	await press("Kopiuj dziennik")
+	var log: String = g.diary.export_text()
+	ok(log.contains("start, wersja") and log.contains("kl/s") and log.contains("próbny błąd"), "dziennik zawiera płynność i błędy (%d znaków)" % log.length())
+	print(log.left(1500))
 	g.dialogs.close()

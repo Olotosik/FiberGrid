@@ -261,7 +261,7 @@ func _draw_requests(screen: Rect2) -> void:
 		badge(p, "wifi", r, S.AMBER if left > 0.25 else Color("f07b3a"), S.NAVY)
 		draw_arc(p, r + 1.0, -PI / 2, -PI / 2 + TAU * left, 28, S.NAVY, 3.0, true)
 		if zoom > 3.3:
-			plate(p + Vector2(0, -r - 16), B.PLANS[sim.requests[id].plan].name, 16, Color(S.NAVY, 0.92), S.TEXT)
+			plate(p + Vector2(0, -r - 16), "Blok, %d mieszkań" % c.units if c.kind == 1 else B.PLANS[sim.requests[id].plan].name, 16, Color(S.NAVY, 0.92), S.TEXT)
 	if zoom > 0.9:
 		for id in map.sites:
 			if map.sites[id] < 2:

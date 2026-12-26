@@ -29,6 +29,8 @@ var approx_poles: Dictionary = {}
 var own_poles := PackedVector2Array()
 ## Puste dzialki pod nowe domy: id -> {pos, parcel, region, color, poly, drive (dm), radius}.
 var lots: Dictionary = {}
+## Osiedla: numer -> dzialki budowane razem.
+var estates: Dictionary = {}
 ## Trwajace i skonczone budowy: id dzialki -> etap (0 fundamenty, 1 mury, 2 dom). Ustawia je symulacja.
 var sites: Dictionary = {}
 ## Kafel -> {b: obrysy budynkow, w: woda, l: [linia, polowa szerokosci]}, czyli miejsca, gdzie slup nie stanie.
@@ -94,7 +96,14 @@ func load_all() -> bool:
 		for v in poly:
 			far = maxf(far, v.distance_to(at))
 		lots[int(q[0])] = {"pos": at, "parcel": str(q[3]), "region": int(q[4]), "color": int(q[5]),
-			"raw": q[6], "poly": poly, "drive": q[7], "radius": far}
+			"raw": q[6], "poly": poly, "drive": q[7], "radius": far, "kind": int(q[8]) if q.size() > 8 else 0,
+			"group": int(q[9]) if q.size() > 9 else 0, "order": 0}
+		var g: int = lots[int(q[0])].group
+		if g != 0:
+			if not estates.has(g):
+				estates[g] = []
+			lots[int(q[0])].order = estates[g].size()
+			estates[g].append(int(q[0]))
 	for p in pois:
 		if not Contracts.PLACES.has(p.name):
 			continue
@@ -120,7 +129,7 @@ func set_site(id: int, stage: int) -> void:
 	if stage < 2 or clients.has(id):
 		return
 	var l: Dictionary = lots[id]
-	clients[id] = {"id": id, "pos": l.pos, "kind": 0, "units": 1, "region": l.region, "parcel": l.parcel, "lot": true}
+	clients[id] = {"id": id, "pos": l.pos, "kind": l.kind, "units": 12 if l.kind == 1 else 1, "region": l.region, "parcel": l.parcel, "lot": true}
 	var key := Vector2i(l.pos / CELL)
 	if not _cells.has(key):
 		_cells[key] = []
@@ -146,13 +155,13 @@ func site_at(pos: Vector2, dist: float) -> int:
 	return 0
 
 
-## Budowy na kaflu dla rysowania: [id, etap, kolor dachu, obrys dm, podjazd dm, dzialka].
+## Budowy na kaflu dla rysowania: [id, etap, kolor dachu, obrys dm, podjazd dm, dzialka, rodzaj].
 func sites_in_chunk(c: Vector2i) -> Array:
 	var out: Array = []
 	for id in sites:
 		var l: Dictionary = lots[id]
 		if Vector2i(l.pos / chunk_m) == c:
-			out.append([id, sites[id], l.color, l.raw, l.drive, l.parcel])
+			out.append([id, sites[id], l.color, l.raw, l.drive, l.parcel, l.kind])
 	return out
 
 

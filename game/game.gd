@@ -3,6 +3,7 @@ extends Node2D
 
 const B := preload("res://core/balance.gd")
 const Simulation := preload("res://core/simulation.gd")
+const Diary := preload("res://game/diary.gd")
 const SaveSystem := preload("res://core/save_system.gd")
 const MapData := preload("res://world/map_data.gd")
 const Planner := preload("res://world/route_planner.gd")
@@ -24,9 +25,10 @@ const KIND_OF_TOOL := {"hub": 0, "pop": 1, "mufa": 2}
 const ROAD_HALF := [4.5, 4.0, 3.5, 2.8, 1.8, 1.3, 1.6]
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 
-var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0, "night": true}
+var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0, "night": true, "life": true}
 var sim := Simulation.new()
 var save := SaveSystem.new()
+var diary := Diary.new()
 var map: MapData
 var planner: Planner
 var view: MapView
@@ -61,6 +63,7 @@ var _rain := AudioStreamPlayer.new()
 
 func _ready() -> void:
 	_load_config()
+	diary.start(version_text())
 	map = MapData.new()
 	planner = Planner.new(map)
 	if not map.load_all() or not planner.load_all():
@@ -75,6 +78,8 @@ func _ready() -> void:
 	view = MapView.new()
 	add_child(view)
 	view.setup(map)
+	view.traffic.setup(planner)
+	view.traffic.enabled = config.life
 	add_child(camera)
 	camera.make_current()
 	camera.position = Iso.at(map.regions[0].center)
@@ -304,6 +309,24 @@ func new_game() -> void:
 	get_tree().change_scene_to_file("res://game/game.tscn")
 
 
+func _exit_tree() -> void:
+	diary.stop()
+
+
+func copy_diary() -> void:
+	DisplayServer.clipboard_set(diary.export_text())
+	play("coin")
+	hud.toast("Dziennik skopiowany. Wklej go na czacie.", "good")
+
+
+## Co widac na mapie, do dziennika.
+func _diary_info() -> String:
+	var at := Iso.to_world(camera.position)
+	var r := map.region_at(at)
+	return "%s (%d, %d), przybliżenie %.1f, kafli %d, aut %d, klientów %d, noc %.1f, prędkość %d%s" % [map.regions[r].name if r >= 0 else "poza obszarem", int(at.x), int(at.y), camera.zoom.x,
+		view.loaded_count(), view.traffic.cars.size(), sim.subscribers.size(), _night, int(speed), ", okno " + dialogs.kind if dialogs.kind != "" else ""]
+
+
 func copy_save() -> void:
 	save_now()
 	var code := save.export_code()
@@ -342,8 +365,12 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
 			save_now()
+			diary.add("koniec" if what == NOTIFICATION_WM_CLOSE_REQUEST else "w tle")
+			diary.flush()
 			if what == NOTIFICATION_WM_CLOSE_REQUEST:
 				get_tree().quit()
+		NOTIFICATION_APPLICATION_RESUMED:
+			diary.resume()
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			if tool != "":
 				cancel_tool()
@@ -351,6 +378,8 @@ func _notification(what: int) -> void:
 				dialogs.close()
 			else:
 				save_now()
+				diary.add("koniec")
+				diary.flush()
 				get_tree().quit()
 
 
@@ -365,6 +394,9 @@ func _load_config() -> void:
 
 func set_option(key: String, value: Variant) -> void:
 	config[key] = value
+	if key == "life" and view != null:
+		view.traffic.enabled = value
+		view.set_smoke(1.0 if value and sim.season() == 3 else 0.0, 0.6)
 	Engine.max_fps = config.fps
 	_rain.stream_paused = not config.sound
 	var c := ConfigFile.new()
@@ -407,6 +439,7 @@ func play(n: String) -> void:
 func _apply_season(time: float) -> void:
 	view.set_mood("snow", 1.0 if sim.season() == 3 else 0.0, time)
 	view.set_mood("autumn", 0.75 if sim.season() == 2 else 0.0, time)
+	view.set_smoke(1.0 if sim.season() == 3 and config.life else 0.0, time)
 
 
 func _apply_weather(w: String) -> void:
@@ -431,9 +464,11 @@ func set_speed(v: float) -> void:
 func _process(delta: float) -> void:
 	if view == null:
 		return
+	diary.frame(delta, config.fps, _diary_info)
 	_move_camera(delta)
 	var size := get_viewport_rect().size / camera.zoom.x
 	view.update_view(Rect2(camera.position - size * 0.5, size), camera.zoom.x)
+	view.traffic.update(minf(delta, 0.1) * minf(speed, 2.0) if playing else minf(delta, 0.1), Rect2(camera.position - size * 0.5, size), camera.zoom.x)
 	markers.cam_pos = camera.position
 	markers.zoom = camera.zoom.x
 	if not playing:
@@ -1106,8 +1141,8 @@ func open_request(id: int, turn := 0) -> void:
 	show_route({
 		"title": "Podłącz do " + node.name, "icon": "wifi", "index": _cheapest(best.vs), "variants": best.vs, "own": best.own, "drop": true,
 		"a": node.pos, "b": c.pos,
-		"note": "Blok, %d mieszkań. W piwnicy stanie szafa serwerowa za %s, a mieszkania podłączysz potem po kolei." % [
-			c.units, B.money_text(B.CABINET_COST[0])] if c.kind == 1 else "Działka %s, pakiet %s, %s / mies.%s" % [str(c.parcel).get_slice(".", 2), plan.name,
+		"note": "Blok, %d mieszkań. W piwnicy stanie szafa serwerowa za %s, a mieszkania podłączysz potem po kolei.%s" % [
+			c.units, B.money_text(B.CABINET_COST[0]), " Nowy blok: kabel tylko w ziemi." if c.has("lot") else ""] if c.kind == 1 else "Działka %s, pakiet %s, %s / mies.%s" % [str(c.parcel).get_slice(".", 2), plan.name,
 			B.money_text(sim.price_of(fake)) + (" (cennik + 23% VAT)" if c.kind in B.VAT_KINDS else ""), (" Pierwsze %d mies. za darmo." % B.FREE_MONTHS if sim.requests[id].free else "") + (" Nowy dom: przyłącze tylko w ziemi." if c.has("lot") else "")],
 		"hint": "Bliżej jest %s, ale %s." % [found.skipped[0].node.name, found.skipped[0].why] if turn == 0 and not found.skipped.is_empty() else "",
 		"margin": func(l: float) -> float: return sim.graph.predict_margin(node.id, l),

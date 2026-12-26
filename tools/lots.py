@@ -2,7 +2,8 @@
 """Szuka pustych dzialek, na ktorych w grze moga stanac nowe domy.
 
 Uzycie: lots.py <kafle mapy> <data/map/lots.bin> <domy do renderu.json>
-Wynik (JSON gzip): [[id, x dm, y dm, dzialka, region, kolor dachu, [obrys dm], [podjazd dm]]...].
+Wynik (JSON gzip): [[id, x dm, y dm, dzialka, region, kolor dachu, [obrys dm], [podjazd dm], rodzaj, grupa]...].
+Rodzaj: 0 dom, 1 blok. Grupa: 0 albo numer osiedla (domy z ta sama grupa buduja sie razem).
 Kazda dzialka ma trzy obrazki: id (gotowy dom), id+1 (fundamenty), id+2 (mury). Numer wynika z polozenia,
 a dzialki z poprzedniego pliku zostaja na swoich miejscach, zeby zapisy graczy pasowaly.
 """
@@ -89,5 +90,69 @@ for reg, L in enumerate(found):
         ex = max(max(abs(q[0])+q[2], abs(q[1])+q[3]) for q in dom)+2.6
         for e in (1, 2): D[str(i+e)] = {**base, "miejsce": "budowa%d" % (e-1), "dom": dom, "nr": i % 997, "h": 8, "parts": [[0, 0, ex, ex, "flat", [1], 0]]}
     print(W["regions"][reg]["name"], "kandydatow", free, "wybranych", n)
+# --- osiedla (4-5 takich samych domow przy drodze) i bloki ---
+ESTATES, BLOCKS = 6, {0: 3, 5: 4, 6: 3, 7: 4, 8: 4}
+PT_ = list(PAR.items()); PP = STRtree([p for _, p in PT_])
+ESTATE_HOUSES = [0, 1, 2, 5]
+BLOCK = [[0, 0, 12.0, 5.6, "flat", [11.6], 0]]
+prep_reg = [q.buffer(-6) for q in REG]
+
+
+def parcel_of(p):
+    for i in PP.query(p, "within"):
+        if PT_[i][1].area > 300: return PT_[i][0]
+    return None
+
+
+def free_spot(g, gap):
+    return not (len(BT.query(g, "dwithin", 6)) or len(WT.query(g, "intersects")) or len(PT.query(g, "dwithin", 4)) or len(YT.query(g.buffer(1), "intersects")) or len(RT.query(g, "dwithin", 6))
+                or len(TT.query(g.buffer(2), "contains")) > 3 or any(g.distance(q) < gap for q in keep))
+
+
+def put(o, ang, dom, line, w=1.7):
+    foot = unary_union([box(q[0]-q[2], q[1]-q[3], q[0]+q[2], q[1]+q[3]) for q in dom]); g = translate(rotate(foot, math.degrees(ang), origin=(0, 0)), o.x, o.y)
+    way = LineString([o, line.interpolate(line.project(o))]).buffer(w, cap_style=2).difference(g); way = way if way.geom_type == "Polygon" else max(way.geoms, key=lambda q: q.area)
+    return g, way
+
+
+def emit(o, ang, g, way, pid, reg, col, dom, kind, floors, group):
+    i = 98000000000+int(o.x/2)*100000+int(o.y/2)*10; group = i if group < 0 else group
+    out.append([i, round(o.x*10), round(o.y*10), pid, reg, col, [round(v*10) for p in list(g.simplify(.05).exterior.coords)[:-1] for v in p], [round(v*10) for p in list(way.exterior.coords)[:-1] for v in p], kind, group])
+    base = {"o": [round(o.x, 2), round(o.y, 2)], "a": round(ang, 4), "kind": kind, "floors": floors, "extra": [], "n": 0, "dorm": 0, "e": 0, "r": reg, "kafel": "%d_%d" % (o.x//CH, o.y//CH)}
+    D[str(i)] = {**base, "h": max(q[5][0] for q in dom), "parts": dom}; ex = max(max(abs(q[0])+q[2], abs(q[1])+q[3]) for q in dom)+2.6
+    for e in (1, 2): D[str(i+e)] = {**base, "miejsce": "budowa%d" % (e-1), "dom": dom, "nr": i % 997, "h": 8 if kind == 0 else 13, "parts": [[0, 0, ex, ex, "flat", [1], 0]]}
+    return i
+
+
+if not any(len(q) > 9 and (q[8] or q[9]) for q in out):
+    out = [q if len(q) > 9 else q+[0, 0] for q in out]; rnd = random.Random(77); keep = [Point(q[1]/10, q[2]/10).buffer(14) for q in out]
+    segs = [(r[0], r[1]) for r in R if r[0] <= 4 and r[1].length > 40]; rnd.shuffle(segs); have, blocks = [0]*len(REG), [0]*len(REG)
+    for cls, line in segs:
+        reg = next((i for i, q in enumerate(prep_reg) if q.contains(line.centroid)), -1)
+        if reg < 0: continue
+        for side in (1, -1):
+            for t in range(3):
+                s0 = rnd.uniform(0, line.length); a, z = line.interpolate(max(0, s0-6)), line.interpolate(min(line.length, s0+6)); L = a.distance(z)
+                if L < 4: continue
+                dx, dy = (z.x-a.x)/L, (z.y-a.y)/L; nx, ny = -dy*side, dx*side; c = line.interpolate(s0); half = RW[cls]/2; ang = math.atan2(dy, dx)
+                if nx*-math.sin(ang)+ny*math.cos(ang) > 0: ang += math.pi    # przod (+y) do drogi
+                if blocks[reg] < BLOCKS.get(reg, 0) and t == 0:
+                    o = Point(c.x+nx*(half+17), c.y+ny*(half+17)); g, way = put(o, ang, BLOCK, line, 2.6); pid = parcel_of(o)
+                    if pid and REG[reg].contains(g) and len(BT.query(o, "dwithin", 70)) > 4 and free_spot(g.buffer(4), 26) and parcel_of(g.centroid) and not len(PT.query(way, "intersects")) and all(o.distance(Point(q[1]/10, q[2]/10)) > 300 for q in out if q[8]):
+                        emit(o, ang, g, way, pid, reg, 0x7a8087, BLOCK, 1, 4, 0); keep.append(g); blocks[reg] += 1; continue
+                if have[reg] >= ESTATES: continue
+                n = rnd.choice((4, 5, 5)); k = rnd.choice(ESTATE_HOUSES); wd = max(abs(q[0])+q[2] for q in DESIGNS[k])*2+7.5; H = []
+                for j in range(n):
+                    u = (j-(n-1)/2)*wd; o = Point(c.x+dx*u+nx*(half+15), c.y+dy*u+ny*(half+15)); m = line.interpolate(line.project(o)); far = o.distance(m)
+                    if not half+10 < far < half+24: break
+                    dom = DESIGNS[k] if j % 2 == 0 else [[-q[0], *q[1:]] for q in DESIGNS[k]]
+                    g, way = put(o, ang, dom, line); pid = parcel_of(o)
+                    if not pid or not REG[reg].contains(g) or not free_spot(g, 22) or len(PT.query(way, "intersects")): break
+                    H.append((o, g, way, pid, dom))
+                if len(H) < n or not any(B[i][0] == 0 for i in BT.query(c, "dwithin", 140)): continue
+                col = rnd.choice(COLORS); grp = -1
+                for o, g, way, pid, dom in H: i = emit(o, ang, g, way, pid, reg, col, dom, 0, 1, grp); grp = i if grp < 0 else grp
+                keep += [h[1] for h in H]; have[reg] += 1
+    print("osiedla", have, "bloki", blocks)
 open(OUT, "wb").write(gzip.compress(json.dumps(out, separators=(",", ":")).encode(), 9, mtime=0)); json.dump(D, open(HOUSES, "w"))
 print("razem", len(out))

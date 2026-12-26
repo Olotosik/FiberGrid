@@ -684,7 +684,8 @@ func cable(id: int, ask := false) -> void:
 ## Budowa nowego domu.
 func site(id: int) -> void:
 	var lot: Dictionary = sim.world.lots[id]
-	_open("site", "Budowa domu", "shovel")
+	var block: bool = lot.kind == 1
+	_open("site", "Budowa bloku" if block else ("Budowa osiedla" if lot.group != 0 else "Budowa domu"), "shovel")
 	_line("Działka", str(lot.parcel).get_slice(".", 2))
 	var state := _line("Etap", "")
 	var left := _line("Gotowy za", "")
@@ -692,10 +693,16 @@ func site(id: int) -> void:
 		if sim.world.clients.has(id):
 			close()
 			return
-		state.text = Homes.STAGE_NAME[sim.homes.stage(id, sim.time_s)]
+		state.text = "Mury" if block and sim.homes.stage(id, sim.time_s) == 1 else Homes.STAGE_NAME[sim.homes.stage(id, sim.time_s)]
 		left.text = S.time_text(sim.homes.left_s(id, sim.time_s))
 	_live.call()
-	_body.add_child(S.wrap("Gdy dom będzie gotowy, właściciel zgłosi się po internet. Do nowych domów kabel można poprowadzić tylko w ziemi, więc przyda się mufa w pobliżu.", 20))
+	if lot.group != 0:
+		_line("Domów w osiedlu", str(sim.world.estates[lot.group].size()))
+	elif block:
+		_line("Mieszkań", "12")
+	_body.add_child(S.wrap("Do gotowego bloku doprowadzisz jeden kabel w ziemi, a mieszkania podłączysz po kolei." if block else
+		"Domy będą gotowe po kolei i każdy właściciel zgłosi się osobno. Kabel tylko w ziemi, więc przygotuj w pobliżu mufę z wolnymi portami." if lot.group != 0 else
+		"Gdy dom będzie gotowy, właściciel zgłosi się po internet. Do nowych domów kabel można poprowadzić tylko w ziemi, więc przyda się mufa w pobliżu.", 20))
 	if sim.world.region_at(lot.pos) in sim.unlocked:
 		_footer([S.button("Zamknij", close, 68), _primary("Zawieś mufę w pobliżu", func() -> void: game.place_near(lot.pos))])
 
@@ -834,10 +841,13 @@ func no_splitter(id: int, skipped := []) -> void:
 	var c: Dictionary = sim.world.clients[id]
 	_open("request", "Nowe zgłoszenie", "wifi")
 	_line("Działka", str(c.parcel).get_slice(".", 2))
-	_line("Pakiet", B.PLANS[sim.requests[id].plan].name)
-	_body.add_child(S.wrap("W zasięgu %d m nie ma mufy z wolnym portem i sygnałem. Zawieś ją na słupie obok tego domu." % int(B.MAX_DROP_M)))
+	if c.kind == 1:
+		_line("Mieszkań w bloku", str(c.units))
+	else:
+		_line("Pakiet", B.PLANS[sim.requests[id].plan].name)
+	_body.add_child(S.wrap("W zasięgu %d m nie ma mufy z wolnym portem i sygnałem. Zawieś ją na słupie obok." % int(B.MAX_DROP_M)))
 	if c.has("lot"):
-		_body.add_child(S.wrap("To nowy dom: przyłącze będzie tylko w ziemi.", 20, S.AMBER))
+		_body.add_child(S.wrap("To nowy budynek: przyłącze będzie tylko w ziemi.", 20, S.AMBER))
 	for s in skipped.slice(0, 3):
 		_line(s.node.name + ", %d m" % int(s.d), s.why, S.AMBER)
 	if not game.free_source_exists():
@@ -1381,7 +1391,10 @@ func settings() -> void:
 	_toggle("Dźwięk", ["Włączony", "Wyłączony"], 0 if c.sound else 1, func(i: int) -> void: game.set_option("sound", i == 0))
 	_toggle("Wibracja przy awarii", ["Włączona", "Wyłączona"], 0 if c.vibration else 1, func(i: int) -> void: game.set_option("vibration", i == 0))
 	_toggle("Noc na mapie", ["Włączona", "Wyłączona"], 0 if c.night else 1, func(i: int) -> void: game.set_option("night", i == 0))
+	_toggle("Auta, pociąg i dym", ["Włączone", "Wyłączone"], 0 if c.life else 1, func(i: int) -> void: game.set_option("life", i == 0))
 	_line("Wersja gry", game.version_text())
+	var log_row := S.row([S.wrap("Dziennik techniczny: płynność, pamięć i błędy. Pomaga poprawiać grę, nic nie wysyła się samo.", 18), S.button("Kopiuj dziennik", game.copy_diary, 56)], 12)
+	_body.add_child(log_row)
 	_body.add_child(S.wrap("Mapa: %s. Dane uproszczone. Właściciele działek, decyzje i firmy w grze są zmyślone." % sim.world.attribution, 18))
 	_footer([S.button("Nowa gra", confirm_new, 64), S.button("Przenieś zapis", transfer, 64), S.button("Co nowego?", func() -> void: news(game.changelog()), 64), _primary("Gotowe", close)])
 

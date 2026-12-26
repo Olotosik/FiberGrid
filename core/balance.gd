@@ -88,10 +88,16 @@ const REQUEST_NEAR_SHARE := 0.8
 const REQUEST_LIFETIME_S := 420.0
 
 # --- budowy nowych domow ---
-const HOME_FIRST_S := 480.0
-## Nowa budowa rusza co 8-10 minut grania.
-const HOME_EVERY_S := 540.0
-const HOME_BUILD_S := 360.0
+const HOME_FIRST_S := 480.0 * TIME_SCALE
+## Prawdziwe sekundy przy predkosci 1x: nowa budowa rusza co 8-10 minut grania.
+const HOME_EVERY_S := 540.0 * TIME_SCALE
+const HOME_BUILD_S := 360.0 * TIME_SCALE
+## Osiedle: kolejne domy koncza sie co ESTATE_STEP_S.
+const ESTATE_BUILD_S := 600.0 * TIME_SCALE
+const ESTATE_STEP_S := 45.0 * TIME_SCALE
+const BLOCK_BUILD_S := 720.0 * TIME_SCALE
+const ESTATE_CHANCE := 0.25
+const BLOCK_CHANCE := 0.125
 const HOME_MIN_CLIENTS := 4
 const HOME_NEAR_M := 500.0
 
