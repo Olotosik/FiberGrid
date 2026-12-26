@@ -47,7 +47,7 @@ class J(Sak):
 
     def plaski(s, x0, y0, x1, y1, h, w, att=.5):
         s.box(x0, y0, x1, y1, 0, h, w); s.box(x0+.35, y0+.35, x1-.35, y1-.35, h-.02, h+.06, s.papa)
-        for a in ((x0, y0, x1, y0+.35), (x0, y1-.35, x1, y1), (x0, y0, x0+.35, y1), (x1-.35, y0, x1, y1)): s.box(*a, h, h+att, w)
+        for a in ((x0, y0, x1, y0+.35), (x0, y1-.35, x1, y1), (x0, y0+.35, x0+.35, y1-.35), (x1-.35, y0+.35, x1, y1-.35)): s.box(*a, h, h+att, w)
 
     def lukarna(s, side, c, u, z, w, h, gl, sc, da):
         """Lukarna ze szczytem na polaci; c: plaszczyzna okna, gl: glebokosc."""

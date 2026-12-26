@@ -18,10 +18,17 @@ static var pages: Array = []
 static var real: Dictionary = {}
 
 
+## Drzewa w czterech porach roku (tools/art/probka/pack_drzewa.py): {size, s}.
+static var trees: Dictionary = {}
+const SEASONS := ["wiosna", "lato", "jesien", "zima"]
+
+
 ## Wywolac raz z watku glownego, zanim ruszy budowanie kafli.
 static func load_table() -> void:
 	if not table.is_empty():
 		return
+	if FileAccess.file_exists("res://data/art/drzewa.json"):
+		trees = JSON.parse_string(FileAccess.get_file_as_string("res://data/art/drzewa.json"))
 	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/art/atlas.json"))
 	pages = [[ATLAS, MASK, Vector2(d.size[0], d.size[1])]]
 	var t := {}
@@ -52,6 +59,8 @@ static func _load_real(t: Dictionary) -> void:
 ## nazwa -> [wycinek, przesuniecie, rozmiar, tekstura].
 static var near: Dictionary = {}
 const NEAR_PATH := "res://data/art/near/%d_%d.bin"
+## Zima: ten sam uklad, ale ze sniegiem.
+const NEAR_WINTER := "res://data/art/near/%d_%dz.bin"
 
 
 ## Tabela domow kafla bez wczytywania obrazu: {size, s} albo {}.
@@ -64,8 +73,11 @@ static func read_near(c: Vector2i) -> Dictionary:
 
 
 ## Obraz kafla. Wolac z watku pobocznego, bo rozpakowanie trwa.
-static func read_near_image(c: Vector2i, small: bool) -> Image:
-	var f := FileAccess.open(NEAR_PATH % [c.x, c.y], FileAccess.READ)
+static func read_near_image(c: Vector2i, small: bool, winter: bool) -> Image:
+	var path := NEAR_WINTER % [c.x, c.y]
+	if not winter or not FileAccess.file_exists(path):
+		path = NEAR_PATH % [c.x, c.y]
+	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return null
 	f.seek(4 + f.get_32())

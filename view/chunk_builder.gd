@@ -35,6 +35,8 @@ var models: Dictionary = {}
 var _origin := Vector2.ZERO
 ## Domy z obrazka tego kafla: {size, s: {numer: wycinek}}.
 var _near: Dictionary = {}
+## Odcinki rzek i potokow kafla, zeby posadzic przy nich wierzby.
+var _streams: Array = []
 
 
 ## sites: budowy nowych domow na tym kaflu (MapData.sites_in_chunk).
@@ -346,6 +348,10 @@ func _dashes(p: PackedVector2Array, col: Color, half: float, on: float, off: flo
 
 
 func _objects(d: Dictionary) -> void:
+	for w in d.w:
+		var bank := MapData.to_points(w[1])
+		for i in range(1, bank.size()):
+			_streams.append([bank[i - 1], bank[i]])
 	var items: Array = []
 	for b in d.b:
 		var pts := MapData.to_points(b[4])
@@ -563,12 +569,54 @@ func _gable(r: PackedVector2Array, hw: float, wall: Color, roof: Color, kind: in
 		tri(t + Vector2(-2.1, -9), t + Vector2(2.1, -9), t + Vector2(0, -19), Color("4a5560"), Vector2(0.6, 0))
 
 
+## Gatunek zalezy od miejsca: nad woda wierzby, male to krzewy, reszta wedlug skupisk po kilkadziesiat metrow.
+func _new_tree(p: Vector2, type: int, s: float) -> void:
+	var h := absi(hash(Vector2i(p * 10.0)))
+	var name := ""
+	var k := s
+	if type == 1:
+		name = ["swierk", "sosna", "swierk"][h % 3]
+		k = s * 0.95
+	elif type == 2:
+		name = "jablon"
+		k = s * 1.15
+	elif s < 0.7:
+		name = ["krzew", "krzew", "kwiat", "tuja"][h % 4]
+		k = s * 1.7
+	else:
+		var grove := absi(hash(Vector2i((p / 45.0).floor())))
+		name = ["lipa", "klon", "brzoza", "lipa", "klon", "brzoza", "swierk", "topola"][(grove if h % 5 < 3 else h / 7) % 8]
+		k = s * 1.02
+		for w in _streams:
+			if Geometry2D.get_closest_point_to_segment(p, w[0], w[1]).distance_squared_to(p) < 64.0:
+				name = "wierzba" if h % 3 else "krzew"
+				k = s * (1.1 if h % 3 else 1.5)
+				break
+	name += "_%d" % (h / 11 % 2)
+	if not Sprites.trees.s.has(name):
+		return
+	var v: Array = Sprites.trees.s[name]
+	var size := Vector2(Sprites.trees.size[0], Sprites.trees.size[1])
+	var at: Vector2 = Iso.at(p) + Vector2(v[4], v[5]) * k - _origin
+	var e: Vector2 = at + Vector2(v[2], v[3]) / float(v[6]) * k
+	var u := Vector2(v[0], v[1]) / size + Vector2(20, 0)
+	var t := Vector2(v[0] + v[2], v[1] + v[3]) / size + Vector2(20, 0)
+	verts.append_array([at, Vector2(e.x, at.y), e, at, e, Vector2(at.x, e.y)])
+	uvs.append_array([u, Vector2(t.x, u.y), t, u, t, Vector2(u.x, t.y)])
+	var g := 0.92 + 0.12 * float(h % 101) / 100.0
+	for i in 6:
+		cols.append(Color(g * 1.32, g * 1.22, g * 0.98, 1.0))
+
+
 func _tree(p: Vector2, type: int) -> void:
 	var h := fposmod(p.x * 7.13 + p.y * 3.7, 1.0)
 	var s := 0.8 + 0.5 * h
 	if type >= 10:
 		s = clampf(int(type / 10) * 0.1, 0.55, 1.5)
 		type = type % 10
+	if not Sprites.trees.is_empty():
+		_new_tree(p, type, s)
+		return
 	var pick := int(h * 97.0)
 	var tint := Color(0.86, 0.9, 0.8).lerp(Color(1.0, 0.97, 0.86), h)
 	if type == 1:

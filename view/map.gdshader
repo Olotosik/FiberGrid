@@ -14,6 +14,10 @@ uniform sampler2D atlas2 : source_color, filter_linear_mipmap;
 uniform sampler2D mask2 : filter_linear_mipmap;
 uniform sampler2D atlas3 : source_color, filter_linear_mipmap;
 uniform sampler2D mask3 : filter_linear_mipmap;
+// Drzewa: dwie pory roku o tym samym ukladzie, plynnie zamieniane.
+uniform sampler2D trees_a : source_color, filter_linear_mipmap;
+uniform sampler2D trees_b : source_color, filter_linear_mipmap;
+uniform float trees_mix = 0.0;
 varying vec4 data;
 
 const vec3 WALLS[8] = vec3[8](
@@ -38,7 +42,14 @@ void fragment() {
 		take_snow = 0.0;
 		take_autumn = 0.0;
 	}
-	if (UV.x > 1.5) {
+	if (UV.x > 19.5) {
+		vec2 uv = vec2(UV.x - 20.0, UV.y);
+		vec4 t = mix(texture(trees_a, uv), texture(trees_b, uv), trees_mix);
+		c = t.rgb * data.rgb;
+		a = t.a;
+		take_snow = 0.0;
+		take_autumn = 0.0;
+	} else if (UV.x > 1.5) {
 		float page = floor(UV.x * 0.5) - 1.0;
 		vec2 uv = vec2(UV.x - 2.0 - 2.0 * page, UV.y);
 		vec4 t;
@@ -70,10 +81,15 @@ void fragment() {
 		c = t.rgb;
 		c = mix(c, c * data.rgb * 1.22, m.r);
 		c = mix(c, c * WALLS[int(data.a * 7.0 + 0.5)] * 1.06, m.g);
+		// Zimowe obrazki domow maja w niebieskim kanale maski znacznik: snieg jest juz namalowany.
+		float painted = page > 3.5 ? m.b : 0.0;
+		if (page > 3.5)
+			m.b = 0.0;
 		c = mix(c, c * data.rgb * 1.15, min(1.0, m.b * 2.0));
 		a = t.a;
 		take_snow = max(m.r * 0.95, m.b * 0.62);
 		take_autumn = smoothstep(0.6, 0.95, m.b);
+		take_snow *= 1.0 - painted;
 	}
 	float l = dot(c, vec3(0.3, 0.59, 0.11));
 	// Kazde drzewo zolknie inaczej: od rudego przez zloty po zielonkawy.

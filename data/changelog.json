@@ -1,5 +1,18 @@
 [
   {
+    "id": 23,
+    "date": "26 grudnia 2026",
+    "title": "Nowe domy, drzewa i prawdziwa zima",
+    "items": [
+      "Wszystkie budynki na mapie mają nową grafikę: dachówki, blachę, cegłę, deski, rynny, balkony i cieplejsze światło.",
+      "Zimą na dachach leży prawdziwy śnieg.",
+      "Drzewa mają gatunki i zmieniają się z porami roku: wiosną są jasnozielone, jesienią złote i czerwone, zimą gołe.",
+      "W Trzcinicy stoi Karpacka Troja: pawilon, wieża widokowa, gród z wałami i bramą oraz chaty kryte trzciną.",
+      "W Trzcinicy jest też Zespół Szkół z halą sportową.",
+      "Poprawiony drobny błąd rysowania z dziennika."
+    ]
+  },
+  {
     "id": 22,
     "date": "26 grudnia 2026",
     "title": "Zlecenia specjalne",

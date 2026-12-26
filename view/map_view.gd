@@ -11,7 +11,7 @@ const MAX_LOADED := 90
 ## Tyle pamieci moga zajac obrazki kafli; niewidoczne ponad ten limit znikaja.
 const MAX_ART_MB := 280.0
 ## Ponizej tego przyblizenia wystarcza obrazki w polowie rozmiaru.
-const FULL_ART_ZOOM := 2.1
+const FULL_ART_ZOOM := 2.6
 
 var map: MapData
 var material_map := ShaderMaterial.new()
@@ -29,6 +29,9 @@ var _mutex := Mutex.new()
 var _art_tasks: Dictionary = {}
 var _art_ready: Array = []
 var _small_art := false
+## Domy ze sniegiem na dachach.
+var winter := false
+var _season := -1
 ## Kafle do narysowania od nowa, bo zmienil sie etap budowy domu.
 var _redo: Dictionary = {}
 var _fog_nodes: Dictionary = {}
@@ -218,13 +221,13 @@ func _collect() -> void:
 			if old.is_empty():
 				n.create_tween().tween_property(n, "modulate:a", 1.0, 0.3)
 		nodes.append(n)
-	var now := {"nodes": nodes, "seen": _tick, "near": near if art_node != null else {}, "art": art_node, "has_art": false, "small": false, "mb": 0.0}
+	var now := {"nodes": nodes, "seen": _tick, "near": near if art_node != null else {}, "art": art_node, "has_art": false, "small": false, "winter": false, "mb": 0.0}
 	if not old.is_empty():
 		# Podmiana bez migniecia: nowe siatki przejmuja wczytany juz obrazek.
 		if old.has_art and art_node != null:
 			art_node.visible = true
 			art_node.texture = old.art.texture
-			now.merge({"has_art": true, "small": old.small, "mb": old.mb}, true)
+			now.merge({"has_art": true, "small": old.small, "winter": old.winter, "mb": old.mb}, true)
 		for n in nodes:
 			n.modulate.a = 1.0
 		for n in old.nodes:
@@ -239,16 +242,17 @@ func _collect() -> void:
 
 func _want_art(c: Vector2i) -> void:
 	var l: Dictionary = _loaded[c]
-	if l.near.is_empty() or l.has_art and (not l.small or _small_art):
+	if l.near.is_empty() or l.has_art and l.winter == winter and (not l.small or _small_art):
 		return
 	pending += 1
 	if _art_tasks.has(c) or _art_tasks.size() >= 2:
 		return
 	var small := _small_art
+	var cold := winter
 	_art_tasks[c] = WorkerThreadPool.add_task(func() -> void:
-		var img := Sprites.read_near_image(c, small)
+		var img := Sprites.read_near_image(c, small, cold)
 		_mutex.lock()
-		_art_ready.append([c, img, small])
+		_art_ready.append([c, img, small, cold])
 		_mutex.unlock(), false, "domy")
 
 
@@ -264,13 +268,14 @@ func _collect_art() -> void:
 	if not _loaded.has(c):
 		return
 	var l: Dictionary = _loaded[c]
-	if l.has_art and item[2]:
+	if item[3] != winter or l.has_art and l.winter == winter and item[2]:
 		return
 	if not l.has_art:
 		l.art.visible = true
 		l.art.create_tween().tween_property(l.art, "modulate:a", 1.0, 0.3)
 	l.has_art = true
 	l.small = item[2]
+	l.winter = item[3]
 	if item[1] == null:
 		return
 	var t := ImageTexture.create_from_image(item[1])
@@ -316,6 +321,34 @@ func _drop_smoke(l: Dictionary) -> void:
 	if l.get("smoke") != null:
 		l.smoke.queue_free()
 		l.smoke = null
+
+
+## Pora roku: 0 wiosna, 1 lato, 2 jesien, 3 zima. Domy w sniegu wchodza, gdy ziemia jest juz biala, a wiosna schodza przed odwilza.
+func set_season(s: int, time: float) -> void:
+	if s == _season:
+		return
+	var first := _season < 0
+	_season = s
+	var t: Texture2D = load("res://data/art/drzewa_%s.webp" % Sprites.SEASONS[s])
+	if first:
+		winter = s == 3
+		material_map.set_shader_parameter("trees_a", t)
+		material_map.set_shader_parameter("trees_b", t)
+		set_mood("snow", 1.0 if s == 3 else 0.0, time)
+	else:
+		material_map.set_shader_parameter("trees_b", t)
+		var w := create_tween()
+		w.tween_method(func(v: float) -> void: material_map.set_shader_parameter("trees_mix", v), 0.0, 1.0, maxf(time, 0.1))
+		w.tween_callback(func() -> void:
+			material_map.set_shader_parameter("trees_a", t)
+			material_map.set_shader_parameter("trees_mix", 0.0))
+		if s == 3:
+			set_mood("snow", 1.0, time)
+			w.tween_callback(func() -> void: winter = _season == 3)
+		else:
+			winter = false
+			create_tween().tween_callback(func() -> void: set_mood("snow", 0.0, time)).set_delay(1.5)
+	set_mood("autumn", 0.75 if s == 2 else 0.0, time)
 
 
 func set_smoke(v: float, time := 4.0) -> void:

@@ -103,7 +103,7 @@ func _download(m: Dictionary) -> void:
 	bar.visible = true
 	var file := "patch_%d.pck" % int(m.build)
 	_http = HTTPRequest.new()
-	_http.timeout = 300.0
+	_http.timeout = 1800.0
 	_http.download_file = DIR + file + ".part"
 	add_child(_http)
 	if _http.request(m.pck_url) != OK:

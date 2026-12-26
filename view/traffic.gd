@@ -376,6 +376,8 @@ func _draw() -> void:
 
 
 func _beam(at: Vector2, dir: Vector2, front: float, reach: float, power: float) -> void:
+	if dir.length_squared() < 0.01 or reach < 0.1:
+		return
 	var n := Vector2(-dir.y, dir.x)
 	var a := at + dir * front
 	var col := Color(1.0, 0.86, 0.55, power * _night * _fade)

@@ -13,6 +13,8 @@ var color := Color.WHITE:
 
 func _draw() -> void:
 	var s := minf(size.x, size.y) / 24.0
+	if s < 0.02:
+		return  # przed ulozeniem okna ikona ma jeszcze zerowy rozmiar
 	paint(self, icon, (size - Vector2(24, 24) * s) * 0.5, s, color)
 
 

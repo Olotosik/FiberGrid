@@ -6,7 +6,9 @@ const Sprites := preload("res://view/sprites.gd")
 
 
 static func block(ci: CanvasItem, c: Vector2, half: Vector2, h0: float, h1: float, top: Color, left: Color, right: Color, dir := Vector2.RIGHT) -> void:
-	var u := dir.normalized()
+	var u := dir.normalized() if dir.length_squared() > 0.0001 else Vector2.RIGHT
+	if half.x < 0.01 or half.y < 0.01:
+		return
 	var v := Vector2(-u.y, u.x)
 	var p := [c - u * half.x - v * half.y, c + u * half.x - v * half.y, c + u * half.x + v * half.y, c - u * half.x + v * half.y]
 	for i in 4:
@@ -14,7 +16,7 @@ static func block(ci: CanvasItem, c: Vector2, half: Vector2, h0: float, h1: floa
 		var b: Vector2 = p[(i + 1) % 4]
 		var e := (b - a).normalized()
 		var n := Vector2(e.y, -e.x)
-		if n.x + n.y <= 0.02:
+		if n.x + n.y <= 0.02 or h1 - h0 < 0.01:
 			continue
 		ci.draw_colored_polygon(PackedVector2Array([Iso.at(a, h0), Iso.at(b, h0), Iso.at(b, h1), Iso.at(a, h1)]),
 			left.lerp(right, clampf((n.x - n.y) * 0.7071 * 0.5 + 0.5, 0.0, 1.0)))
@@ -22,6 +24,8 @@ static func block(ci: CanvasItem, c: Vector2, half: Vector2, h0: float, h1: floa
 
 
 static func ellipse(ci: CanvasItem, c: Vector2, r: float, col: Color, width := -1.0) -> void:
+	if r < 0.01:
+		return
 	var p := PackedVector2Array()
 	for i in 33:
 		var a := TAU * i / 32.0

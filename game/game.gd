@@ -464,8 +464,7 @@ func play(n: String) -> void:
 
 
 func _apply_season(time: float) -> void:
-	view.set_mood("snow", 1.0 if sim.season() == 3 else 0.0, time)
-	view.set_mood("autumn", 0.75 if sim.season() == 2 else 0.0, time)
+	view.set_season(sim.season(), time)
 	view.set_smoke(1.0 if sim.season() == 3 and config.life else 0.0, time)
 
 
