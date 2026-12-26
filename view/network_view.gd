@@ -37,6 +37,9 @@ var _devices := Node2D.new()
 var _actors := Node2D.new()
 var _zoom := 1.0
 var _time := 0.0
+## Zegar animacji robot: staje na pauzie i przyspiesza razem z gra (najwyzej dwukrotnie).
+var speed := 1.0
+var _work_t := 0.0
 ## Material mapy: slupy stawiane przez gracza wygladaja jak te z mapy.
 var map_material: ShaderMaterial
 ## Tryb montera: {hide: awaria ukryta na czas pomiaru, probe: punkt pomiaru, van: pozycja busa albo null, dir}.
@@ -77,6 +80,8 @@ func setup(simulation: RefCounted, map_data: RefCounted) -> void:
 	# Kafle z domami maja z_index rosnacy z numerem, okna musza byc nad nimi.
 	_glow.z_index = 200
 	_actors.draw.connect(_draw_actors)
+	_actors.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	Sprites.load_work()
 	sim.graph.topology_changed.connect(refresh)
 	sim.edge_added.connect(func(_id: int) -> void: refresh())
 	sim.edge_removed.connect(_drop_edge)
@@ -397,6 +402,7 @@ func _fiber_arrays(p: PackedVector2Array, spans := PackedInt32Array(), lanes := 
 
 func _process(delta: float) -> void:
 	_time += delta
+	_work_t += delta * minf(speed, 2.0)
 	_delta = delta
 	if sim == null:
 		return
@@ -442,8 +448,9 @@ func _draw_devices() -> void:
 		if n.kind in [B.Kind.SPLIT8, B.Kind.SPLIT16] and _needs_pole(n):
 			_devices.draw_line(Iso.at(n.pos), Iso.at(n.pos, 8.4), Color("70503a"), 0.42)
 		_draw_device(n.kind, n.pos, n.level, signal_color(n))
-	for p in sim.poles.values():
-		if not p.ready:
+	for id in sim.poles:
+		var p: Dictionary = sim.poles[id]
+		if not p.ready and not _being_raised(id):
 			_devices.draw_dashed_line(Iso.at(p.pos), Iso.at(p.pos, 8.4), Color(1.0, 0.8, 0.3, 0.9), 0.5, 1.2)
 			Shapes.ellipse(_devices, Iso.at(p.pos), 2.4, Color(1.0, 0.8, 0.3, 0.5))
 	for p in pole_marks:
@@ -460,6 +467,10 @@ func _draw_devices() -> void:
 			_devices.draw_line(Iso.at(ghost.pos, 8.0) - Vector2(1.6, 0), Iso.at(ghost.pos, 8.0) + Vector2(1.6, 0), col, 0.6)
 			return
 		_draw_device(ghost.kind, ghost.pos, 1, col)
+
+
+func _being_raised(id: int) -> bool:
+	return sim.jobs.crews.any(func(c: Dictionary) -> bool: return c.state == "work" and c.job.kind == "pole" and c.job.ref == id)
 
 
 ## Mufa ze starszego zapisu moze wisiec tam, gdzie mapa nie ma juz slupa. Wtedy rysujemy go razem z nia.
@@ -509,7 +520,43 @@ func _draw_actors() -> void:
 		var want: float = m.dir.angle()
 		var now: float = lerp_angle(_angles.get(c.id, want), want, 1.0 - exp(-_delta * 9.0))
 		_angles[c.id] = now
+		if c.state == "work" and _zoom >= WORK_ZOOM and _draw_work(c, m):
+			continue
 		Shapes.van(_actors, m.pos, Vector2.from_angle(now), CREW_VAN[c.type], s)
+
+
+## Od tego przyblizenia widac cale stanowisko pracy, dalej sam samochod.
+const WORK_ZOOM := 1.5
+const TRENCH_M := 11.0
+
+
+## Kopanie rowu i stawianie slupa. Zwraca false, gdy to zlecenie nie ma wlasnej animacji.
+func _draw_work(c: Dictionary, m: Dictionary) -> bool:
+	if c.job.kind == "pole":
+		Sprites.draw(_actors, "slup%d" % clampi(int(m.k * 30.0), 0, 29), Iso.at(c.job.pos), 1.2)
+		return true
+	if c.job.kind != "edge" or c.type != "ground" or c.job.path.size() < 2:
+		return false
+	var path: PackedVector2Array = c.job.path
+	var length: float = sim.jobs.path_length(path)
+	var at: float = length * m.k
+	var line := PackedVector2Array()
+	var from := maxf(0.0, at - TRENCH_M)
+	# Punkty co 1.4 m w stalych miejscach trasy, zeby urobek nie jechal razem z koparka.
+	line.append(sim.jobs.point_at(path, from / length))
+	var step := ceilf(from / 1.4) * 1.4 + 0.01
+	while step < at:
+		line.append(sim.jobs.point_at(path, step / length))
+		step += 1.4
+	line.append(m.pos)
+	var dir: Vector2 = Vector2.from_angle(_angles[c.id])
+	# Samochod stoi obok trasy, kawalek od wezla, zeby nie parkowac na HUB-ie.
+	var spot := minf(16.0, length * 0.5) / length
+	var stand: Vector2 = sim.jobs.point_at(path, spot)
+	var along: Vector2 = (sim.jobs.point_at(path, minf(1.0, spot + 2.0 / length)) - sim.jobs.point_at(path, maxf(0.0, spot - 2.0 / length))).normalized()
+	Shapes.van(_actors, stand + Vector2(-along.y, along.x) * 4.5, along, CREW_VAN[c.type], 1.1)
+	Shapes.digging(_actors, line, dir, _work_t, clampf(6.5 / _zoom, 1.5, 2.3))
+	return true
 
 
 ## Miejsce wydarzenia: kolorowy krag, ludzie, a noca swiatla.

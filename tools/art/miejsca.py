@@ -491,3 +491,4 @@ MIEJSCA = {'405660917': kosciol, '239530769': remiza, '405659285': urzad, '40565
 
 
 from miejsca2 import *
+from miejsca3 import *

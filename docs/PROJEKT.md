@@ -81,3 +81,12 @@ Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie 
 
 - `tools/art/miejsca2.py`: modele i spis `WSIE` (id budynku, model, wariant). `wpis()` zamienia pomiar budynku na wpis do renderu. Zdjęcia z Wikimedia Commons służyły tylko do obejrzenia, żadne nie jest w grze.
 - Paczka do renderu musi zawierać też `miejsca2.py`.
+
+## Jasło i animacje robót (id 21)
+
+- `tools/art/miejsca3.py`: 29 budynków w 27 miejscach, spis `JASLO`. Dane i podgląd jak we wsiach. Dachy mają własne kolory (`dk`), gra ich nie barwi.
+- Sąd, policja i straż powstały bez zdjęć (tylko obrys, wysokości i zdjęcie lotnicze), więc elewacje są domyślone.
+- `tools/art/praca.py` → `data/art/praca.png/json`: koparka 10 klatek × 16 kierunków, słup 30 klatek, robotnik 6. Rysuje `network_view._draw_work()` od przybliżenia 1.5; dalej widać sam samochód.
+- `MapData.cleared` + `chunk_builder._clear_trees()`: drzewa za HUB-em i POP znikają, bo urządzenia są rysowane nad mapą.
+- `chunk_builder._sort_wings()`: mały budynek za skrzydłem dużego jest rysowany przed nim.
+- `STAFF_LEARN` 0.75 zamiast wyższych progów, żeby nikt nie stracił poziomu.

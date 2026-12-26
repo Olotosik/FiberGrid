@@ -38,17 +38,31 @@ var _near: Dictionary = {}
 
 
 ## sites: budowy nowych domow na tym kaflu (MapData.sites_in_chunk).
-func build(c: Vector2i, chunk_m: float, sites: Array = []) -> Dictionary:
+func build(c: Vector2i, chunk_m: float, sites: Array = [], cleared: Array = []) -> Dictionary:
 	var d = MapData.read_file("chunks/%d_%d.bin" % [c.x, c.y])
 	if d == null:
 		return {}
 	_add_sites(d, sites)
+	if not cleared.is_empty():
+		_clear_trees(d, cleared)
 	_origin = Iso.at(Vector2(c) * chunk_m)
 	_ground(d, c, chunk_m)
 	var ground := _take()
 	_near = Sprites.read_near(c)
 	_objects(d)
 	return {"ground": ground, "objects": _take(), "models": models, "near": _near, "lookup": MapData.parse_lookup(d)}
+
+
+## HUB i POP sa rysowane nad mapa, wiec drzewo stojace za nimi wygladaloby, jakby roslo z dachu.
+func _clear_trees(d: Dictionary, cleared: Array) -> void:
+	var keep: Array = []
+	for i in range(0, d.t.size(), 3):
+		var p := Iso.at(Vector2(d.t[i], d.t[i + 1]) * 0.1)
+		if not cleared.any(func(q: Vector2) -> bool:
+				var e := p - Iso.at(q)
+				return absf(e.x) < 17.0 and e.y > -19.0 and e.y < 10.0):
+			keep.append_array([d.t[i], d.t[i + 1], d.t[i + 2]])
+	d.t = keep
 
 
 func _add_sites(d: Dictionary, sites: Array) -> void:
@@ -340,6 +354,7 @@ func _objects(d: Dictionary) -> void:
 			c += v
 		c /= pts.size()
 		items.append([c.x + c.y, 0, b, pts, c])
+	_sort_wings(items)
 	for i in range(0, d.t.size(), 3):
 		items.append([(d.t[i] + d.t[i + 1]) * 0.1, 1, Vector2(d.t[i], d.t[i + 1]) * 0.1, int(d.t[i + 2])])
 	for i in range(0, d.s.size(), 3):
@@ -366,6 +381,29 @@ func _objects(d: Dictionary) -> void:
 				_pole(it[2])
 			3:
 				_fence(it[2], it[3], it[4])
+
+
+## Duzy budynek ze skrzydlami ma jeden obrazek i jedna glebokosc. Mniejszy budynek, ktory stoi za jednym
+## ze skrzydel, musi byc narysowany przed nim, choc jego srodek wypada blizej kamery.
+static func _sort_wings(items: Array) -> void:
+	var big := items.filter(func(a: Array) -> bool: return a[3].size() > 4 and _area(a[3]) > 500.0)
+	for a in big:
+		for b in items:
+			if b[0] <= a[0] or _area(b[3]) > 0.4 * _area(a[3]):
+				continue
+			var from: Vector2 = b[4]
+			var to := from + Vector2(45, 45)
+			for i in a[3].size():
+				if Geometry2D.segment_intersects_segment(from, to, a[3][i], a[3][(i + 1) % a[3].size()]) != null:
+					b[0] = a[0] - 0.01
+					break
+
+
+static func _area(p: PackedVector2Array) -> float:
+	var s := 0.0
+	for i in p.size():
+		s += p[i].cross(p[(i + 1) % p.size()])
+	return absf(s) * 0.5
 
 
 static func shade(c: Color, n: Vector2) -> Color:

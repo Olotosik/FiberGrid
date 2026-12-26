@@ -239,14 +239,16 @@ func _draw_work(screen: Rect2) -> void:
 		if c.state != "work" or not c.job.kind in ["edge", "pole"]:
 			continue
 		var m: Dictionary = sim.jobs.smooth_state(c, sim.step_offset())
-		var p := to_screen(m.pos, 12.0) - Vector2(0, 14)
+		var p := to_screen(m.pos, 14.0 if c.job.kind == "pole" else 12.0) - Vector2(0, 26 if c.job.kind == "pole" else 14)
 		if not screen.has_point(p):
 			continue
-		var r := Rect2(p - Vector2(80, 24), Vector2(160, 46))
+		var label := "%s  %d%%" % [c.who.first + ": " + ("słup" if c.job.kind == "pole" else "kabel" if c.type == "aerial" else "przekop"), int(m.k * 100)]
+		var wide := maxf(160.0, S.F_SEMI.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 22.0)
+		var r := Rect2(p - Vector2(wide * 0.5, 24), Vector2(wide, 46))
 		draw_style_box(_box(Color(S.NAVY, 0.94), 8, S.LINE), r)
-		draw_string(S.F_SEMI, r.position + Vector2(10, 21), "%s  %d%%" % [c.who.first + ": " + ("słup" if c.job.kind == "pole" else "kabel" if c.type == "aerial" else "przekop"), int(m.k * 100)], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, S.TEXT)
-		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140, 7)), Color(0, 0, 0, 0.4))
-		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(140 * m.k, 7)), S.AMBER)
+		draw_string(S.F_SEMI, r.position + Vector2(10, 21), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, S.TEXT)
+		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2(wide - 20.0, 7)), Color(0, 0, 0, 0.4))
+		draw_rect(Rect2(r.position + Vector2(10, 30), Vector2((wide - 20.0) * m.k, 7)), S.AMBER)
 
 
 func _draw_requests(screen: Rect2) -> void:

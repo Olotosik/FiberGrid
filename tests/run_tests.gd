@@ -42,6 +42,7 @@ func _init() -> void:
 	ok(planner.load_all(), "wczytanie dróg")
 	print("mapa wczytana w ", Time.get_ticks_msec() - t, " ms")
 	test_map()
+	test_cleared()
 	test_routes()
 	test_consents()
 	test_gameplay()
@@ -192,6 +193,14 @@ func test_overload() -> void:
 	var best := g.best_backup_for_overload(p1)
 	ok(best.edge == bk, "przeciążenie da się rozładować rezerwą")
 	near(best.gain, 6.0, "odciążenie o 6 Gbps")
+
+
+func test_cleared() -> void:
+	var p: Vector2 = map.chunk_m * Vector2(4, 4) + Vector2(5, 200)
+	var tiles: Array = map.set_cleared([p])
+	ok(tiles.size() == 2 and Vector2i(3, 4) in tiles and Vector2i(4, 4) in tiles, "HUB przy granicy odświeża oba kafle")
+	ok(map.set_cleared([p]).is_empty() and map.cleared_near(Vector2i(4, 4)) == [p] and map.cleared_near(Vector2i(6, 4)).is_empty(), "bez zmian nic się nie przerysowuje")
+	ok(map.set_cleared([]).size() == 2, "po usunięciu drzewa wracają")
 
 
 func test_map() -> void:
@@ -639,7 +648,7 @@ func test_staff() -> void:
 	s.jobs.cancel("test", 1)
 	var seen: Array = []
 	s.jobs.promoted.connect(func(x: Dictionary) -> void: seen.append(x.id))
-	c.who.exp = 11.0
+	c.who.exp = 12.0 - B.STAFF_LEARN
 	s.jobs.add_job("service", "test", 2, s.jobs.base_pos, 10.0)
 	for i in 60:
 		s.jobs.tick(0.5)

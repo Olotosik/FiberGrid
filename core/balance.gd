@@ -138,6 +138,8 @@ const CREW_BUSY_PER_WORKER := 2.0
 const CREW_BUSY_MIN := 3
 ## Doswiadczenie potrzebne na kolejne poziomy montera, przyrost tempa i podwyzka na poziom.
 const STAFF_EXP := [0, 12, 40, 100, 220]
+## Jaka czesc doswiadczenia zostaje w glowie. Mniej = wolniejsze awanse (progi bez zmian, zeby nikt nie stracil poziomu).
+const STAFF_LEARN := 0.75
 const STAFF_PACE := 0.12
 const STAFF_RAISE := 10.0
 ## O ile drozszy jest kandydat za kazdy poziom, ktory juz ma.

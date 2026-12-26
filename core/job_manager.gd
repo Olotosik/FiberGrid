@@ -83,7 +83,7 @@ func dismiss(id: int) -> bool:
 ## Doswiadczenie za skonczone zlecenie. Linie glowne i awarie ucza dwa razy wiecej niz przylacza.
 func _learn(c: Dictionary) -> void:
 	var before := Staff.level_of(c.who)
-	c.who.exp += (2.0 if c.job.urgent or c.job.kind == "incident" else 1.0) * (1.5 if c.who.trait == "learner" else 1.0)
+	c.who.exp += (2.0 if c.job.urgent or c.job.kind == "incident" else 1.0) * (1.5 if c.who.trait == "learner" else 1.0) * B.STAFF_LEARN
 	c.who.jobs += 1
 	if Staff.level_of(c.who) > before:
 		promoted.emit(c)

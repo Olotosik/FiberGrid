@@ -64,6 +64,36 @@ static func van(ci: CanvasItem, w: Vector2, dir: Vector2, model: String, scale :
 	Sprites.draw(ci, "%s_%d" % [model, posmod(roundi(-dir.angle() / (TAU / 16.0)), 16)], Iso.at(w), scale * 1.25)
 
 
+## Kopanie rowu pod kabel: line to odcinek trasy, ktory jest teraz otwarty (koniec = miejsce lyzki), dir: kierunek robot.
+static func digging(ci: CanvasItem, line: PackedVector2Array, dir: Vector2, t: float, scale: float) -> void:
+	var p := Iso.path(line)
+	var side := Vector2(-dir.y, dir.x)
+	var n := line.size()
+	# Urobek po jednej stronie rowu, w stalych miejscach trasy.
+	for i in range(0, n - 1):
+		var r := (0.55 + 0.25 * fposmod(line[i].x * 0.37 + line[i].y * 0.61, 1.0)) * scale
+		var c := Iso.at(line[i] - side * 1.3 * scale)
+		ellipse(ci, c + Vector2(0.3, 0.25), r * 1.25, Color(0, 0, 0, 0.18))
+		ellipse(ci, c, r * 1.15, Color("5f4229"))
+		ellipse(ci, c + Vector2(-0.1, -0.28), r * 0.72, Color("7d5a3a"))
+	if n > 1:
+		ci.draw_polyline(p, Color("7a5a3c"), 0.85 * scale, true)
+		ci.draw_polyline(p, Color("2f2015"), 0.55 * scale, true)
+		ci.draw_polyline(p.slice(0, maxi(2, n / 2)), Color("f08a2c"), 0.17 * scale, true)
+	var a := posmod(roundi((-dir).angle() / (TAU / 16.0)), 16)
+	var rig := func() -> void:
+		Sprites.draw(ci, "kop%d_%d" % [int(t * 6.0) % 10, a], Iso.at(line[n - 1] + dir * 3.2 * scale), scale)
+	var man := func() -> void:
+		Sprites.draw(ci, "rob%d" % (int(t * 7.0) % 6), Iso.at(line[0] + side * 0.8 * scale - Vector2(0.9, 0) * scale), scale)
+	# Kto stoi blizej kamery, tego rysujemy na koncu.
+	if dir.x + dir.y > 0.0:
+		man.call()
+		rig.call()
+	else:
+		rig.call()
+		man.call()
+
+
 ## Koparka z obrazkow: lyzka schodzi do wykopu i wraca. Wykop wypada w miejscu przecietego kabla.
 static func excavator(ci: CanvasItem, w: Vector2, t: float) -> void:
 	Sprites.load_table()

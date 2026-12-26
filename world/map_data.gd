@@ -33,6 +33,8 @@ var lots: Dictionary = {}
 var estates: Dictionary = {}
 ## Trwajace i skonczone budowy: id dzialki -> etap (0 fundamenty, 1 mury, 2 dom). Ustawia je symulacja.
 var sites: Dictionary = {}
+## Srodki HUB-ow i stacji POP. Drzewa, ktore wystawalyby zza nich, znikaja (view/chunk_builder.gd).
+var cleared: Array = []
 ## Kafel -> {b: obrysy budynkow, w: woda, l: [linia, polowa szerokosci]}, czyli miejsca, gdzie slup nie stanie.
 var _solid_cache: Dictionary = {}
 
@@ -163,6 +165,22 @@ func sites_in_chunk(c: Vector2i) -> Array:
 		if Vector2i(l.pos / chunk_m) == c:
 			out.append([id, sites[id], l.color, l.raw, l.drive, l.parcel, l.kind])
 	return out
+
+
+func cleared_near(c: Vector2i) -> Array:
+	var r := Rect2(Vector2(c) * chunk_m, Vector2(chunk_m, chunk_m)).grow(40.0)
+	return cleared.filter(func(p: Vector2) -> bool: return r.has_point(p))
+
+
+## Ustawia nowa liste i zwraca kafle do przerysowania.
+func set_cleared(list: Array) -> Array:
+	var out := {}
+	for p in list + cleared:
+		if (p in list) != (p in cleared):
+			for d in [Vector2(-28, -28), Vector2(28, -28), Vector2(-28, 28), Vector2(28, 28)]:
+				out[Vector2i(((p + d) / chunk_m).floor())] = true
+	cleared = list
+	return out.keys()
 
 
 ## Nowy dom w tym punkcie: kabel tylko w ziemi.

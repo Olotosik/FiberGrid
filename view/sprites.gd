@@ -83,6 +83,16 @@ static func near_entry(v: Array, k := 1.0) -> Array:
 	return [Rect2(v[0] * k, v[1] * k, v[2] * k, v[3] * k), Vector2(v[4], v[5]), Vector2(v[2], v[3]) / float(v[6])]
 
 
+## Klatki robot w terenie (tools/art/praca.py). Trafiaja do tabeli "near", bo maja wlasna teksture.
+static func load_work() -> void:
+	if near.has("kop0_0") or not FileAccess.file_exists("res://data/art/praca.json"):
+		return
+	var tex: Texture2D = load("res://data/art/praca.png")
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/art/praca.json"))
+	for k in d.s:
+		near[k] = near_entry(d.s[k]) + [tex]
+
+
 static func draw(ci: CanvasItem, name: String, at: Vector2, scale := 1.0, tint := Color.WHITE) -> void:
 	load_table()
 	if near.has(name):

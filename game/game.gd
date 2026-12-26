@@ -222,6 +222,12 @@ func begin(mode: int, company: String) -> void:
 			dialogs.guide()
 
 
+func _clear_trees() -> void:
+	var list: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind in [B.Kind.HUB, B.Kind.POP]).map(func(n: Dictionary) -> Vector2: return n.pos)
+	for c in map.set_cleared(list):
+		view.refresh(c)
+
+
 func _connect_sim() -> void:
 	sim.message.connect(func(t: String, tone: String) -> void:
 		hud.toast(t, tone)
@@ -238,6 +244,8 @@ func _connect_sim() -> void:
 	sim.mission_done.connect(func(m: Dictionary) -> void:
 		play("level")
 		hud.toast("Zadanie wykonane: +%s" % B.money_text(m.reward), "good"))
+	sim.graph.topology_changed.connect(_clear_trees)
+	_clear_trees()
 	sim.homes.changed.connect(func(id: int) -> void: view.refresh(Vector2i(map.lots[id].pos / map.chunk_m)))
 	for id in map.sites:
 		view.refresh(Vector2i(map.lots[id].pos / map.chunk_m))
@@ -456,6 +464,8 @@ func _apply_weather(w: String) -> void:
 
 func set_speed(v: float) -> void:
 	speed = v
+	if net != null:
+		net.speed = v
 	hud.set_speed(v)
 
 

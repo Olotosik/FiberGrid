@@ -166,11 +166,11 @@ func refresh(c: Vector2i) -> void:
 
 
 func _start(c: Vector2i) -> void:
-	_tasks[c] = WorkerThreadPool.add_task(_work.bind(c, map.sites_in_chunk(c)), false, "kafel")
+	_tasks[c] = WorkerThreadPool.add_task(_work.bind(c, map.sites_in_chunk(c), map.cleared_near(c)), false, "kafel")
 
 
-func _work(c: Vector2i, sites: Array) -> void:
-	var data := Builder.new().build(c, map.chunk_m, sites)
+func _work(c: Vector2i, sites: Array, cleared: Array) -> void:
+	var data := Builder.new().build(c, map.chunk_m, sites, cleared)
 	_mutex.lock()
 	_results.append([c, data])
 	_mutex.unlock()
