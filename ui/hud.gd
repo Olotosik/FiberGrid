@@ -5,12 +5,14 @@ const S := preload("res://ui/style.gd")
 const B := preload("res://core/balance.gd")
 const Incidents := preload("res://core/incident_manager.gd")
 const LocalEvents := preload("res://core/local_events.gd")
+const Orders := preload("res://core/orders.gd")
 
 signal tool_picked(tool: String)
 signal menu_picked(menu: String)
 signal speed_picked(speed: float)
 signal incident_picked(id: int)
 signal event_picked
+signal order_picked
 
 const TOOLS := [
 	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["mufa", "mufa", "Mufa"], ["pole", "pole", "Słup"], ["pop", "pop", "POP"],
@@ -29,6 +31,7 @@ var _hint: PanelContainer
 var _acc := 1.0
 var _alert_key := ""
 var _event: Button
+var _order: Button
 var _money := 0.0
 
 
@@ -143,6 +146,25 @@ func _build_left(safe: Vector4) -> void:
 	er.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_event.add_child(er)
 	v.add_child(_event)
+	_order = S.button("", func() -> void: order_picked.emit(), 66)
+	S.tint_button(_order, Color("1a5c4b"))
+	_order.custom_minimum_size.x = 300
+	_order.visible = false
+	var ov := VBoxContainer.new()
+	ov.add_theme_constant_override("separation", -3)
+	ov.alignment = BoxContainer.ALIGNMENT_CENTER
+	ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_w.order = S.label("", 19, S.TEXT, S.F_SEMI)
+	_w.order_sub = S.label("", 17, Color("b9f5de"))
+	ov.add_child(_w.order)
+	ov.add_child(_w.order_sub)
+	_w.order_icon = S.icon("task", 28, Color("8ff0cf"))
+	var orow := S.row([_w.order_icon, ov], 9)
+	orow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	orow.offset_left = 11
+	orow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_order.add_child(orow)
+	v.add_child(_order)
 	_alerts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_alerts)
 
@@ -329,6 +351,13 @@ func refresh() -> void:
 		_w.event.text = LocalEvents.TYPES[e.type].title
 		_w.event_sub.text = "Zacznie się za %s" % S.time_text(e.starts - sim.time_s) if e.phase == "soon" \
 			else "Jakość %d%% · jeszcze %s" % [int(sim.events.quality() * 100.0), S.time_text(e.ends - sim.time_s)]
+	var o: Dictionary = sim.orders.current
+	_order.visible = not o.is_empty()
+	if not o.is_empty():
+		_w.order_icon.icon = Orders.TYPES[o.kind].icon
+		_w.order.text = Orders.TYPES[o.kind].title
+		_w.order_sub.text = "%s%s · %s" % ["Nowe · " if o.state == "offer" else "", S.time_text(o.until - sim.time_s), B.money_text(Orders.gross(o))] if o.state != "on" \
+			else "Łącze %d%% · jeszcze %s" % [int(sim.orders.quality() * 100.0), S.time_text(o.until - sim.time_s)]
 	_refresh_alerts()
 
 

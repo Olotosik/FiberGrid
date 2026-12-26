@@ -494,6 +494,7 @@ func _draw_actors() -> void:
 	var s := clampf(4.6 / _zoom, 1.25, 7.0)
 	if not sim.events.current.is_empty():
 		_draw_event(sim.events.current)
+	_draw_orders()
 	if not repair.is_empty():
 		_draw_repair(s)
 	for i in sim.incidents.active.values():
@@ -557,6 +558,32 @@ func _draw_work(c: Dictionary, m: Dictionary) -> bool:
 	Shapes.van(_actors, stand + Vector2(-along.y, along.x) * 4.5, along, CREW_VAN[c.type], 1.1)
 	Shapes.digging(_actors, line, dir, _work_t, clampf(6.5 / _zoom, 1.5, 2.3))
 	return true
+
+
+## Scena imprezy, punkty Wi-Fi i zerwana linia sasiada.
+func _draw_orders() -> void:
+	for id in sim.orders.spots:
+		if sim.graph.nodes.has(id):
+			Shapes.hotspot(_actors, sim.graph.nodes[id].pos, sim.graph.nodes[id].online, _time)
+	var o: Dictionary = sim.orders.current
+	if o.is_empty():
+		return
+	var at := Vector2(o.x, o.y)
+	match o.kind:
+		"fete":
+			if o.state != "offer":
+				if o.state == "on":
+					_draw_event({"x": at.x + 15.0, "y": at.y + 15.0, "phase": "on", "type": "fete"})
+				Sprites.draw(_actors, "scena%d" % (int(_time * 2.0) % 2 if o.state == "on" else 0), Iso.at(at), 1.5)
+		"wifi":
+			if o.state != "offer":
+				Shapes.hotspot(_actors, at, o.state == "on" and sim.graph.nodes.has(o.node) and sim.graph.nodes[o.node].online, _time)
+		"help":
+			if repair.get("hide_order", false):
+				return
+			var wave := fposmod(_time * 0.8, 1.0)
+			Shapes.ellipse(_actors, Iso.at(at), 6.0 + 16.0 * wave, Color(1.0, 0.75, 0.2, (1.0 - wave) * 0.7), 1.4 / _zoom + 0.3)
+			Shapes.fallen_line(_actors, at, false)
 
 
 ## Miejsce wydarzenia: kolorowy krag, ludzie, a noca swiatla.

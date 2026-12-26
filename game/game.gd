@@ -9,6 +9,7 @@ const MapData := preload("res://world/map_data.gd")
 const Planner := preload("res://world/route_planner.gd")
 const MapView := preload("res://view/map_view.gd")
 const LocalEvents := preload("res://core/local_events.gd")
+const Orders := preload("res://core/orders.gd")
 const Staff := preload("res://core/staff.gd")
 const NetworkView := preload("res://view/network_view.gd")
 const Iso := preload("res://view/iso.gd")
@@ -52,7 +53,10 @@ var _fly := {}
 var _save_t := 0.0
 var _coin_t := 0.0
 var _emergency := false
+## Numer awarii albo, z minusem, numer zlecenia pomocy.
 var _repair_id := 0
+var _repair_path := PackedVector2Array()
+var _repair_cut := 0.5
 var _repair_tool: Control
 var _night := -1.0
 var _start := Callable()
@@ -154,6 +158,7 @@ func _build_overlay() -> void:
 		if not dialogs.is_open() and tool == "":
 			view.set_route([], 0)
 			markers.preview = PackedVector2Array())
+	hud.order_picked.connect(func() -> void: open_order(true))
 	hud.event_picked.connect(func() -> void:
 		if not sim.events.current.is_empty():
 			cancel_tool()
@@ -224,6 +229,12 @@ func begin(mode: int, company: String) -> void:
 
 func _clear_trees() -> void:
 	var list: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind in [B.Kind.HUB, B.Kind.POP]).map(func(n: Dictionary) -> Vector2: return n.pos)
+	list.append_array(sim.orders.spots.filter(func(id: int) -> bool: return sim.graph.nodes.has(id)).map(func(id: int) -> Vector2: return sim.graph.nodes[id].pos))
+	var o: Dictionary = sim.orders.current
+	if o.get("kind", "") in ["fete", "wifi"] and o.state != "offer":
+		list.append(Vector2(o.x, o.y))
+		if o.kind == "fete":
+			list.append(Vector2(o.x + 16.0, o.y + 16.0))
 	for c in map.set_cleared(list):
 		view.refresh(c)
 
@@ -245,6 +256,7 @@ func _connect_sim() -> void:
 		play("level")
 		hud.toast("Zadanie wykonane: +%s" % B.money_text(m.reward), "good"))
 	sim.graph.topology_changed.connect(_clear_trees)
+	sim.orders.changed.connect(_clear_trees)
 	_clear_trees()
 	sim.homes.changed.connect(func(id: int) -> void: view.refresh(Vector2i(map.lots[id].pos / map.chunk_m)))
 	for id in map.sites:
@@ -288,6 +300,13 @@ func _connect_sim() -> void:
 		else:
 			play("error")
 			hud.toast("%s: jakość %d%%, tym razem bez premii." % [t, int(e.quality * 100.0)], "bad"))
+	sim.orders.offered.connect(func(o: Dictionary) -> void:
+		play("connect")
+		hud.toast("Nowe zlecenie: %s, %s." % [Orders.TYPES[o.kind].title.to_lower(), B.money_text(Orders.gross(o))], "good"))
+	sim.orders.finished.connect(func(o: Dictionary, paid: float) -> void:
+		play("level" if paid > 0.0 else "error")
+		if paid > 0.0:
+			hud.toast("Zlecenie wykonane: %s, +%s" % [Orders.TYPES[o.kind].title.to_lower(), B.money_text(paid)], "good"))
 	sim.incidents.incident_resolved.connect(func(i: Dictionary) -> void:
 		play("fixed")
 		markers.float_text(i.pos, "Naprawione", Color("8dff9f")))
@@ -625,6 +644,9 @@ func _tap(p: Vector2) -> void:
 			cancel_tool()
 			dialogs.offer(id)
 			return
+	if not sim.orders.current.is_empty() and markers.order_point().distance_to(p) < 46.0:
+		open_order(false)
+		return
 	var req := 0
 	var bd := 46.0
 	for id in sim.requests:
@@ -1001,7 +1023,7 @@ func _open_cable(x: int, y: int) -> void:
 	var a: Dictionary = sim.graph.nodes[plan.a]
 	var b: Dictionary = sim.graph.nodes[plan.b]
 	var own := _own_parcels([a.pos, b.pos])
-	var job := {"title": "Kabel %s → %s" % [a.name, ("blok" if b.block else "duży klient") if b.kind == B.Kind.CLIENT else b.name], "icon": "cable", "index": 0, "a": a.pos, "b": b.pos, "own": own,
+	var job := {"title": "Kabel %s → %s" % [a.name, ("blok" if b.block else "duży klient" if b.name == "" else b.name) if b.kind == B.Kind.CLIENT else b.name], "icon": "cable", "index": 0, "a": a.pos, "b": b.pos, "own": own,
 		"drop": false, "variants": _variants(a.pos, b.pos, false, own, []),
 		"margin": func(l: float) -> float: return sim.graph.margin_after(plan.a, l, plan.b),
 		"note": "To będzie linia zapasowa na wypadek awarii." if plan.standby else "",
@@ -1188,6 +1210,8 @@ func start_repair(id: int) -> void:
 	var inc: Dictionary = sim.incidents.active[id]
 	var e: Dictionary = sim.graph.edges[inc.edge]
 	_repair_id = id
+	_repair_path = e.path
+	_repair_cut = e.cut_at
 	var from: Dictionary = sim.graph.nodes[e.a]
 	_repair_tool = dialogs.repair(e.length, e.cut_at * e.length, from.name if from.name != "" else B.KIND_NAME[from.kind])
 	net.repair = {"hide": id, "probe": null, "van": null, "dir": Vector2.RIGHT}
@@ -1201,29 +1225,32 @@ func start_repair(id: int) -> void:
 
 
 func repair_drive() -> void:
-	if not sim.can_self_repair(_repair_id):
+	var order: bool = _repair_id < 0
+	if not (_can_repair_order() if order else sim.can_self_repair(_repair_id)):
 		dialogs.close()
 		return
 	var tool := _repair_tool
-	var e: Dictionary = sim.graph.edges[sim.incidents.active[_repair_id].edge]
-	var goal: float = (e.cut_at * e.length if tool.on_target() else tool.cursor) / e.length
+	var path := _repair_path
+	var length: float = sim.jobs.path_length(path)
+	var goal: float = _repair_cut if tool.on_target() else tool.cursor / length
 	tool.go("drive")
 	play("tap")
 	var tw := tool.create_tween()
 	tw.tween_method(func(k: float) -> void:
 		if net.repair.is_empty():
 			return
-		var p: Vector2 = sim.jobs.point_at(e.path, goal * k)
-		var q: Vector2 = sim.jobs.point_at(e.path, minf(1.0, goal * k + 0.01))
+		var p: Vector2 = sim.jobs.point_at(path, goal * k)
+		var q: Vector2 = sim.jobs.point_at(path, minf(1.0, goal * k + 0.01))
 		net.repair["van"] = p
 		if q.distance_to(p) > 0.05:
-			net.repair["dir"] = (q - p).normalized(), 0.0, 1.0, clampf(goal * e.length / 160.0, 0.7, 2.2)).set_trans(Tween.TRANS_SINE)
+			net.repair["dir"] = (q - p).normalized(), 0.0, 1.0, clampf(goal * length / 160.0, 0.7, 2.2)).set_trans(Tween.TRANS_SINE)
 	tw.tween_callback(func() -> void:
 		if tool.on_target():
 			net.repair["probe"] = null
 			markers.hidden_incident = 0
 			net.repair["hide"] = 0
-			fly_to(sim.incidents.active[_repair_id].pos, maxf(camera.zoom.x, 3.6))
+			net.repair["hide_order"] = false
+			fly_to(sim.jobs.point_at(path, _repair_cut), maxf(camera.zoom.x, 3.6))
 			tool.go("strip", "Jest przerwa! Przeciągnij szczypce w prawo i odsłoń szklane włókno.")
 		else:
 			play("error")
@@ -1233,6 +1260,17 @@ func repair_drive() -> void:
 
 func _repair_done(loss: float) -> void:
 	var bonus: float = sim.self_repair_bonus(loss)
+	if _repair_id < 0:
+		if not _can_repair_order():
+			dialogs.close()
+			return
+		sim.stats.self_repairs += 1
+		if loss < B.SELF_REPAIR_BONUS[0][0]:
+			sim.stats.perfect += 1
+		_repair_tool.note = "Mistrzowski spaw! Sąsiad dziękuje." if loss < 0.05 else "Spaw trzyma. Sąsiad dziękuje."
+		_repair_tool.step_changed.emit()
+		sim.orders.helped(-_repair_id, sim)
+		return
 	if not sim.self_repair(_repair_id, loss):
 		dialogs.close()
 		return
@@ -1289,7 +1327,7 @@ func remove_cable(id: int) -> void:
 
 
 ## Wybor nowej trasy dla istniejacego kabla. Przylacze domu mozna tez przepiac do innej mufy.
-func start_rebuild(id: int, turn := 0) -> void:
+func start_rebuild(id: int, turn := 0, only_buried := false) -> void:
 	if not sim.can_rebuild(id):
 		return
 	var e: Dictionary = sim.graph.edges[id]
@@ -1306,10 +1344,10 @@ func start_rebuild(id: int, turn := 0) -> void:
 	var a: Dictionary = sources[turn % sources.size()]
 	var own := _own_parcels([a.pos, b.pos])
 	var vs: Array = _variants(a.pos, b.pos, drop, own, []).filter(func(v: Dictionary) -> bool:
-		return a.id != e.a or v.medium != e.medium or absf(v.length - e.length) > 1.0)
+		return (not only_buried or v.medium == B.Medium.BURIED) and (a.id != e.a or v.medium != e.medium or absf(v.length - e.length) > 1.0))
 	if vs.is_empty():
 		if turn + 1 < sources.size():
-			start_rebuild(id, turn + 1)
+			start_rebuild(id, turn + 1, only_buried)
 		else:
 			hud.toast("Nie ma innej trasy dla tego kabla.", "warn")
 		return
@@ -1320,7 +1358,7 @@ func start_rebuild(id: int, turn := 0) -> void:
 		"credit": sim.salvage_of(id),
 		"note": "Od: %s. Stary kabel działa, dopóki nowy nie jest gotowy." % a.name,
 		"margin": func(l: float) -> float: return sim.graph.margin_after(a.id, l, b.id),
-		"extra": [["Inna mufa", func() -> void: start_rebuild(id, turn + 1)]] if sources.size() > 1 else [],
+		"extra": [["Inna mufa", func() -> void: start_rebuild(id, turn + 1, only_buried)]] if sources.size() > 1 else [],
 		"confirm": func(r: Dictionary) -> void:
 			if sim.rebuild_cable(id, a.id, r) != 0:
 				play("build")
@@ -1367,6 +1405,102 @@ func connect_big(id: int, turn := 0) -> void:
 				play("build")
 				cancel_tool(),
 	})
+
+
+# --- zlecenia specjalne ---
+
+func open_order(fly: bool) -> void:
+	var o: Dictionary = sim.orders.current
+	if o.is_empty():
+		return
+	play("tap")
+	cancel_tool()
+	if fly:
+		fly_to(Vector2(o.x, o.y), maxf(camera.zoom.x, 2.6))
+	dialogs.order()
+
+
+func take_order() -> void:
+	if not sim.orders.accept(sim):
+		dialogs.close()
+		return
+	play("level")
+	var o: Dictionary = sim.orders.current
+	fly_to(Vector2(o.x, o.y), maxf(camera.zoom.x, 2.6))
+	dialogs.order()
+
+
+func send_order_crew() -> void:
+	if sim.orders.send_crew(sim):
+		play("build")
+		dialogs.order()
+
+
+func do_order(turn := 0) -> void:
+	var o: Dictionary = sim.orders.current
+	if o.is_empty() or o.state != "work":
+		dialogs.close()
+		return
+	if o.kind == "bury":
+		cancel_tool()
+		start_rebuild(o.edge, 0, true)
+		return
+	cancel_tool()
+	var backup: bool = o.kind == "backup"
+	var node: int = sim.subscribers[o.client].node if backup and sim.subscribers.has(o.client) else 0
+	var at: Vector2 = sim.graph.nodes[node].pos if node != 0 else Vector2(o.x, o.y)
+	var near: Array = Orders.sources(at, sim, Orders.linked(node, sim) if backup else []).slice(0, 5)
+	if near.is_empty():
+		hud.toast("W zasięgu %d m nie ma wolnego portu z sygnałem. Rozbuduj HUB albo zawieś bliżej mufę." % int(B.ORDER_REACH_M), "warn")
+		dialogs.order()
+		return
+	var n: Dictionary = near[turn % near.size()]
+	var own := _own_parcels([n.pos, at])
+	markers.picked = n.id
+	show_route({
+		"title": Orders.TYPES[o.kind].title, "icon": Orders.TYPES[o.kind].icon, "index": 0, "variants": _variants(n.pos, at, false, own, []), "own": own,
+		"drop": false, "a": n.pos, "b": at, "note": "Od: %s.%s" % [n.name, "" if backup else " Połowa kosztu kabla wróci po imprezie." if o.kind == "fete" else ""],
+		"margin": func(l: float) -> float: return sim.graph.predict_margin(n.id, l),
+		"extra": [["Inny węzeł", func() -> void: do_order(turn + 1)]] if near.size() > 1 else [],
+		"confirm": func(r: Dictionary) -> void:
+			if (sim.build_edge(n.id, node, r) if backup else sim.orders.connect_place(n.id, r, sim)) != 0:
+				play("build")
+				cancel_tool(),
+	})
+
+
+func _can_repair_order() -> bool:
+	var o: Dictionary = sim.orders.current
+	return not o.is_empty() and o.kind == "help" and o.state == "work" and not o.sent and int(o.id) == -_repair_id
+
+
+## Tryb montera na cudzej linii: droga do przerwy i kawalek za nia.
+func repair_order() -> void:
+	cancel_tool()
+	var o: Dictionary = sim.orders.current
+	_repair_id = -int(o.id)
+	if not _can_repair_order():
+		return
+	var at := Vector2(o.x, o.y)
+	var way: PackedVector2Array = planner.along_roads(sim.jobs.base_pos, at, B.Medium.AERIAL, false).get("path", PackedVector2Array([at - Vector2(120, 40), at]))
+	var total: float = sim.jobs.path_length(way)
+	var path := PackedVector2Array()
+	for i in 12:
+		path.append(sim.jobs.point_at(way, maxf(0.0, 1.0 - 150.0 / total * (1.0 - i / 12.0))))
+	path.append(at)
+	var dir := (at - path[10]).normalized()
+	path.append(at + (dir if dir.length() > 0.1 else Vector2.RIGHT) * 60.0)
+	_repair_path = path
+	var length: float = sim.jobs.path_length(path)
+	_repair_cut = 1.0 - at.distance_to(path[path.size() - 1]) / length
+	_repair_tool = dialogs.repair(length, _repair_cut * length, "skrzynka sąsiada")
+	net.repair = {"hide": 0, "hide_order": true, "probe": null, "van": null, "dir": Vector2.RIGHT}
+	var probe := func(m: float) -> void:
+		net.repair["probe"] = sim.jobs.point_at(path, m / length)
+	_repair_tool.probe_moved.connect(probe)
+	probe.call(_repair_tool.cursor)
+	_repair_tool.finished.connect(_repair_done)
+	_frame_path(path)
 
 
 # --- wyroznianie kabli ---

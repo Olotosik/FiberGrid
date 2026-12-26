@@ -7,6 +7,7 @@ const Homes := preload("res://core/homes.gd")
 const B := preload("res://core/balance.gd")
 const RepairTool := preload("res://ui/repair_tool.gd")
 const LocalEvents := preload("res://core/local_events.gd")
+const Orders := preload("res://core/orders.gd")
 const Simulation := preload("res://core/simulation.gd")
 const Incidents := preload("res://core/incident_manager.gd")
 const Staff := preload("res://core/staff.gd")
@@ -749,7 +750,10 @@ func _ask_removal(id: int, e: Dictionary, b: Dictionary) -> void:
 	var text := "Kabel zniknie z mapy, a Ty dostaniesz zwrot części kosztów."
 	var color := S.TEXT
 	if sim.is_only_line(id):
-		if sim.pending.has(b.ref):
+		if b.ref < 0:
+			text = "To łącze zlecenia. Bez niego zleceniodawca zostanie bez internetu."
+			color = S.RED
+		elif sim.pending.has(b.ref):
 			text = "Budowa zostanie przerwana. Zgłoszenie wróci na mapę."
 		elif b.block:
 			text = "Cały blok straci internet, a wszystkie mieszkania zrezygnują (%d)." % b.weight
@@ -781,7 +785,6 @@ func offer(id: int) -> void:
 	_line("Płaci", B.money_text(o.pay) + " / mies.", S.GREEN)
 	_line("Premia na start", B.money_text(o.pay * B.BIG_SIGN_BONUS), S.GREEN)
 	_line("Ruch w sieci", B.bandwidth_text(o.mbps / 1000.0))
-	_line("Linia zapasowa", "wymagana" if o.backup else "niekonieczna", S.AMBER if o.backup else S.TEXT)
 	var left := _line("Zostało", "")
 	_live = func() -> void:
 		if not sim.contracts.offers.has(id):
@@ -789,8 +792,6 @@ func offer(id: int) -> void:
 			return
 		left.text = S.time_text(sim.contracts.offers[id].until - sim.time_s)
 	_live.call()
-	if o.backup:
-		_body.add_child(S.wrap("Bez drugiego kabla zapłaci tylko połowę. Dołożysz go później, a przy awarii przełączy się sam.", 20))
 	if sim.mode == B.Mode.HARD:
 		_body.add_child(S.wrap("Kara %s za miesiąc, w którym łącze nie działa dłużej niż %d s." % [B.money_text(o.pay * B.BIG_FINE), int(B.BIG_DOWN_S)], 20, S.AMBER))
 	if sim.pending.has(id):
@@ -823,9 +824,9 @@ func big_client(id: int) -> void:
 		var n: Dictionary = sim.graph.nodes[c.node]
 		var has: bool = sim.contracts.has_backup(c, sim.graph)
 		pay.text = B.money_text(sim.price_of(c)) + " / mies."
-		pay.add_theme_color_override("font_color", S.AMBER if c.big.backup and not has else S.GREEN)
-		backup.text = "jest" if has else ("brak, płaci połowę" if c.big.backup else "brak")
-		backup.add_theme_color_override("font_color", S.GREEN if has else (S.RED if c.big.backup else S.MUTED))
+		pay.add_theme_color_override("font_color", S.GREEN)
+		backup.text = "jest" if has else "brak"
+		backup.add_theme_color_override("font_color", S.GREEN if has else S.MUTED)
 		sat.text = "%d%%" % int(c.sat)
 		sig.text = ("na linii zapasowej" if int(c.big.auto) != 0 else _signal_word(n.margin)) if n.online else "brak"
 		sig.add_theme_color_override("font_color", (S.AMBER if int(c.big.auto) != 0 else S.GREEN) if n.online else S.RED)
@@ -833,7 +834,7 @@ func big_client(id: int) -> void:
 		ends.text = "%d mies." % ceili((c.big.ends - sim.time_s) / B.MONTH_S)
 	_live.call()
 	if not sim.contracts.has_backup(s, sim.graph):
-		_body.add_child(S.wrap("Drugi kabel poprowadź najlepiej z innej mufy albo prosto z HUB-a, żeby jedna awaria nie przerwała obu.", 20))
+		_body.add_child(S.wrap("Drugi kabel nie jest potrzebny, ale uchroni przed awarią. Poprowadź go najlepiej z innej mufy albo prosto z HUB-a, żeby jedna awaria nie przerwała obu.", 20))
 		_footer([_primary("Dodaj linię zapasową", func() -> void: game.start_cable_from(s.node))])
 
 
@@ -1346,6 +1347,89 @@ func repair(length: float, cut_m: float, source: String) -> Control:
 	tool.step_changed.connect(show)
 	show.call()
 	return tool
+
+
+# --- zlecenia specjalne ---
+
+func _order_text(o: Dictionary) -> String:
+	match o.kind:
+		"fete":
+			var what: String = {"Stadion": "Na stadionie", "Park": "W parku", "Kościół": "Przy kościele", "Straż pożarna": "Przy remizie", "Dom kultury": "Przy domu kultury"}.get(o.place, "W okolicy")
+			return "%s szykuje się koncert z transmisją. Potrzebne jest łącze na czas imprezy. Potem kabel zniknie, a część kosztów wróci." % what
+		"bury":
+			return "Gmina remontuje drogę i słupy muszą zniknąć. Przenieś linię %s do ziemi. Zapłata pokrywa koszt kopania." % o.place
+		"help":
+			return "%s ma zerwany kabel i nie ma wolnej ekipy. Wyślij serwis albo zespawaj go samodzielnie." % o.place
+		"wifi":
+			return "Gmina chce darmowego Wi-Fi dla mieszkańców. Poprowadź kabel i utrzymaj punkt przez %d miesiące. Okoliczni klienci będą zadowoleni." % int(B.ORDER_WIFI_MONTHS)
+	return "%s chce drugiego kabla z innego miejsca, żeby jedna awaria nie odcięła internetu." % o.place
+
+
+func order() -> void:
+	var o: Dictionary = sim.orders.current
+	if o.is_empty():
+		return
+	var id: int = o.id
+	var shown: String = _order_step(o)
+	_open("order", Orders.TYPES[o.kind].title, Orders.TYPES[o.kind].icon)
+	_body.add_child(S.wrap(_order_text(o), 21, S.TEXT))
+	var pay := _line("Zapłata z VAT", "", S.GREEN)
+	if o.get("est", 0.0) > 0.0 and o.state != "on":
+		_line("Szacowany koszt", "ok. " + B.money_text(o.est), S.AMBER)
+	var left := _line("Zostało", "")
+	if o.state == "offer":
+		_line("Czas na wykonanie", S.time_text(o.total))
+		_body.add_child(S.wrap("Po terminie dostaniesz połowę zapłaty." if sim.mode == B.Mode.CALM else "Po terminie nie ma zapłaty, a klienci będą mniej zadowoleni.", 20, S.MUTED if sim.mode == B.Mode.CALM else S.AMBER))
+		_footer([S.button("Nie teraz", func() -> void:
+			sim.orders.decline(sim)
+			close(), 68), _primary("Biorę", func() -> void: game.take_order())])
+	elif o.state == "on":
+		var q := _line("Łącze działa", "")
+		_body.add_child(S.wrap("Cała zapłata czeka, gdy łącze działa przez co najmniej %d%% czasu." % int(B.ORDER_GOAL * 100.0), 20))
+		q.name = "quality"
+	else:
+		var give := S.button("Rezygnuję", func() -> void:
+			sim.orders.resign(sim)
+			close(), 68)
+		match shown:
+			"wait":
+				_body.add_child(S.wrap("Ekipa już nad tym pracuje." if o.kind != "bury" else "Ekipa kopie. Stary kabel działa, dopóki nowy nie jest gotowy.", 20, S.AMBER))
+				_footer([give])
+			"help":
+				_body.add_child(give)
+				_footer([S.button("Napraw samodzielnie", func() -> void: game.repair_order(), 68), _primary("Wyślij ekipę", func() -> void: game.send_order_crew())])
+			_:
+				_footer([give, _primary("Zmień na ziemny" if o.kind == "bury" else "Poprowadź kabel", func() -> void: game.do_order())])
+	_live = func() -> void:
+		var c: Dictionary = sim.orders.current
+		if c.is_empty() or c.id != id:
+			close()
+			return
+		if _order_step(c) != shown:
+			order()
+			return
+		pay.text = B.money_text(Orders.gross(c))
+		left.text = S.time_text(c.until - sim.time_s)
+		left.add_theme_color_override("font_color", S.RED if c.late else S.TEXT)
+		var ql := _body.find_child("quality", true, false) as Label
+		if ql != null:
+			ql.text = "%d%%" % int(sim.orders.quality() * 100.0)
+			ql.add_theme_color_override("font_color", S.GREEN if sim.orders.quality() >= B.ORDER_GOAL else S.RED)
+	_live.call()
+
+
+## Na jakim etapie jest zlecenie: od tego zalezy, jakie przyciski pokazac.
+func _order_step(o: Dictionary) -> String:
+	if o.state != "work":
+		return o.state
+	match o.kind:
+		"help":
+			return "wait" if o.sent else "help"
+		"bury":
+			return "wait" if sim.graph.edges.values().any(func(e: Dictionary) -> bool: return e.replaces == o.edge) else "do"
+		"backup":
+			return "wait" if sim.subscribers.has(o.client) and sim.graph.inputs_used(sim.subscribers[o.client].node) > 1 else "do"
+	return "wait" if o.node != 0 else "do"
 
 
 func event() -> void:

@@ -6,18 +6,18 @@ const B := preload("res://core/balance.gd")
 signal offered(id: int)
 signal changed
 
-## Nazwa miejsca z mapy -> [ruch w Mb/s, zaplata miesiecznie, czy wymaga linii zapasowej].
+## Nazwa miejsca z mapy -> [ruch w Mb/s, zaplata miesiecznie].
 const PLACES := {
-	"Szkoła": [600, 900, false], "Przedszkole": [200, 450, false], "Urząd": [300, 750, true],
-	"Market": [300, 800, false], "Market budowlany": [300, 900, false], "Galeria handlowa": [900, 2200, true],
-	"Przychodnia": [300, 800, true], "Ośrodek zdrowia": [300, 800, true], "Szpital": [2000, 3500, true],
-	"Straż pożarna": [200, 650, true], "Policja": [200, 700, true], "Bank": [200, 800, true],
-	"Dom kultury": [300, 500, false], "Biblioteka": [200, 400, false], "Stacja paliw": [200, 600, false],
-	"Hala sportowa": [400, 700, false], "Kino": [500, 900, false], "Skład budowlany": [200, 550, false],
-	"Zakład": [800, 1400, true],
+	"Szkoła": [600, 900], "Przedszkole": [200, 450], "Urząd": [300, 750],
+	"Market": [300, 800], "Market budowlany": [300, 900], "Galeria handlowa": [900, 2200],
+	"Przychodnia": [300, 800], "Ośrodek zdrowia": [300, 800], "Szpital": [2000, 3500],
+	"Straż pożarna": [200, 650], "Policja": [200, 700], "Bank": [200, 800],
+	"Dom kultury": [300, 500], "Biblioteka": [200, 400], "Stacja paliw": [200, 600],
+	"Hala sportowa": [400, 700], "Kino": [500, 900], "Skład budowlany": [200, 550],
+	"Zakład": [800, 1400],
 }
 
-## id budynku -> {name, mbps, pay, backup, state: "new" | "signed", until}
+## id budynku -> {name, mbps, pay, state: "new" | "signed", until}
 var offers: Dictionary = {}
 var next_at: float = B.BIG_FIRST_S
 var rng := RandomNumberGenerator.new()
@@ -32,7 +32,7 @@ func tick(dt: float, sim: RefCounted) -> void:
 			changed.emit()
 	if sim.time_s >= next_at:
 		next_at = sim.time_s + 15.0
-		if sim.level >= B.BIG_LEVEL and sim.client_units >= B.BIG_MIN_CLIENTS and offers.size() < B.BIG_MAX_OFFERS:
+		if sim.level >= B.BIG_LEVEL and sim.client_units >= B.BIG_MIN_CLIENTS and offers.size() < B.BIG_MAX_OFFERS and not sim.orders.waiting():
 			_spawn(sim)
 	for id in sim.subscribers:
 		if sim.subscribers[id].has("big"):
@@ -56,7 +56,7 @@ func _spawn(sim: RefCounted) -> void:
 func offer(id: int, sim: RefCounted) -> void:
 	var name: String = sim.world.big_places[id]
 	var p: Array = PLACES[name]
-	offers[id] = {"name": name, "mbps": float(p[0]), "pay": snappedf(p[1] * rng.randf_range(0.9, 1.2), 10.0), "backup": bool(p[2]),
+	offers[id] = {"name": name, "mbps": float(p[0]), "pay": snappedf(p[1] * rng.randf_range(0.9, 1.2), 10.0),
 		"state": "new", "until": sim.time_s + B.BIG_OFFER_S}
 	sim.requests.erase(id)
 	offered.emit(id)
@@ -85,7 +85,7 @@ func start(id: int, node: int, sim: RefCounted) -> void:
 	var o: Dictionary = offers[id]
 	offers.erase(id)
 	sim.subscribers[id] = {"node": node, "plan": 0, "sat": 80.0, "units": 1, "kind": sim.world.clients[id].kind, "free_until": 0.0,
-		"big": {"name": o.name, "mbps": o.mbps, "pay": o.pay, "backup": o.backup, "down": 0.0,
+		"big": {"name": o.name, "mbps": o.mbps, "pay": o.pay, "down": 0.0,
 			"month_end": sim.time_s + B.MONTH_S, "ends": sim.time_s + B.BIG_TERM_MONTHS * B.MONTH_S, "auto": 0}}
 	sim.graph.nodes[node].big = true
 	sim.graph.demand[node] = o.mbps
@@ -103,11 +103,6 @@ static func has_backup(s: Dictionary, graph: RefCounted) -> bool:
 		if graph.edges[eid].state != 0 and graph.edges[eid].replaces == 0:
 			c += 1
 	return c > 1
-
-
-## Ile naprawde placi: bez wymaganej linii zapasowej polowe.
-static func pay_of(s: Dictionary, graph: RefCounted) -> float:
-	return s.big.pay * (0.5 if s.big.backup and not has_backup(s, graph) else 1.0)
 
 
 func _serve(dt: float, sim: RefCounted, s: Dictionary) -> void:

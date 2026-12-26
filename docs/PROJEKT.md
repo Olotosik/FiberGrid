@@ -90,3 +90,13 @@ Autor chce, żeby przy długich obliczeniach (render w Blenderze, przetwarzanie 
 - `MapData.cleared` + `chunk_builder._clear_trees()`: drzewa za HUB-em i POP znikają, bo urządzenia są rysowane nad mapą.
 - `chunk_builder._sort_wings()`: mały budynek za skrzydłem dużego jest rysowany przed nim.
 - `STAFF_LEARN` 0.75 zamiast wyższych progów, żeby nikt nie stracił poziomu.
+
+## Zlecenia specjalne (id 22)
+
+- `core/orders.gd`: najwyżej jedno naraz (`current`), stany `offer` → `work` → `on` (impreza i Wi-Fi). Stałe `ORDER_*` w `balance.gd`, sekundy gry.
+- Impreza i Wi-Fi to węzeł CLIENT z ujemnym `ref`, wagą 0 i `big`, więc nie liczy się jako klient. Po imprezie kabel znika, punkt Wi-Fi zostaje w `spots`.
+- Zapłata = stawka + koszt robót + VAT. Spóźnienie: w trybie spokojnym połowa, w trudnym nic i −3 zadowolenia.
+- Propozycja czeka, aż nie ma ofert firm, wydarzenia, przeciążonych ekip ani więcej niż jednej awarii.
+- `tools/art/zlecenia.py` → `data/art/zlecenia.png/json` (scena, punkt Wi-Fi).
+- Firmy nie mają już pola `backup`; stare zapisy z tym polem działają, pole jest pomijane.
+- Krótki test dotykowy samych zleceń: `ui_play.gd -- <katalog> zlecenia`.

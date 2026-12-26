@@ -11,6 +11,7 @@ const Contracts := preload("res://core/contracts.gd")
 const LocalEvents := preload("res://core/local_events.gd")
 const Staff := preload("res://core/staff.gd")
 const Services := preload("res://core/services.gd")
+const Orders := preload("res://core/orders.gd")
 const Rival := preload("res://core/rival.gd")
 const Homes := preload("res://core/homes.gd")
 const Achievements := preload("res://core/achievements.gd")
@@ -46,6 +47,7 @@ var incidents: IncidentManager
 var events := LocalEvents.new()
 var contracts := Contracts.new()
 var services := Services.new()
+var orders := Orders.new()
 var rival := Rival.new()
 var homes := Homes.new()
 var achievements := Achievements.new()
@@ -77,7 +79,7 @@ var grant_at := 0.0
 var over := false
 ## Zwrot po ostatniej poprawce mapy (0, gdy nic sie nie zmienilo).
 var map_refund := 0.0
-var stats := {"repairs": 0, "lost": 0, "earned": 0.0, "spent": 0.0, "outages": 0, "self_repairs": 0, "perfect": 0, "events_won": 0}
+var stats := {"repairs": 0, "lost": 0, "earned": 0.0, "spent": 0.0, "outages": 0, "self_repairs": 0, "perfect": 0, "events_won": 0, "orders": 0}
 ## Miesiac, w ktorym gracz osiagnal cel gry (0: jeszcze nie).
 var finished_month := 0
 
@@ -136,6 +138,7 @@ func _step(dt: float) -> void:
 	events.tick(dt, self)
 	contracts.tick(dt, self)
 	services.tick(dt, self)
+	orders.tick(dt, self)
 	rival.tick(dt, self)
 	homes.tick(dt, self)
 	incidents.tick(dt, {
@@ -414,7 +417,7 @@ func price_of(s: Dictionary) -> float:
 
 func internet_price(s: Dictionary) -> float:
 	if s.has("big"):
-		return Contracts.pay_of(s, graph)
+		return s.big.pay
 	if s.has("flats"):
 		var sum := 0.0
 		for i in s.flats.size():
@@ -876,6 +879,9 @@ func _on_job_finished(job: Dictionary) -> void:
 			add_xp(15)
 			incidents.on_repaired(job.ref)
 		return
+	if job.kind == "order":
+		orders.helped(job.ref, self)
+		return
 	if job.kind == "pole":
 		if poles.has(job.ref):
 			poles[job.ref].ready = true
@@ -1277,7 +1283,7 @@ func to_dict() -> Dictionary:
 		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
-		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month, "rival": rival.to_dict(), "homes": homes.to_dict(),
+		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month, "rival": rival.to_dict(), "orders": orders.to_dict(), "homes": homes.to_dict(),
 		"poles": poles.keys().map(func(id: int) -> Array: return [id, poles[id].pos.x, poles[id].pos.y, int(poles[id].ready), poles[id].since]),
 	}
 
@@ -1380,6 +1386,7 @@ func from_dict(d: Dictionary) -> void:
 	events.from_dict(d.get("events", {}), self)
 	contracts.from_dict(d.get("contracts", {}), self)
 	services.from_dict(d.get("services", {}))
+	orders.from_dict(d.get("orders", {}), self)
 	achievements.from_dict(d.get("achievements", {}))
 	finished_month = int(d.get("finished", 0))
 	graph.recompute()

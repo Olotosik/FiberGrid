@@ -235,9 +235,30 @@ const EVENT_S := 50.0
 const EVENT_RANGE_M := 700.0
 const EVENT_MIN_CLIENTS := 8
 const EVENT_GOAL := 0.9
-const EVENT_PAY_PER_CLIENT := 30.0
-const EVENT_PAY_MIN := 400.0
-const EVENT_PAY_MAX := 6000.0
+const EVENT_PAY_PER_CLIENT := 22.0
+const EVENT_PAY_MIN := 300.0
+const EVENT_PAY_MAX := 4500.0
+
+# --- zlecenia specjalne ---
+const ORDER_LEVEL := 4
+const ORDER_MIN_CLIENTS := 25
+const ORDER_FIRST_S := 60.0
+## Odstep miedzy propozycjami: 13-17 minut prawdziwego czasu przy zwyklej predkosci.
+const ORDER_EVERY_S := [780.0 * TIME_SCALE, 1020.0 * TIME_SCALE]
+## Najkrotsza przerwa po zakonczonym zleceniu.
+const ORDER_GAP_S := 300.0 * TIME_SCALE
+const ORDER_OFFER_S := 240.0
+const ORDER_REACH_M := 600.0
+## Gra proponuje tylko miejsca blisko sieci, zeby nie zbierac dziesiatek zgod.
+const ORDER_NEAR_M := 260.0
+const ORDER_HELP_WORK_S := 30.0
+const ORDER_FETE_S := 75.0
+const ORDER_WIFI_MONTHS := 3.0
+const ORDER_WIFI_RANGE_M := 400.0
+const ORDER_DEMAND_MBPS := {"fete": 400.0, "wifi": 150.0}
+## Jaka czesc czasu lacze musi dzialac, zeby dostac cala zaplate.
+const ORDER_GOAL := 0.85
+const ORDER_FAIL_SAT := 3.0
 
 const SEASONS := ["Wiosna", "Lato", "Jesień", "Zima"]
 const SEASON_MONTHS := 3

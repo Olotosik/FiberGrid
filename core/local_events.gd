@@ -62,6 +62,9 @@ func _try_announce(sim: RefCounted) -> void:
 	if sim.world == null or not "pois" in sim.world:
 		return
 	next_at = sim.time_s + 6.0
+	# Impreza ze zlecenia wystarczy, druga naraz robilaby zamieszanie.
+	if sim.orders.current.get("kind", "") == "fete":
+		return
 	var found: Array = []
 	for key in TYPES:
 		var t: Dictionary = TYPES[key]

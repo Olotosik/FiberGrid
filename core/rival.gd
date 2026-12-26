@@ -65,6 +65,12 @@ func _add(id: int, sim: RefCounted) -> void:
 	changed.emit()
 
 
+## Gracz odmowil zlecenia: bierze je konkurencja i zyskuje jednego klienta.
+func grow_by_order(sim: RefCounted) -> void:
+	sim.message.emit("%s wziął zlecenie, którego nie chciałeś." % NAME, "warn")
+	_grow(sim)
+
+
 func _take_waiting(sim: RefCounted) -> bool:
 	var late: Array = sim.requests.keys().filter(func(id: int) -> bool:
 		var r: Dictionary = sim.requests[id]

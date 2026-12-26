@@ -51,6 +51,7 @@ func _init() -> void:
 	test_self_repair()
 	test_cables()
 	test_contracts()
+	test_orders()
 	test_staff()
 	test_workload()
 	test_own_poles()
@@ -455,7 +456,7 @@ func test_day_and_events() -> void:
 			if not ev.current.is_empty():
 				ev.tick(0.5, s)
 		ok(got.size() == 1 and got[0].success == good, "wydarzenie rozliczone: %s" % good)
-		near(s.money - before, 400.0 if good else 0.0, "premia za wydarzenie", 0.5)
+		near(s.money - before, 300.0 if good else 0.0, "premia za wydarzenie", 0.5)
 		ok(s.graph.boost.is_empty(), "po wydarzeniu ruch wraca do normy")
 
 
@@ -495,6 +496,7 @@ func run(s: Simulation, seconds: float) -> void:
 		s.time_s += 0.5
 		s.jobs.tick(0.5)
 		s.contracts.tick(0.5, s)
+		s.orders.tick(0.5, s)
 
 
 func reload(s: Simulation) -> Simulation:
@@ -595,11 +597,11 @@ func test_contracts() -> void:
 		run(s, 120)
 		ok(s.subscribers.has(id) and s.subscribers[id].has("big") and s.contracts.offers.is_empty(), "umowa działa")
 		var u: Dictionary = s.subscribers[id]
-		near(s.price_of(u), u.big.pay * 0.5, "bez linii zapasowej płaci połowę", 0.5)
+		near(s.price_of(u), u.big.pay, "bez linii zapasowej płaci całość", 0.5)
 		var e2: int = s.build_edge(h2, u.node, flat_route(p + Vector2(0, 250), p))
 		ok(e2 != 0 and s.graph.edges[e2].standby, "drugi kabel jest zapasem")
 		run(s, 120)
-		near(s.price_of(u), u.big.pay, "z linią zapasową płaci całość", 0.5)
+		near(s.price_of(u), u.big.pay, "zapas nie zmienia zapłaty", 0.5)
 		var inc: Dictionary = s.incidents.start_cut(e1, "line_break")
 		ok(not s.graph.nodes[u.node].online, "awaria głównego kabla")
 		run(s, 1)
@@ -621,6 +623,127 @@ func test_contracts() -> void:
 	d.mission = 9
 	t.from_dict(JSON.parse_string(JSON.stringify(d)))
 	ok(t.mission().id == "reg2", "stary zapis zachowuje bieżące zadanie")
+
+
+## Siec przy stadionie w Skolyszynie z jednym HUB-em, gotowa na zlecenia.
+func order_sim(mode: int) -> RefCounted:
+	var s := new_sim(mode)
+	s.level = 5
+	s.money = 300000.0
+	var c: Vector2 = map.pois.filter(func(p: Dictionary) -> bool: return p.name == "Stadion" and map.region_at(p.pos) == 0)[0].pos
+	s.graph.add_node(B.Kind.HUB, c + Vector2(150, 40), {"level": 3, "name": "HUB-01"})
+	s.graph.add_node(B.Kind.HUB, c + Vector2(-200, 60), {"level": 3, "name": "HUB-02"})
+	s.graph.recompute()
+	s.jobs.base_pos = c
+	s.orders.next_at = 1e9
+	s.contracts.next_at = 1e9
+	s.events.next_at = 1e9
+	s.incidents.rng.seed = 3
+	return s
+
+
+func test_orders() -> void:
+	const Orders := preload("res://core/orders.gd")
+	for mode in [B.Mode.CALM, B.Mode.HARD]:
+		var s := order_sim(mode)
+		var got: Array = []
+		var watch := func(x: RefCounted) -> void: x.orders.finished.connect(func(o: Dictionary, paid: float) -> void: got.append([o.kind, paid]))
+		watch.call(s)
+		# Impreza: kabel, zapis w trakcie, zaplata i sprzatanie.
+		ok(s.orders.offer("fete", s) and s.orders.waiting(), "propozycja imprezy")
+		var full: float = Orders.gross(s.orders.current)
+		near(full, s.orders.current.pay * 1.23, "zapłata z VAT", 1.0)
+		ok(s.orders.accept(s) and s.orders.current.state == "work", "zlecenie przyjęte")
+		var at := Vector2(s.orders.current.x, s.orders.current.y)
+		var src: Dictionary = Orders.sources(at, s)[0]
+		ok(map.obstacle_at(at, 2.0) == "" and s.orders.connect_place(src.id, flat_route(src.pos, at), s) != 0, "kabel do sceny")
+		s = reload(s)
+		watch.call(s)
+		for i in 200:
+			if s.orders.current.get("state", "") == "on":
+				break
+			run(s, 1)
+		ok(s.orders.current.state == "on" and s.graph.nodes[s.orders.current.node].online, "impreza trwa")
+		s = reload(s)
+		watch.call(s)
+		ok(s.graph.demand[s.orders.current.node] > 0.0, "ruch imprezy po wczytaniu")
+		var units: int = s.graph.online_clients()
+		ok(units == 0, "scena nie liczy się jako klient")
+		run(s, B.ORDER_FETE_S + 5)
+		ok(got == [["fete", full]] and s.orders.current.is_empty() and s.graph.edges.is_empty() and s.graph.nodes.size() == 2, "impreza opłacona, kabel zdjęty %s" % str(got))
+		ok(s.stats.orders == 1, "licznik zleceń")
+		# Kabel pod ziemie.
+		var hubs: Array = s.graph.nodes.keys()
+		var m: int = s.graph.add_node(B.Kind.SPLIT8, s.graph.nodes[hubs[0]].pos + Vector2(120, 0), {"name": "M-01"})
+		wire(s.graph, hubs[0], m)
+		ok(s.orders.offer("bury", s) and s.orders.accept(s), "zlecenie na przekop")
+		var old: int = s.orders.current.edge
+		var r := flat_route(s.graph.nodes[hubs[0]].pos, s.graph.nodes[m].pos)
+		r.medium = B.Medium.BURIED
+		ok(s.rebuild_cable(old, hubs[0], r) != 0, "przebudowa ruszyła")
+		run(s, 10)
+		s = reload(s)
+		watch.call(s)
+		run(s, 160)
+		ok(got.size() == 2 and got[1][0] == "bury" and got[1][1] > 0.0, "kabel w ziemi opłacony")
+		# Pomoc sasiadowi.
+		ok(s.orders.offer("help", s) and s.orders.accept(s) and s.orders.send_crew(s) and not s.orders.send_crew(s), "ekipa do sąsiada")
+		s = reload(s)
+		watch.call(s)
+		run(s, 150)
+		ok(got.size() == 3 and got[2][1] > 0.0, "sąsiad zapłacił")
+		# Wi-Fi zostaje na mapie.
+		ok(s.orders.offer("wifi", s) and s.orders.accept(s), "zlecenie na Wi-Fi")
+		at = Vector2(s.orders.current.x, s.orders.current.y)
+		src = Orders.sources(at, s)[0]
+		s.orders.connect_place(src.id, flat_route(src.pos, at), s)
+		run(s, 60 + B.ORDER_WIFI_MONTHS * B.MONTH_S)
+		ok(got.size() == 4 and got[3][1] > 0.0 and s.orders.spots.size() == 1 and s.graph.nodes.has(s.orders.spots[0]), "punkt Wi-Fi zostaje")
+		s = reload(s)
+		watch.call(s)
+		ok(s.orders.spots.size() == 1, "punkt Wi-Fi po wczytaniu")
+		# Termin.
+		ok(s.orders.offer("help", s) and s.orders.accept(s), "zlecenie na czas")
+		var pay: float = Orders.gross(s.orders.current)
+		run(s, s.orders.current.total + 2)
+		if mode == B.Mode.CALM:
+			ok(s.orders.current.late and s.orders.send_crew(s), "w trybie spokojnym można dokończyć")
+			run(s, 150)
+			near(got[4][1], pay * 0.5, "spóźnione płaci połowę", 1.0)
+		else:
+			ok(s.orders.current.is_empty() and got[4][1] == 0.0, "w trybie trudnym przepada")
+		s.orders.offer("help", s)
+		s.orders.decline(s)
+		ok(s.orders.current.is_empty() and got.size() == 5, "odmowa bez konsekwencji")
+	# Kiedy przychodzi propozycja.
+	var q := order_sim(B.Mode.CALM)
+	q.client_units = 30
+	ok(q.orders.can_offer(q), "spokojna sieć może dostać zlecenie")
+	q.level = 3
+	ok(not q.orders.can_offer(q), "nie przed 4. poziomem")
+	q.level = 5
+	for i in 5:
+		q.jobs.add_job("ground", "test", i, Vector2.ZERO, 50.0)
+	ok(not q.orders.can_offer(q), "nie, gdy ekipa jest przeciążona")
+	# Drugi kabel dla waznego miejsca.
+	var b := order_sim(B.Mode.CALM)
+	var id: int = map.big_places.keys().filter(func(i: int) -> bool: return map.big_places[i] in ["Urząd", "Straż pożarna", "Ośrodek zdrowia"] and map.clients[i].region == 0)[0]
+	var pos: Vector2 = map.clients[id].pos
+	var h1: int = b.graph.add_node(B.Kind.HUB, pos + Vector2(180, 0), {"name": "A"})
+	var h2: int = b.graph.add_node(B.Kind.HUB, pos + Vector2(0, 200), {"name": "B"})
+	b.graph.recompute()
+	b.contracts.offer(id, b)
+	b.contracts.accept(id, b)
+	b.connect_big(id, h1, flat_route(b.graph.nodes[h1].pos, pos))
+	run(b, 60)
+	ok(b.orders.offer("backup", b) and b.orders.accept(b), "zlecenie na zapas")
+	ok(b.build_edge(h2, b.subscribers[id].node, flat_route(b.graph.nodes[h2].pos, pos)) != 0, "drugi kabel")
+	run(b, 60)
+	ok(b.orders.current.is_empty() and b.stats.orders == 1, "zapas opłacony")
+	var d: Dictionary = b.to_dict()
+	d.erase("orders")
+	b.from_dict(JSON.parse_string(JSON.stringify(d)))
+	ok(b.orders.current.is_empty(), "zapis bez zleceń się wczytuje")
 
 
 ## Gotowy kabel z pominieciem zasad laczenia, tylko do testow ekonomii.

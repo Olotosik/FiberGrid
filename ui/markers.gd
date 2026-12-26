@@ -6,6 +6,7 @@ const Icon := preload("res://ui/icon.gd")
 const Iso := preload("res://view/iso.gd")
 const B := preload("res://core/balance.gd")
 const LocalEvents := preload("res://core/local_events.gd")
+const Orders := preload("res://core/orders.gd")
 
 ## Kolor konkurencji na mapie i w kartach.
 const RIVAL := Color("9a3f86")
@@ -110,6 +111,7 @@ func _draw() -> void:
 	_draw_work(screen)
 	_draw_requests(screen)
 	_draw_offers()
+	_draw_order()
 	_draw_incidents(screen)
 	_draw_event(screen)
 	for f in _floats:
@@ -152,6 +154,9 @@ func _draw_pois(screen: Rect2) -> void:
 		if zoom < [99.0, 4.2, 2.3, 1.5][p.weight]:
 			continue
 		var q := to_screen(p.pos, 13.0)
+		var o: Dictionary = sim.orders.current
+		if o.get("kind", "") in ["fete", "wifi"] and o.state != "offer" and p.pos.distance_to(Vector2(o.x, o.y)) < 40.0:
+			continue
 		# Pod znacznikami klientow i ofert, zeby nazwa byla czytelna.
 		if screen.has_point(q) and not sim.contracts.offers.keys().any(func(id: int) -> bool: return offer_point(id).distance_to(q) < 70.0):
 			plate(q + Vector2(0, 30), p.name, 16, Color("f7f3e8"), Color("2b3a48"), Color(0.17, 0.23, 0.28, 0.35))
@@ -305,7 +310,15 @@ func _draw_event(screen: Rect2) -> void:
 
 ## Miejsce teczki z oferta. Poza ekranem znacznik trzyma sie krawedzi.
 func offer_point(id: int) -> Vector2:
-	var p := to_screen(map.clients[id].pos, 14.0) - Vector2(0, 24)
+	return _edge_point(to_screen(map.clients[id].pos, 14.0) - Vector2(0, 24))
+
+
+func order_point() -> Vector2:
+	var o: Dictionary = sim.orders.current
+	return to_screen(Vector2(o.x, o.y), {"fete": 24.0, "wifi": 17.0}.get(o.kind, 12.0)) - Vector2(0, 62)
+
+
+func _edge_point(p: Vector2) -> Vector2:
 	if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(p):
 		return p
 	var m := size * 0.5
@@ -323,6 +336,21 @@ func _draw_offers() -> void:
 		var total := B.BIG_OFFER_S if o.state == "new" else B.BIG_BUILD_S
 		draw_arc(p, 23.0, -PI / 2, -PI / 2 + TAU * clampf((o.until - sim.time_s) / total, 0.0, 1.0), 30, S.AMBER, 3.5, true)
 		plate(p + Vector2(0, 38), o.name + (" · umowa" if o.state == "new" else " · podłącz"), 17, Color(S.NAVY, 0.94), Color("e2d0ff"))
+
+
+func _draw_order() -> void:
+	var o: Dictionary = sim.orders.current
+	if o.is_empty():
+		return
+	var p := order_point() + Vector2(0, sin(_t * 2.6) * 3.0)
+	# Poza ekranem wystarczy przycisk na panelu po lewej.
+	if not Rect2(Vector2.ZERO, size).grow(30.0).has_point(p):
+		return
+	var t: Dictionary = Orders.TYPES[o.kind]
+	badge(p, t.icon, 22.0, Color("1f8a6d"), Color.WHITE)
+	var total: float = B.ORDER_OFFER_S if o.state == "offer" else o.get("span", o.total) if o.state == "on" else o.total
+	draw_arc(p, 24.0, -PI / 2, -PI / 2 + TAU * clampf((o.until - sim.time_s) / total, 0.0, 1.0), 30, S.RED if o.late else S.AMBER, 3.5, true)
+	plate(p + Vector2(0, 39), "Zlecenie" if o.state == "offer" else t.title, 17, Color(S.NAVY, 0.94), Color("b9f5de"))
 
 
 ## Przerywana linia plynaca od mufy do domu.

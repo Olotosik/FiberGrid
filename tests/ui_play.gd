@@ -128,6 +128,21 @@ func _initialize() -> void:
 	await wait(8)
 	await shot("g7")
 	await press("Do gry")
+	if a.size() > 1 and a[1] == "zlecenia":
+		# Krotszy test samych zlecen: mala siec w Skolyszynie.
+		g.sim.money = 400000.0
+		g.sim.level = 5
+		var c: Vector2 = g.map.pois.filter(func(p: Dictionary) -> bool: return p.name == "Stadion" and g.map.region_at(p.pos) == 0)[0].pos
+		var spot: Dictionary = g._road_spot(0, c + Vector2(90, 60))
+		var hub: int = g.sim.place_node(0, spot.pos, 0)
+		var m: int = g.sim.place_node(2, g.map.nearest_pole(spot.pos + Vector2(110, 60), 200.0).pos, 0)
+		var path: PackedVector2Array = g.planner.along_roads(spot.pos, g.sim.graph.nodes[m].pos, 0, false).path
+		g.sim.graph.edges[g.sim.graph.add_edge(hub, m, 0, path)].state = 1
+		g.sim.graph.recompute()
+		await special_orders()
+		print("UI: %d błędów" % fails)
+		quit(1 if fails > 0 else 0)
+		return
 	ok(not g.dialogs.is_open(), "samouczek zamknięty")
 	await tap(Vector2(1440, 37))
 	ok(g.dialogs.kind == "guide", "poradnik pod znakiem zapytania")
@@ -639,6 +654,7 @@ func _initialize() -> void:
 	ok(not g.dialogs.is_open(), "po finale gra toczy się dalej")
 	await rival_and_models()
 	await new_home()
+	await special_orders()
 	# Trasa do klienta, inna mufa, wyroznienie kabli i POP bez kabla.
 	g.sim.money = 200000.0
 	var asked := 0
@@ -824,6 +840,86 @@ func rival_and_models() -> void:
 
 
 ## Budowa nowego domu: trzy etapy na mapie, karta budowy i przylacze tylko w ziemi.
+## Zlecenia specjalne dotykiem: impreza od propozycji do konca, przekop, pomoc sasiadowi, Wi-Fi.
+func special_orders() -> void:
+	g.cancel_tool()
+	g.dialogs.close()
+	g.set_speed(1.0)
+	g.sim.money = 400000.0
+	g.sim.level = maxi(g.sim.level, 5)
+	g.sim.contracts.offers.clear()
+	g.sim.contracts.next_at = 1e9
+	g.sim.events.current = {}
+	g.sim.events.next_at = 1e9
+	for n in g.sim.graph.nodes.values():
+		if n.kind == B.Kind.HUB:
+			n.level = 4
+	g.sim.graph.recompute()
+	var o: RefCounted = g.sim.orders
+	o.current = {}
+	for want in ["fete", "wifi", "help", "bury"]:
+		var made: bool = o.offer(want, g.sim)
+		ok(made, "propozycja: " + want)
+		if not made:
+			continue
+		await wait(20)
+		await press("Nowe · ")
+		await settle()
+		await wait(30)
+		ok(g.dialogs.kind == "order", "karta zlecenia " + want)
+		await shot("90_%s_oferta" % want)
+		await press("Biorę")
+		await settle()
+		await wait(10)
+		if want == "help":
+			await press("Napraw samodzielnie")
+			await wait(30)
+			ok(g.dialogs.kind == "repair", "tryb montera u sąsiada")
+			await shot("90_help_naprawa")
+			g._repair_done(0.02)
+			await wait(20)
+			ok(o.current.is_empty() and g.sim.stats.orders > 0, "sąsiad naprawiony samodzielnie")
+			g.dialogs.close()
+			continue
+		await press("Zmień na ziemny" if want == "bury" else "Poprowadź kabel")
+		await wait(20)
+		ok(g.dialogs.kind == "route", "trasa zlecenia " + want)
+		await shot("90_%s_trasa" % want)
+		if want == "bury":
+			for v in g._variants(g.sim.graph.nodes[g.sim.graph.edges[o.current.edge].a].pos, g.sim.graph.nodes[g.sim.graph.edges[o.current.edge].b].pos, false, [], []):
+				if v.medium == B.Medium.BURIED:
+					ok(g.sim.route_cost(v) < o.gross(o.current), "zapłata pokrywa przekop: %d z %d zł, zgody %d" % [g.sim.route_cost(v), o.gross(o.current), v.parcels.size()])
+		await consents_and_build(true)
+		await wait(10)
+		for i in 80:
+			if o.current.is_empty() or o.current.state == "on":
+				break
+			await sim_run(5)
+			for x in g.sim.incidents.active.keys():
+				g.sim.incidents.resolve(x)
+		if want != "bury":
+			ok(not o.current.is_empty() and o.current.state == "on", "łącze ruszyło: " + want)
+			g.open_order(true)
+			await settle()
+			await wait(40)
+			await shot("91_%s_trwa" % want)
+			g.dialogs.close()
+			await wait(30)
+			await shot("91_%s_mapa" % want)
+			g.fly_to(Vector2(o.current.x + 6, o.current.y + 6), 6.0)
+			await settle()
+			await wait(30)
+			await shot("92_%s_blisko" % want)
+		for i in 120:
+			if o.current.is_empty():
+				break
+			await sim_run(5)
+			for x in g.sim.incidents.active.keys():
+				g.sim.incidents.resolve(x)
+		ok(o.current.is_empty(), "koniec zlecenia " + want)
+	ok(g.sim.stats.orders == 4, "cztery zlecenia wykonane: %d" % g.sim.stats.orders)
+
+
 func new_home() -> void:
 	g.dialogs.close()
 	g.sim.level = maxi(g.sim.level, 4)
@@ -831,7 +927,7 @@ func new_home() -> void:
 	var id := 0
 	var best := INF
 	for k in g.map.lots:
-		if g.map.lots[k].group != 0 or g.map.lots[k].kind != 0 or not g.map.lots[k].region in g.sim.unlocked or g.sim.homes.in_use(k, g.sim):
+		if g.map.lots[k].group != 0 or g.map.lots[k].kind != 0 or not g.map.lots[k].region in g.sim.unlocked or g.sim.homes.in_use(k, g.sim) or g.sim.homes.sites.has(k):
 			continue
 		for n in g.sim.graph.nodes.values():
 			if B.SPLIT_PORTS.has(int(n.kind)) and n.online and n.pos.distance_to(g.map.lots[k].pos) < best:

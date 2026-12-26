@@ -117,6 +117,15 @@ static func excavator(ci: CanvasItem, w: Vector2, t: float) -> void:
 	ci.draw_circle(e, 0.9, Color("4a4f55"))
 
 
+## Punkt Wi-Fi z falami zasiegu.
+static func hotspot(ci: CanvasItem, w: Vector2, on: bool, t: float) -> void:
+	if on:
+		for k in 2:
+			var f := fposmod(t * 0.45 + k * 0.5, 1.0)
+			ellipse(ci, Iso.at(w), 3.0 + 11.0 * f, Color(0.3, 0.85, 1.0, (1.0 - f) * 0.55), 0.5)
+	Sprites.draw(ci, "hot0", Iso.at(w), 1.7)
+
+
 ## Kuna szarpie kabel przy szafce.
 static func marten(ci: CanvasItem, w: Vector2, t: float) -> void:
 	Sprites.load_table()

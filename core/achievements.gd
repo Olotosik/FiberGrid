@@ -26,6 +26,8 @@ const LIST := [
 	{"id": "crew10", "name": "Zgrany zespół", "text": "Zatrudniaj 10 monterów", "kind": "crew", "goal": 10, "reward": 8000},
 	{"id": "big5", "name": "Poważny partner", "text": "Miej umowy z 5 dużymi klientami", "kind": "big", "goal": 5, "reward": 12000},
 	{"id": "events", "name": "Dusza imprezy", "text": "Zdobądź premię za 10 wydarzeń", "kind": "events", "goal": 10, "reward": 9000},
+	{"id": "order5", "name": "Złota rączka okolicy", "text": "Wykonaj 5 zleceń specjalnych", "kind": "orders", "goal": 5, "reward": 4000},
+	{"id": "order20", "name": "Do zadań specjalnych", "text": "Wykonaj 20 zleceń specjalnych", "kind": "orders", "goal": 20, "reward": 15000},
 	{"id": "km", "name": "Kilometry szkła", "text": "Miej 25 km kabli", "kind": "km", "goal": 25, "reward": 15000},
 	{"id": "million", "name": "Milioner", "text": "Miej na koncie milion złotych", "kind": "money", "goal": 1000000, "reward": 40000},
 	{"id": "c1000", "name": "Tysiąc domów", "text": "Obsługuj 1000 klientów", "kind": "clients", "goal": 1000, "reward": 75000},
@@ -62,6 +64,8 @@ func value(a: Dictionary, sim: RefCounted) -> int:
 			return sim.stats.perfect
 		"self":
 			return sim.stats.self_repairs
+		"orders":
+			return sim.stats.orders
 		"events":
 			return sim.stats.events_won
 		"months":

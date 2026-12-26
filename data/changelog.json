@@ -1,5 +1,18 @@
 [
   {
+    "id": 22,
+    "date": "26 grudnia 2026",
+    "title": "Zlecenia specjalne",
+    "items": [
+      "Co około 15 minut może przyjść zlecenie: łącze na imprezę, kabel pod ziemię, pomoc sąsiedniej sieci, internet na rynku albo zapas dla ważnego miejsca. Zawsze jest tylko jedno i możesz odmówić.",
+      "Zlecenia pojawiają się od 4. poziomu i przy co najmniej 25 klientach, gdy w sieci jest spokojnie.",
+      "Na czas imprezy staje scena z publicznością, a punkt Wi-Fi zostaje na mapie na stałe.",
+      "Firmy nie wymagają już linii zapasowej i zawsze płacą całą kwotę. Dotyczy to też umów, które już masz.",
+      "Premie za wydarzenia z okolicy są mniejsze o około jedną czwartą.",
+      "Dwa nowe osiągnięcia: za 5 i za 20 zleceń."
+    ]
+  },
+  {
     "id": 21,
     "date": "26 grudnia 2026",
     "title": "Jasło nabiera kształtu, widać robotę ekip",
