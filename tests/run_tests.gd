@@ -343,6 +343,7 @@ func test_gameplay() -> void:
 		s.incidents.resolve(i)
 	var inc := s.incidents.start_cut(target, "excavator")
 	ok(inc.clients > 1 and s.graph.online_clients() < before + 1, "awaria odcina klientów")
+	s.money = maxf(s.money, 5000.0)
 	var m := s.money
 	ok(s.incidents.dispatch(inc.id) and is_equal_approx(s.money, m - 1800), "wysłanie ekipy kosztuje")
 	ok(not s.incidents.dispatch(inc.id), "nie wysyła dwa razy")
