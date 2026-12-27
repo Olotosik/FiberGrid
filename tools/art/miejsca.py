@@ -494,3 +494,4 @@ from miejsca2 import *
 from miejsca3 import *
 from miejsca4 import *
 from miejsca5 import *
+from miejsca6 import *

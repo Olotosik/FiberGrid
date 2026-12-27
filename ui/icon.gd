@@ -182,6 +182,28 @@ static func paint(ci: CanvasItem, name: String, o: Vector2, s: float, c: Color) 
 			line.call([5, 8, 19, 8, 19, 19, 5, 19, 5, 8])
 			line.call([9, 8, 9, 5, 15, 5, 15, 8])
 			line.call([5, 13, 19, 13])
+		"star":
+			var pts: Array = []
+			for i in 10:
+				var v := Vector2.from_angle(-PI / 2.0 + i * PI / 5.0) * (10.0 if i % 2 == 0 else 4.4)
+				pts.append_array([12.0 + v.x, 12.8 + v.y])
+			fill.call(pts)
+		"tree":
+			line.call([12, 21, 12, 9])
+			line.call([5, 9, 5, 14, 19, 14, 19, 9])
+			for v in [[12.0, 6.0], [5.0, 6.5], [19.0, 6.5]]:
+				dot.call(v[0], v[1], 3.0)
+		"radar":
+			dot.call(12.0, 12.0, 2.4)
+			ring.call(12.0, 12.0, 6.0)
+			ring.call(12.0, 12.0, 10.0)
+		"flood":
+			for y in [8.0, 13.5, 19.0]:
+				line.call([2, y, 5, y - 2.5, 8.5, y, 12, y - 2.5, 15.5, y, 19, y - 2.5, 22, y])
+		"wind":
+			line.call([2, 9, 15, 9, 18, 7, 17, 4, 14, 4])
+			line.call([2, 13.5, 20, 13.5])
+			line.call([2, 18, 12, 18, 15, 19.5, 13.5, 22])
 		"moon":
 			fill.call([14.5, 2.5, 9, 4.2, 5.4, 8.6, 5, 13.6, 7.4, 18.2, 12, 20.8, 17, 20.4, 20.6, 17.4, 15.6, 16.8, 12.2, 13, 11.6, 8])
 		"party":

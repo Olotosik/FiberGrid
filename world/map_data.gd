@@ -29,6 +29,8 @@ var approx_poles: Dictionary = {}
 var own_poles := PackedVector2Array()
 ## Puste dzialki pod nowe domy: id -> {pos, parcel, region, color, poly, drive (dm), radius}.
 var lots: Dictionary = {}
+## Puste dzialki pod centrale: [{pos, region, price, parcels}] (tools/dzialki_hub.py).
+var hub_sites: Array = []
 ## Osiedla: numer -> dzialki budowane razem.
 var estates: Dictionary = {}
 ## Trwajace i skonczone budowy: id dzialki -> etap (0 fundamenty, 1 mury, 2 dom). Ustawia je symulacja.
@@ -91,6 +93,8 @@ func load_all() -> bool:
 		_cells[key].append(d.id)
 		if d.parcel != "" and not _by_parcel.has(d.parcel):
 			_by_parcel[d.parcel] = d.id
+	for q in read_file("hub.bin") if FileAccess.file_exists(DIR + "hub.bin") else []:
+		hub_sites.append({"pos": Vector2(q[0], q[1]) * 0.1, "region": int(q[2]), "price": int(q[3]), "parcels": q[4]})
 	for q in read_file("lots.bin") if FileAccess.file_exists(DIR + "lots.bin") else []:
 		var poly := to_points(q[6])
 		var at := Vector2(q[1], q[2]) * 0.1
@@ -181,6 +185,35 @@ func set_cleared(list: Array) -> Array:
 				out[Vector2i(((p + d) / chunk_m).floor())] = true
 	cleared = list
 	return out.keys()
+
+
+## Najblizsza wolna dzialka pod centrale. used: miejsca juz zajete.
+func hub_site_near(pos: Vector2, dist: float, unlocked: Array, used := []) -> Dictionary:
+	var best := {}
+	var bd := dist
+	for s in hub_sites:
+		var d: float = s.pos.distance_to(pos)
+		if d < bd and s.region in unlocked and not used.any(func(p: Vector2) -> bool: return p.distance_to(s.pos) < 30.0):
+			bd = d
+			best = s
+	return best
+
+
+## Czy w poblizu plynie rzeka albo potok.
+func water_near(pos: Vector2, dist: float) -> bool:
+	for x in [-dist, dist]:
+		for y in [-dist, dist]:
+			var c := Vector2i(((pos + Vector2(x, y)) / chunk_m).floor())
+			parcels_in_chunk(c)
+			for q in _solid_cache.get(c, {}).get("w", []):
+				var ring: PackedVector2Array = q.duplicate()
+				ring.append(q[0])
+				if Geometry2D.is_point_in_polygon(pos, q) or _line_distance(pos, ring) < dist:
+					return true
+			for l in _solid_cache.get(c, {}).get("l", []):
+				if l[1] != 2.6 and _line_distance(pos, l[0]) < dist + l[1]:
+					return true
+	return false
 
 
 ## Nowy dom w tym punkcie: kabel tylko w ziemi.

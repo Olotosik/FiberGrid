@@ -47,6 +47,13 @@ var repair := {}
 var ghost := {}
 ## Podswietlone slupy przy wieszaniu mufy: Array [pozycja].
 var pole_marks: Array = []
+## Wolne dzialki pod HUB (map_data.hub_sites) przy wybranym narzedziu.
+var plots: Array = []
+var snow := false:
+	set(v):
+		if v != snow:
+			snow = v
+			_devices.queue_redraw()
 var _angles: Dictionary = {}
 var _delta := 0.0
 var _glow := Node2D.new()
@@ -98,6 +105,7 @@ func set_night(v: float) -> void:
 		n.material.set_shader_parameter("night", v)
 	var dim := Color.WHITE.lerp(Color(0.62, 0.7, 0.9), v)
 	_devices.modulate = dim
+	_devices.queue_redraw()
 	_actors.modulate = Color.WHITE.lerp(Color(0.8, 0.85, 0.96), v)
 
 
@@ -437,7 +445,43 @@ func signal_color(n: Dictionary) -> Color:
 const RANGE_R := B.POP_RANGE_M * 1.2247
 
 
+## Obrazek siedziby: poziom, rusztowanie w trakcie rozbudowy i wersja zimowa (tools/art/hub.py).
+func _hub_sprite(n: Dictionary) -> String:
+	var up: bool = sim.growing.has(n.id)
+	return "hub%d%d%s" % [n.level + int(up), int(up), "z" if snow else ""]
+
+
+## Stara gra mogla miec HUB przy drodze, gdzie duza siedziba by sie nie zmiescila.
+func _on_plot(pos: Vector2) -> bool:
+	return map != null and Sprites.near.has("hub10") and not map.hub_site_near(pos, 1.0, range(map.regions.size())).is_empty()
+
+
+func hub_height(n: Dictionary) -> float:
+	return [14.0, 18.0, 23.0, 30.0, 33.0][clampi(n.level - 1, 0, 4)] if _on_plot(n.pos) else 25.0
+
+
+func _draw_plots() -> void:
+	if plots.is_empty():
+		return
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	var lines := PackedVector2Array()
+	var h := B.HUB_HALF_M
+	for s in plots:
+		var q: Array = [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)].map(func(o: Vector2) -> Vector2: return Iso.at(s.pos + o))
+		var k := pts.size()
+		pts.append_array(PackedVector2Array(q))
+		for i in 4:
+			cols.append(Color(0.2, 0.95, 0.4, 0.38))
+			lines.append_array([q[i], q[(i + 1) % 4]])
+		idx.append_array([k, k + 1, k + 2, k, k + 2, k + 3])
+	RenderingServer.canvas_item_add_triangle_array(_devices.get_canvas_item(), idx, pts, cols)
+	_devices.draw_multiline(lines, Color(0.25, 1.0, 0.45, 0.95), 0.8)
+
+
 func _draw_devices() -> void:
+	_draw_plots()
 	for id in focus.get("pops", []):
 		if sim.graph.nodes.has(id):
 			Shapes.ellipse(_devices, Iso.at(sim.graph.nodes[id].pos), RANGE_R, Color(TINT.ok, 0.08))
@@ -447,6 +491,13 @@ func _draw_devices() -> void:
 	for n in list:
 		if n.kind in [B.Kind.SPLIT8, B.Kind.SPLIT16] and _needs_pole(n):
 			_devices.draw_line(Iso.at(n.pos), Iso.at(n.pos, 8.4), Color("70503a"), 0.42)
+		if n.kind == B.Kind.HUB and _on_plot(n.pos):
+			var look := _hub_sprite(n)
+			Sprites.draw(_devices, look, Iso.at(n.pos))
+			var lit := "n" + look.trim_suffix("z")
+			if night > 0.02 and Sprites.near.has(lit):
+				Sprites.draw(_devices, lit, Iso.at(n.pos), 1.0, Color(1.7, 1.5, 1.15, night * 0.9))
+			continue
 		_draw_device(n.kind, n.pos, n.level, signal_color(n))
 	for id in sim.poles:
 		var p: Dictionary = sim.poles[id]
@@ -462,6 +513,9 @@ func _draw_devices() -> void:
 			Shapes.ellipse(_devices, Iso.at(ghost.pos), RANGE_R, Color(col, 0.1))
 			Shapes.ellipse(_devices, Iso.at(ghost.pos), RANGE_R, Color(col, 0.9), 1.0)
 		Shapes.ellipse(_devices, Iso.at(ghost.pos), 11.0 + sin(_time * 5.0), Color(col, 0.35))
+		if ghost.kind == B.Kind.HUB and _on_plot(ghost.pos):
+			Sprites.draw(_devices, "hub10z" if snow else "hub10", Iso.at(ghost.pos), 1.0, Color(0.8, 1.0, 0.85, 0.85))
+			return
 		if ghost.kind < 0:
 			_devices.draw_line(Iso.at(ghost.pos), Iso.at(ghost.pos, 8.6), col, 0.8)
 			_devices.draw_line(Iso.at(ghost.pos, 8.0) - Vector2(1.6, 0), Iso.at(ghost.pos, 8.0) + Vector2(1.6, 0), col, 0.6)
@@ -513,6 +567,9 @@ func _draw_actors() -> void:
 				Shapes.marten(_actors, i.pos, _time)
 			"line_break", "snowstorm":
 				Shapes.fallen_line(_actors, i.pos, i.type == "snowstorm")
+			"flood":
+				Shapes.ellipse(_actors, c, 9.0, Color(0.36, 0.42, 0.4, 0.75))
+				Shapes.ellipse(_actors, c, 5.0 + 2.0 * sin(_time * 2.0), Color(0.75, 0.85, 0.85, 0.5), 0.3)
 	for c in sim.jobs.crews:
 		if c.state == "idle":
 			continue

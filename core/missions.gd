@@ -2,7 +2,7 @@ extends RefCounted
 ## Zadania w kolejnosci. Funkcja progress czyta stan symulacji i zwraca biezaca wartosc.
 
 const LIST := [
-	{"id": "hub", "text": "Postaw centralę HUB przy drodze", "kind": "hub", "goal": 1, "reward": 500},
+	{"id": "hub", "text": "Postaw centralę HUB na wolnej działce", "kind": "hub", "goal": 1, "reward": 500},
 	{"id": "c1", "text": "Podłącz pierwszy dom", "kind": "clients", "goal": 1, "reward": 1000},
 	{"id": "c6", "text": "Podłącz 6 domów w Skołyszynie", "kind": "clients", "goal": 6, "reward": 2500},
 	{"id": "s3", "text": "Zamontuj 3 mufy na słupach", "kind": "splitters", "goal": 3, "reward": 2000},

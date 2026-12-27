@@ -12,6 +12,9 @@ var nodes: Dictionary = {}
 var edges: Dictionary = {}
 var adjacency: Dictionary = {}
 var next_id := 1
+## Premie z drzewka rozwoju (core/skills.gd).
+var extra_db := 0.0
+var cap_mult := 1.0
 ## Zapotrzebowanie klientow w Mbps: id wezla klienta -> Mbps.
 var demand: Dictionary = {}
 ## Mnoznik ruchu od pory dnia i osobne mnozniki wezlow podczas wydarzen.
@@ -109,12 +112,16 @@ func inputs_used(id: int) -> int:
 	return c
 
 
+func budget_db() -> float:
+	return B.OPTICAL_BUDGET_DB + extra_db
+
+
 func capacity_gbps(node: Dictionary) -> float:
 	match int(node.kind):
 		B.Kind.HUB:
-			return B.HUB_CAPACITY_GBPS[node.level - 1]
+			return B.HUB_CAPACITY_GBPS[node.level - 1] * cap_mult
 		B.Kind.POP:
-			return B.POP_CAPACITY_GBPS[node.level - 1]
+			return B.POP_CAPACITY_GBPS[node.level - 1] * cap_mult
 	return INF
 
 
@@ -264,11 +271,11 @@ func margin_after(source: int, length_m: float, dst: int) -> float:
 	var d: Dictionary = nodes[dst]
 	if d.kind == B.Kind.CLIENT:
 		return predict_margin(source, length_m)
-	var input := B.OPTICAL_BUDGET_DB - _out_loss(nodes[source], false) - edge_loss_db(length_m)
+	var input := budget_db() - _out_loss(nodes[source], false) - edge_loss_db(length_m)
 	if input < 0.0 or d.kind == B.Kind.POP:
 		return input
 	if not pops_for(dst).is_empty():
-		input = B.OPTICAL_BUDGET_DB - B.CONNECTOR_DB
+		input = budget_db() - B.CONNECTOR_DB
 	return input - pass_loss_db(d.kind) - edge_loss_db(60.0)
 
 
@@ -284,7 +291,7 @@ func path_from_hub(id: int) -> Array:
 ## Zapas mocy na koncu nowej linii poprowadzonej z wezla source.
 func predict_margin(source: int, length_m: float) -> float:
 	var n: Dictionary = nodes[source]
-	return B.OPTICAL_BUDGET_DB - _out_loss(n, true) - edge_loss_db(length_m)
+	return budget_db() - _out_loss(n, true) - edge_loss_db(length_m)
 
 
 func is_passable(e: Dictionary) -> bool:
@@ -326,14 +333,14 @@ func recompute() -> void:
 		n.loss = item[0]
 		n.feed = item[2]
 		n.rerouted = item[3]
-		n.margin = B.OPTICAL_BUDGET_DB - n.loss
+		n.margin = budget_db() - n.loss
 		n.online = n.margin >= 0.0 and not n.down
 		_order.append(id)
 		if not n.online or n.kind == B.Kind.CLIENT:
 			continue
 		if boosted.has(id):
 			n.loss = minf(n.loss, B.CONNECTOR_DB)
-			n.margin = B.OPTICAL_BUDGET_DB - n.loss
+			n.margin = budget_db() - n.loss
 		for eid in adjacency[id]:
 			var e: Dictionary = edges[eid]
 			var o := other_end(e, id)

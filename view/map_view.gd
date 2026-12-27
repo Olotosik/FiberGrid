@@ -43,6 +43,8 @@ var models: Dictionary = {}
 signal models_changed
 var _mood: Dictionary = {}
 var _consent := Node2D.new()
+var _cover := Node2D.new()
+var _cover_state: Dictionary = {}
 var holidays := preload("res://view/holidays.gd").new()
 var consents: RefCounted
 ## Filtr zgod wlaczony przez gracza oraz dzialki aktualnie planowanej trasy.
@@ -73,6 +75,9 @@ func setup(m: MapData) -> void:
 	# Wylot komina wypada w lewym dolnym rogu prostokata, bo wiatr wieje w prawo.
 	_smoke_quad.center_offset = Vector3(5.7, -10.5, 0.0)
 	_consent.draw.connect(_draw_consents)
+	add_child(_cover)
+	_cover.z_index = 195
+	_cover.draw.connect(_draw_coverage)
 
 
 func add_fog(index: int) -> void:
@@ -390,6 +395,10 @@ func _trim_art() -> void:
 			_drop_art(c)
 
 
+func snowy() -> bool:
+	return _mood.get("snow", 0.0) > 0.5
+
+
 func set_mood(key: String, value: float, time := 1.2) -> void:
 	var from: float = _mood.get(key, 0.0)
 	_mood[key] = value
@@ -432,6 +441,30 @@ func _draw_consents() -> void:
 				_paint_parcel(id, _consent_color(r.s == "yes", r.s == "no", int(r.m)))
 	for id in route_parcels:
 		_paint_parcel(id, _consent_color(consents.has_consent(id, route_medium), consents.is_refused(id, route_medium), route_medium))
+
+
+## Mapa zasiegu: {id domu: 0 poza zasiegiem, 1 slabo, 2 dobrze}; pusty slownik chowa ja.
+func set_coverage(states: Dictionary) -> void:
+	_cover_state = states
+	_cover.queue_redraw()
+
+
+func _draw_coverage() -> void:
+	if _cover_state.is_empty():
+		return
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	for id in _cover_state:
+		var c := Iso.at(map.clients[id].pos, 5.0)
+		for ring in [[6.4, Color(0.04, 0.08, 0.12, 0.75)], [5.0, [Color("e0423c"), Color("f5b82e"), Color("35c75a")][_cover_state[id]]]]:
+			var k := pts.size()
+			for i in 8:
+				pts.append(c + Vector2.from_angle(i * TAU / 8.0) * ring[0])
+				cols.append(ring[1])
+			for i in range(1, 7):
+				idx.append_array([k, k + i, k + i + 1])
+	RenderingServer.canvas_item_add_triangle_array(_cover.get_canvas_item(), idx, pts, cols)
 
 
 func _consent_color(yes: bool, no: bool, medium: int) -> Color:

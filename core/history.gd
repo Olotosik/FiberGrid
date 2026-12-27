@@ -33,6 +33,16 @@ static func place_of(parcel: String) -> String:
 	return PLACES.get(parcel.get_slice(".", 0) + "." + parcel.get_slice(".", 1), "")
 
 
+## Nazwa miejscowosci w tym punkcie mapy.
+static func place_near(pos: Vector2, map: RefCounted) -> String:
+	var ids: Array = map.clients_near(pos, 150.0) if map != null else []
+	for id in ids:
+		var n := place_of(map.clients[id].parcel)
+		if n != "":
+			return n
+	return map.regions[map.region_at(pos)].name if map != null and map.region_at(pos) >= 0 else "okolica"
+
+
 func start(sim: RefCounted) -> void:
 	_month = sim.month()
 

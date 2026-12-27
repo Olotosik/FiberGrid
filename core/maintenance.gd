@@ -74,7 +74,7 @@ func tick(dt: float, sim: RefCounted) -> void:
 	var notice := false
 	for e in graph.edges.values():
 		if ages(e, graph) and e.state == 1:
-			e.wear = minf(1.0, e.wear + step * 0.5 / (B.WEAR_HALF_MONTHS[sim.mode] * (B.WEAR_BURIED if e.medium == B.Medium.BURIED else 1.0)))
+			e.wear = minf(1.0, e.wear + sim.skills.mult("wear", 0.7) * step * 0.5 / (B.WEAR_HALF_MONTHS[sim.mode] * (B.WEAR_BURIED if e.medium == B.Medium.BURIED else 1.0)))
 			notice = notice or condition(e) < B.WEAR_NOTICE
 	if notice and not told:
 		told = true

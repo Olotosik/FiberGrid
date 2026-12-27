@@ -96,6 +96,9 @@ func pick_kind(want: String, sim: RefCounted) -> int:
 func in_use(id: int, sim: RefCounted) -> bool:
 	var lot: Dictionary = sim.world.lots[id]
 	var reach: float = lot.radius + 3.0
+	for n in sim.graph.nodes.values():
+		if n.kind == B.Kind.HUB and n.pos.distance_to(lot.pos) < lot.radius + B.HUB_HALF_M * 1.4:
+			return true
 	for p in sim.poles.values():
 		if p.pos.distance_to(lot.pos) < reach:
 			return true

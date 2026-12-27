@@ -60,6 +60,11 @@ func _init() -> void:
 	test_new_homes()
 	test_services()
 	test_history()
+	test_headquarters()
+	test_skills()
+	test_disaster()
+	test_reviews()
+	test_coverage()
 	test_maintenance()
 	test_traffic()
 	test_goals()
@@ -996,6 +1001,144 @@ func test_services() -> void:
 	var b := {"units": 2, "tv": [2, 1, 0], "tel": [0, 0, 1]}
 	Services.trim(b)
 	ok(b.tv == [1, 1, 0] and b.tel == [0, 0, 1], "po odejściu mieszkania znika też jego usługa")
+
+
+func test_headquarters() -> void:
+	ok(map.hub_sites.size() > 1000, "działki pod HUB: %d" % map.hub_sites.size())
+	for r in map.regions.size():
+		ok(map.hub_sites.any(func(q: Dictionary) -> bool: return q.region == r), "działka pod HUB w obszarze %d" % r)
+	var clash := map.hub_sites.filter(func(q: Dictionary) -> bool: return map.clients_near(q.pos, 14.0).size() > 0)
+	ok(clash.is_empty(), "na działkach pod HUB nie stoją domy (%d)" % clash.size())
+	var s := new_sim(B.Mode.CALM)
+	var site: Dictionary = map.hub_site_near(map.regions[0].center, 900.0, [0])
+	ok(not site.is_empty() and s.node_cost(B.Kind.HUB) + site.price < s.money * 0.6, "na start stać na działkę: %d zł z %d" % [s.node_cost(B.Kind.HUB) + site.get("price", 0), s.money])
+	var before := s.money
+	var hub: int = s.place_node(B.Kind.HUB, site.pos, 0, site)
+	ok(hub != 0 and is_equal_approx(before - s.money, 8000.0 + site.price), "HUB kosztuje sprzęt i działkę")
+	ok(s.consents.has_consent(site.parcels[0], B.Medium.BURIED), "własna działka nie wymaga zgody")
+	ok(map.hub_site_near(site.pos, 5.0, [0], [site.pos]).is_empty(), "zajęta działka znika z listy")
+	s.money = 1e6
+	ok(s.upgrade_node(hub) and s.graph.nodes[hub].level == 1 and not s.upgrade_node(hub), "rozbudowa trwa i nie da się zlecić drugiej")
+	var t := reload(s)
+	ok(t.growing.has(hub), "rozbudowa przeżywa zapis")
+	for i in int(B.HUB_BUILD_S[1]) + 2:
+		t.tick(1.0)
+	ok(t.graph.nodes[hub].level == 2 and t.growing.is_empty() and t.graph.ports_total(t.graph.nodes[hub]) == B.HUB_PORTS[1], "siedziba urosła")
+
+
+func test_skills() -> void:
+	var s := new_sim(B.Mode.CALM)
+	var k: RefCounted = s.skills
+	ok(k.points(2) == 0 and k.points(3) == 1 and k.points(6) == 4, "punkt za każdy poziom od trzeciego")
+	ok(not k.take("hang", s), "bez punktów nic nie kupisz")
+	s.level = 6
+	ok(not k.take("cable", s) and k.take("hang", s) and k.take("cable", s), "ulepszenia po kolei")
+	ok(is_equal_approx(s.jobs.pace_mult.aerial, 1.2) and is_equal_approx(s.cable_factor, 0.88), "premie działają")
+	var budget: float = s.graph.budget_db()
+	ok(k.take("power", s) and k.take("signal", s) and is_equal_approx(s.graph.budget_db(), budget + 1.5), "mocniejszy sygnał")
+	ok(k.points(s.level) == 0 and not k.can_take("dig", s.level), "punkty się skończyły")
+	var t := reload(s)
+	ok(t.skills.owned.size() == 4 and is_equal_approx(t.graph.extra_db, 1.5), "drzewko przeżywa zapis")
+	t.money = 50000.0
+	ok(t.skills.reset(t) and t.money == 50000.0 - 4 * k.RESET_COST and t.skills.points(6) == 4 and t.graph.extra_db == 0.0 and t.cable_factor == 1.0, "zmiana wyborów jest płatna")
+	var fresh := new_sim(B.Mode.CALM)
+	ok(fresh.cable_factor == 1.0, "nowa gra bez premii")
+
+
+## Prosta siec: HUB, mufy co 100 m i po kilku klientow.
+func storm_sim(mode: int, muffs: int) -> Simulation:
+	var s := new_sim(mode)
+	s.money = 200000.0
+	var at: Vector2 = map.regions[0].center
+	var h: int = s.graph.add_node(B.Kind.HUB, at)
+	var ids: Array = map.clients_near(at, 600.0)
+	for i in muffs:
+		var p := at + Vector2(60 + i * 25, 0).rotated(i * 0.7)
+		var m: int = s.graph.add_node(B.Kind.SPLIT8, p)
+		s.graph.edges[s.graph.add_edge(h, m, 0, PackedVector2Array([at, p]))].state = 1
+		for j in 4:
+			var id: int = ids[i * 4 + j]
+			var c: int = s.graph.add_node(B.Kind.CLIENT, p + Vector2(20 + j, 5), {"ref": id})
+			s.graph.edges[s.graph.add_edge(m, c, 0, PackedVector2Array([p, p + Vector2(20 + j, 5)]))].state = 1
+			s.pending[id] = {"plan": 0, "free": false}
+			s._activate_client(s.graph.nodes[c])
+	s.graph.recompute()
+	return s
+
+
+func test_disaster() -> void:
+	for mode in [B.Mode.CALM, B.Mode.HARD]:
+		var s := storm_sim(mode, 10)
+		var d: RefCounted = s.disaster
+		s.tick(1.0)
+		ok(d.next_at == 0.0, "poniżej stu klientów spokój")
+		d.rng.seed = 3
+		ok(d.warn(s) and d.current.phase == "warn" and s.incidents.active.is_empty(), "najpierw ostrzeżenie")
+		d.current.kind = "wind"
+		d.current.pos = map.regions[0].center
+		ok(d.gather(s) == s.jobs.count("service"), "serwis jedzie na miejsce")
+		var t := reload(s)
+		ok(t.disaster.current.pos.distance_to(d.current.pos) < 0.2 and t.disaster.current.kind == d.current.kind, "ostrzeżenie przeżywa zapis")
+		d.strike(s)
+		var n: int = d.current.ids.size()
+		ok(n >= B.DISASTER_LINES[mode][0] and n <= B.DISASTER_LINES[mode][1] and d.current.clients > 0, "zerwane linie: %d, klienci bez sieci: %d" % [n, d.current.clients])
+		var w: Array = d.who_waits(s.incidents.active[d.current.ids[0]], s)
+		ok(w[1] > 0 and w[2] >= w[1], "wiadomo, kto czeka: %s" % w[0])
+		for id in d.current.ids:
+			s.incidents.dispatch(id)
+		var last: int = s.jobs.queue.back().ref
+		ok(s.jobs.hurry("incident", last) and s.jobs.queue[0].ref == last, "zmiana kolejności napraw")
+		var got := {}
+		d.ended.connect(func(r: Dictionary) -> void: got.merge(r))
+		d.current.until = s.time_s + 9999.0
+		for i in 1500:
+			s.tick(1.0)
+			if not got.is_empty():
+				break
+		ok(got.get("fast", false) and got.bonus > 0 and (got.help > 0) == (mode == B.Mode.CALM), "koniec: premia %d, pomoc gminy %d" % [got.get("bonus", 0), got.get("help", 0)])
+		ok(d.current.is_empty() and d.next_at > s.time_s + 1000.0, "następna dopiero za rok")
+	var small := storm_sim(B.Mode.CALM, 2)
+	small.disaster.next_at = 1.0
+	small.client_units = 200
+	ok(not small.disaster.warn(small), "mała sieć jest bezpieczna")
+	var wet := 0
+	for i in 100:
+		wet += int(map.water_near(map.regions[0].center + Vector2(i % 10 - 5, i / 10 - 5) * 120.0, B.FLOOD_REACH_M))
+	ok(wet > 3 and wet < 80, "woda blisko %d ze 100 miejsc" % wet)
+
+
+func test_reviews() -> void:
+	var s := storm_sim(B.Mode.CALM, 3)
+	var r: RefCounted = s.reviews
+	r.list = []
+	var id: int = s.subscribers.keys()[0]
+	s.subscribers[id].sat = 95.0
+	ok(r.reason(id, s) == "good", "zadowolony klient chwali")
+	var cut: Dictionary = s.incidents.start_cut(s.graph.nodes[s.subscribers[id].node].feed, "line_break")
+	ok(r.reason(id, s) == "down", "bez sieci narzeka")
+	s.incidents.on_repaired(cut.id)
+	ok(r.reason(id, s) == "fixed", "po naprawie pisze o naprawie")
+	r.add(id, "down", s)
+	r.add(id, "good", s)
+	ok(is_equal_approx(r.average(), 3.0) and r.list[0].stars == 5 and r.list[0].who == r.list[1].who, "średnia i stały autor: %s" % r.list[0].who)
+	for i in 80:
+		r.add(id, "fine", s)
+	ok(r.list.size() == r.KEEP and reload(s).reviews.list.size() == r.KEEP, "lista ma koniec i przeżywa zapis")
+
+
+func test_coverage() -> void:
+	const Coverage := preload("res://core/coverage.gd")
+	var s := storm_sim(B.Mode.CALM, 3)
+	var t0 := Time.get_ticks_msec()
+	var c: Dictionary = Coverage.compute(s)
+	ok(c.own == 12 and c.count[2] > 5 and c.count[0] > 100, "zasięg: %s, %d ms" % [str(c.count), Time.get_ticks_msec() - t0])
+	for m in s.graph.nodes.values():
+		if m.kind == B.Kind.SPLIT8:
+			for i in 4:
+				s.graph.add_edge(m.id, s.graph.add_node(B.Kind.CLIENT, m.pos + Vector2(3, i), {"ref": 0}), 0, PackedVector2Array([m.pos, m.pos + Vector2(3, i)]))
+	s.graph.recompute()
+	c = Coverage.compute(s)
+	ok(c.count[2] == 0 and c.count[1] > 5, "bez wolnych portów nic nie jest zielone")
 
 
 func test_history() -> void:

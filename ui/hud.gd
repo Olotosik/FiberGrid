@@ -5,6 +5,7 @@ const S := preload("res://ui/style.gd")
 const B := preload("res://core/balance.gd")
 const Incidents := preload("res://core/incident_manager.gd")
 const LocalEvents := preload("res://core/local_events.gd")
+const Disaster := preload("res://core/disaster.gd")
 const Orders := preload("res://core/orders.gd")
 
 signal tool_picked(tool: String)
@@ -25,6 +26,8 @@ var speed := 1.0
 var _w: Dictionary = {}
 var _tools: Dictionary = {}
 var _menus: Dictionary = {}
+var _storm: Button
+var _points: Button
 var _alerts := VBoxContainer.new()
 var _toasts := VBoxContainer.new()
 var _hint: PanelContainer
@@ -165,8 +168,39 @@ func _build_left(safe: Vector4) -> void:
 	orow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_order.add_child(orow)
 	v.add_child(_order)
+	_storm = _card(Color("7a2f2a"), Color("ffd0c4"), "disaster")
+	v.add_child(_storm)
+	_points = _card(Color("6b5312"), Color("ffe9a8"), "skills")
+	_points.get_meta("icon").icon = "tree"
+	v.add_child(_points)
 	_alerts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_alerts)
+
+
+## Karta po lewej: ikona, tytul i linijka pod nim. Dotkniecie otwiera okno.
+func _card(bg: Color, soft: Color, menu: String) -> Button:
+	var b := S.button("", func() -> void: menu_picked.emit(menu), 66)
+	S.tint_button(b, bg)
+	b.custom_minimum_size.x = 300
+	b.visible = false
+	var t := VBoxContainer.new()
+	t.add_theme_constant_override("separation", -3)
+	t.alignment = BoxContainer.ALIGNMENT_CENTER
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var title := S.label("", 19, S.TEXT, S.F_SEMI)
+	var sub := S.label("", 17, soft)
+	t.add_child(title)
+	t.add_child(sub)
+	var i := S.icon("wind", 28, soft)
+	var r := S.row([i, t], 9)
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.offset_left = 11
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(r)
+	b.set_meta("title", title)
+	b.set_meta("sub", sub)
+	b.set_meta("icon", i)
+	return b
 
 
 func _build_bottom() -> void:
@@ -329,8 +363,8 @@ func refresh() -> void:
 		var b: Button = _tools[t[0]]
 		var c: Label = b.get_meta("cost")
 		if t[0] == "pole":
-			c.text = B.money_text(B.OWN_POLE_COST)
-			c.add_theme_color_override("font_color", Color("8fe3a3") if sim.money >= B.OWN_POLE_COST else Color("ff9d97"))
+			c.text = B.money_text(sim.pole_cost())
+			c.add_theme_color_override("font_color", Color("8fe3a3") if sim.money >= sim.pole_cost() else Color("ff9d97"))
 			continue
 		if kind < 0:
 			c.text = "od %d zł/m" % int(B.CABLE_COST_M[0])
@@ -358,7 +392,27 @@ func refresh() -> void:
 		_w.order.text = Orders.TYPES[o.kind].title
 		_w.order_sub.text = "%s%s · %s" % ["Nowe · " if o.state == "offer" else "", S.time_text(o.until - sim.time_s), B.money_text(Orders.gross(o))] if o.state != "on" \
 			else "Łącze %d%% · jeszcze %s" % [int(sim.orders.quality() * 100.0), S.time_text(o.until - sim.time_s)]
+	_refresh_cards()
 	_refresh_alerts()
+
+
+func _refresh_cards() -> void:
+	var free: int = sim.skills.points(sim.level)
+	_points.visible = free > 0
+	_points.get_meta("title").text = "Rozwój firmy"
+	_points.get_meta("sub").text = "%d %s do wydania" % [free, S.plural(free, "punkt", "punkty", "punktów")]
+	var d: Dictionary = sim.disaster.current
+	_storm.visible = not d.is_empty()
+	if d.is_empty():
+		return
+	_storm.get_meta("icon").icon = d.kind
+	if d.phase == "warn":
+		_storm.get_meta("title").text = "Ostrzeżenie: %s" % Disaster.TITLE[d.kind].to_lower()
+		_storm.get_meta("sub").text = "Uderzy za %s" % S.time_text(maxf(0.0, d.until - sim.time_s))
+	else:
+		_storm.get_meta("title").text = "%s: zostało %d z %d" % [Disaster.TITLE[d.kind], d.ids.size(), d.total]
+		var left: float = d.until - sim.time_s
+		_storm.get_meta("sub").text = "Premia jeszcze %s" % S.time_text(left) if left > 0.0 else "Ustal kolejność napraw"
 
 
 func _refresh_alerts() -> void:
@@ -376,7 +430,8 @@ func _refresh_alerts() -> void:
 	queued.text = "kolejka: %d" % waiting if waiting > 0 else ""
 	queued.add_theme_color_override("font_color", Color("ff9d97") if not busy.is_empty() else S.AMBER)
 	_menus.crews.get_meta("icon").color = Color("ff9d97") if not busy.is_empty() else S.CYAN
-	for i in sim.incidents.active.values():
+	var listed: Array = sim.incidents.active.values().filter(func(i: Dictionary) -> bool: return not i.id in sim.disaster.current.get("ids", []))
+	for i in listed:
 		key += "%d%s%d;" % [i.id, i.dispatched, i.rerouted.size()]
 	if key == _alert_key:
 		return
@@ -386,7 +441,7 @@ func _refresh_alerts() -> void:
 	for x in busy:
 		_alerts.add_child(_alert("crew", "%s przeciążona" % B.CREW_NAME[x[0]], "%d %s%s" % [x[1], S.plural(x[1], "zlecenie czeka", "zlecenia czekają", "zleceń czeka"), ", zatrudnij kogoś" if jobs.count(x[0]) < B.CREW_MAX else ""],
 			Color("5b4a1f"), S.AMBER, func() -> void: menu_picked.emit("crews")))
-	for i in sim.incidents.active.values():
+	for i in listed:
 		var id: int = i.id
 		var sub := "%d bez sygnału" % i.clients if i.type != "overload" else "%d klientów zwalnia" % i.clients
 		if i.dispatched:

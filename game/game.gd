@@ -20,11 +20,16 @@ const Markers := preload("res://ui/markers.gd")
 
 const MIN_ZOOM := 0.42
 const MAX_ZOOM := 8.0
+const Coverage := preload("res://core/coverage.gd")
+const Disaster := preload("res://core/disaster.gd")
 const CONFIG_PATH := "user://settings.cfg"
 const KIND_OF_TOOL := {"hub": 0, "pop": 1, "mufa": 2}
 ## Polowa szerokosci jezdni wedlug klasy drogi (jak w chunk_builder.ROAD_W).
 const ROAD_HALF := [4.5, 4.0, 3.5, 2.8, 1.8, 1.3, 1.6]
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
+
+var _cover: Dictionary = {}
+var _cover_old := true
 
 var config := {"fps": 60, "sound_vol": 0.8, "music_vol": 0.5, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true}
 var sim := Simulation.new()
@@ -108,9 +113,7 @@ func _ready() -> void:
 	_show_news_or_start()
 	get_tree().set_auto_accept_quit(false)
 	# Potwierdza, ze nowa paczka aktualizacji dziala (patrz boot.gd).
-	get_tree().create_timer(6.0).timeout.connect(func() -> void:
-		if FileAccess.file_exists("user://update/pending"):
-			DirAccess.remove_absolute("user://update/pending"))
+	get_tree().create_timer(1.0).timeout.connect(_confirm_update)
 
 
 ## Po aktualizacji najpierw "Co nowego?", potem ekran startowy. Nowy gracz widzi od razu start.
@@ -226,7 +229,7 @@ func begin(mode: int, company: String) -> void:
 	var hub: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == B.Kind.HUB)
 	fly_to(hub[0].pos if not hub.is_empty() else map.regions[0].center, 3.0)
 	if hub.is_empty():
-		hud.hint("Wybierz HUB na dole i wskaż miejsce przy drodze")
+		hud.hint("Wybierz HUB na dole i dotknij zielonej działki")
 	if sim.map_refund > 0.0:
 		hud.toast("Poprawiliśmy mapę: część budynków to stodoły. Zwrot %s." % B.money_text(sim.map_refund), "good")
 		sim.map_refund = 0.0
@@ -242,6 +245,10 @@ func begin(mode: int, company: String) -> void:
 
 func _clear_trees() -> void:
 	var list: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind in [B.Kind.HUB, B.Kind.POP]).map(func(n: Dictionary) -> Vector2: return n.pos)
+	for n in sim.graph.nodes.values():
+		if n.kind == B.Kind.HUB:
+			for d in [Vector2(-8, -8), Vector2(8, -8), Vector2(-8, 8), Vector2(8, 8)]:
+				list.append(n.pos + d)
 	list.append_array(sim.orders.spots.filter(func(id: int) -> bool: return sim.graph.nodes.has(id)).map(func(id: int) -> Vector2: return sim.graph.nodes[id].pos))
 	var o: Dictionary = sim.orders.current
 	if o.get("kind", "") in ["fete", "wifi"] and o.state != "offer":
@@ -264,11 +271,33 @@ func _connect_sim() -> void:
 	sim.flats_changed.connect(func(_id: int) -> void: hud.refresh())
 	sim.level_up.connect(func(l: int) -> void:
 		play("level")
-		hud.toast(_level_text(l), "good"))
+		hud.toast(_level_text(l), "good")
+		if sim.skills.total(l) == 1:
+			hud.toast("Masz pierwszy punkt rozwoju. Dotknij karty „Rozwój firmy” po lewej.", "good"))
 	sim.mission_done.connect(func(m: Dictionary) -> void:
 		play("level")
 		hud.toast("Zadanie wykonane: +%s" % B.money_text(m.reward), "good"))
 	sim.graph.topology_changed.connect(_clear_trees)
+	sim.graph.topology_changed.connect(func() -> void: _cover_old = true)
+	sim.client_connected.connect(func(_id: int) -> void: _cover_old = true)
+	sim.hub_grown.connect(func(_id: int) -> void:
+		play("level")
+		net.refresh())
+	sim.disaster.warned.connect(func() -> void:
+		play("alarm")
+		hud.toast("Synoptycy ostrzegają: %s w okolicy, %s." % [Disaster.TITLE[sim.disaster.current.kind].to_lower(), sim.history.place_near(sim.disaster.current.pos, map)], "warn"))
+	sim.disaster.struck.connect(func() -> void:
+		play("alarm")
+		if config.vibration:
+			Input.vibrate_handheld(700)
+		if tool == "" and _touches.is_empty() and not dialogs.kind in ["repair", "summary", "confirm"]:
+			fly_to(sim.disaster.current.pos, minf(camera.zoom.x, 1.6))
+			dialogs.disaster())
+	sim.disaster.ended.connect(func(r: Dictionary) -> void:
+		play("level")
+		if dialogs.kind == "disaster":
+			dialogs.close()
+		hud.toast("Wszystkie linie naprawione." + (" Premia +%s." % B.money_text(r.bonus) if r.bonus > 0.0 else " Tym razem bez premii za czas.") + (" Gmina zwraca %s." % B.money_text(r.help) if r.help > 0.0 else ""), "good"))
 	sim.orders.changed.connect(_clear_trees)
 	_clear_trees()
 	sim.homes.changed.connect(func(id: int) -> void: view.refresh(Vector2i(map.lots[id].pos / map.chunk_m)))
@@ -281,6 +310,8 @@ func _connect_sim() -> void:
 	sim.season_changed.connect(func(_i: int) -> void: _apply_season(4.0))
 	sim.weather_changed.connect(_apply_weather)
 	sim.incidents.incident_started.connect(func(i: Dictionary) -> void:
+		if sim.incidents.quiet:
+			return
 		play("alarm")
 		if config.vibration:
 			Input.vibrate_handheld(350)
@@ -401,9 +432,17 @@ func save_now() -> void:
 		save.save(sim, Time.get_unix_time_from_system())
 
 
+## Gra dotarla do ekranu startowego, wiec paczka jest dobra. Bez tego boot.gd cofa aktualizacje.
+func _confirm_update() -> void:
+	if FileAccess.file_exists("user://update/pending"):
+		DirAccess.remove_absolute("user://update/pending")
+
+
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
+			if view != null:
+				_confirm_update()
 			save_now()
 			diary.add("koniec" if what == NOTIFICATION_WM_CLOSE_REQUEST else "w tle")
 			diary.flush()
@@ -550,6 +589,8 @@ func _process(delta: float) -> void:
 		_night = night
 		view.set_night(night)
 		net.set_night(night)
+	net.snow = view.snowy()
+	_update_coverage()
 	_update_focus()
 	view.holidays.set_active(sim.holidays(), 3.0)
 	if dialogs.kind not in ["settings", "confirm", "guide", "news", "transfer", "repair", "summary"] and not nap.asleep:
@@ -780,7 +821,9 @@ func _on_tool(t: String) -> void:
 		return
 	tool = t
 	hud.set_tool(t)
-	hud.hint("Dotknij pierwszy węzeł albo gotowy kabel" if t == "cable" else "Dotknij słupa, na którym zawiśnie mufa" if t == "mufa" else "Dotknij miejsca, w którym ma stanąć słup" if t == "pole" else "Wskaż miejsce przy drodze")
+	hud.hint("Dotknij pierwszy węzeł albo gotowy kabel" if t == "cable" else "Dotknij słupa, na którym zawiśnie mufa" if t == "mufa" else "Dotknij miejsca, w którym ma stanąć słup" if t == "pole" else "Dotknij zielonej działki, na której stanie siedziba" if t == "hub" else "Wskaż miejsce przy drodze")
+	if t == "hub":
+		_show_plots()
 	if t in ["mufa", "pole"]:
 		if camera.zoom.x < 2.6:
 			fly_to(Iso.to_world(camera.position), 2.6)
@@ -798,7 +841,9 @@ func cancel_tool() -> void:
 	if net != null:
 		net.ghost = {}
 		net.pole_marks = []
+		net.plots = []
 		net.refresh()
+	markers.plots = []
 	hud.set_tool("")
 	_filter_hint()
 	dialogs.close()
@@ -906,6 +951,9 @@ func _aim(kind: int, world: Vector2) -> void:
 	if B.SPLIT_PORTS.has(kind):
 		_aim_mufa(kind, world)
 		return
+	if kind == B.Kind.HUB:
+		_aim_hub(world)
+		return
 	var spot := _road_spot(kind, world)
 	if spot.is_empty():
 		hud.toast("Tu nie ma drogi. Wskaż miejsce bliżej drogi.", "warn")
@@ -915,6 +963,35 @@ func _aim(kind: int, world: Vector2) -> void:
 	net.refresh()
 	play("tap")
 	dialogs.placement(kind, spot.ok, spot.reason)
+
+
+func _hub_places() -> Array:
+	return sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == B.Kind.HUB).map(func(n: Dictionary) -> Vector2: return n.pos)
+
+
+## Zielone kwadraty na wolnych dzialkach. Gdy zadnej nie ma w poblizu, kamera leci do najblizszej.
+func _show_plots() -> void:
+	var used := _hub_places()
+	net.plots = map.hub_sites.filter(func(s: Dictionary) -> bool:
+		return s.region in sim.unlocked and not used.any(func(p: Vector2) -> bool: return p.distance_to(s.pos) < 30.0))
+	markers.plots = net.plots
+	net.refresh()
+	var here := Iso.to_world(camera.position)
+	var near := map.hub_site_near(here, 1e9, sim.unlocked, used)
+	if not near.is_empty() and near.pos.distance_to(here) > 130.0:
+		fly_to(near.pos, minf(camera.zoom.x, 2.0))
+
+
+func _aim_hub(world: Vector2) -> void:
+	var site := map.hub_site_near(world, 60.0, sim.unlocked, _hub_places())
+	if site.is_empty():
+		hud.toast("Siedziba potrzebuje pustej działki. Dotknij jednej z zielonych.", "warn")
+		return
+	_place = {"kind": B.Kind.HUB, "pos": site.pos, "region": site.region, "site": site}
+	net.ghost = {"kind": B.Kind.HUB, "pos": site.pos, "ok": true}
+	net.refresh()
+	play("tap")
+	dialogs.placement(B.Kind.HUB, true, "", site)
 
 
 func _road_spot(kind: int, world: Vector2) -> Dictionary:
@@ -971,7 +1048,7 @@ func confirm_placement() -> void:
 	var p := _place
 	if net.ghost.is_empty() or not net.ghost.ok:
 		return
-	var id := sim.place_node(p.kind, p.pos, p.region)
+	var id := sim.place_node(p.kind, p.pos, p.region, p.get("site", {}))
 	if id == 0:
 		return
 	play("build")
@@ -1232,6 +1309,26 @@ func open_request(id: int, turn := 0) -> void:
 				play("build")
 				cancel_tool(),
 	})
+
+
+## Mapa zasiegu jest widoczna tylko przy otwartym oknie Zasieg; po zmianie sieci liczy sie od nowa.
+func _update_coverage() -> void:
+	var on: bool = dialogs.kind == "coverage"
+	if on and (_cover.is_empty() or _cover_old):
+		_cover = Coverage.compute(sim)
+		_cover_old = false
+		view.set_coverage(_cover.state)
+	elif not on and not _cover.is_empty():
+		_cover = {}
+		view.set_coverage({})
+
+
+func coverage() -> Dictionary:
+	if _cover.is_empty() or _cover_old:
+		_cover = Coverage.compute(sim)
+		_cover_old = false
+		view.set_coverage(_cover.state)
+	return _cover
 
 
 func open_incident(id: int, fly: bool) -> void:

@@ -56,7 +56,7 @@ func _spawn(sim: RefCounted) -> void:
 func offer(id: int, sim: RefCounted) -> void:
 	var name: String = sim.world.big_places[id]
 	var p: Array = PLACES[name]
-	offers[id] = {"name": name, "mbps": float(p[0]), "pay": snappedf(p[1] * rng.randf_range(0.9, 1.2), 10.0),
+	offers[id] = {"name": name, "mbps": float(p[0]), "pay": snappedf(p[1] * rng.randf_range(0.9, 1.2) * sim.skills.mult("big", 1.12), 10.0),
 		"state": "new", "until": sim.time_s + B.BIG_OFFER_S}
 	sim.requests.erase(id)
 	offered.emit(id)

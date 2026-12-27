@@ -177,12 +177,34 @@ const INCIDENT_MAX_RATE := 0.009
 const STORM_LINE_FACTOR := 7.0
 const MARTEN_WEIGHT := 16.0
 const MAX_ACTIVE_INCIDENTS := 4
-const REPAIR_COST := { "excavator": 1800, "line_break": 900, "snowstorm": 1100, "marten": 600, "cabinet": 1400, "overload": 1200 }
+const REPAIR_COST := { "excavator": 1800, "line_break": 900, "snowstorm": 1100, "marten": 600, "cabinet": 1400, "overload": 1200, "flood": 1300 }
 const REROUTE_COST := 400
 ## Tryb montera: gracz spawa sam. Materialy, premie [prog straty dB, kwota] i awarie, ktore mozna tak naprawic.
 const SELF_REPAIR_COST := 150
 const SELF_REPAIR_BONUS := [[0.05, 300.0], [0.1, 150.0]]
 const SELF_REPAIR_TYPES := ["excavator", "line_break", "snowstorm", "marten"]
+
+# --- siedziba HUB ---
+## Czas rozbudowy do poziomu 2, 3, 4 i 5.
+const HUB_BUILD_S := [0.0, 40.0, 70.0, 100.0, 140.0]
+const HUB_HALF_M := 13.0
+const HUB_STAGE := ["Kontener techniczny", "Mały budynek z anteną", "Biuro z garażem", "Piętrowa siedziba z masztem", "Centrala z serwerownią"]
+
+# --- wielka awaria ---
+const DISASTER_MIN_CLIENTS := 100
+const DISASTER_FIRST_S := [150.0, 600.0]
+const DISASTER_EVERY_S := [1500.0, 2300.0]
+const DISASTER_WARN_S := 90.0
+const DISASTER_REACH_M := 420.0
+const FLOOD_REACH_M := 90.0
+## Ile linii zrywa: [najmniej, najwiecej].
+const DISASTER_LINES := { Mode.CALM: [3, 7], Mode.HARD: [5, 14] }
+## Czas na premie: podstawa i dodatek na kazda linie.
+const DISASTER_TIME_S := 120.0
+const DISASTER_TIME_LINE_S := 40.0
+const DISASTER_BONUS := 2000.0
+const DISASTER_BONUS_CLIENT := 20.0
+const DISASTER_HELP := 0.5
 
 # --- starzenie sie sieci ---
 ## Po ilu miesiacach linia na slupach traci polowe stanu [spokojny, trudny]; w ziemi WEAR_BURIED razy wolniej.

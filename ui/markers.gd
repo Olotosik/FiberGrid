@@ -20,6 +20,8 @@ var preview_ok := true
 var picked := 0
 var picked_cable := 0
 var net: Node2D
+## Wolne dzialki pod HUB, widoczne przy wybranym narzedziu.
+var plots: Array = []
 ## Wezly wyroznione razem z kablami; pusty slownik: bez wyroznienia.
 var focus_nodes := {}
 var focus_on := false
@@ -107,6 +109,7 @@ func _draw() -> void:
 		_draw_clients(screen)
 	if zoom > 1.6 and net != null and not focus_on:
 		_draw_bundles(screen)
+	_draw_plots(screen)
 	_draw_devices(screen)
 	_draw_work(screen)
 	_draw_requests(screen)
@@ -114,6 +117,7 @@ func _draw() -> void:
 	_draw_order()
 	_draw_incidents(screen)
 	_draw_event(screen)
+	_draw_disaster(screen)
 	for f in _floats:
 		var p := to_screen(f.pos, 10.0) - Vector2(0, 30.0 * f.t)
 		if screen.has_point(p):
@@ -205,7 +209,7 @@ func _draw_devices(screen: Rect2) -> void:
 	var list: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT)
 	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.kind < b.kind)
 	for n in list:
-		var tall: float = {B.Kind.HUB: 25.0, B.Kind.POP: 19.0}.get(n.kind, 14.0)
+		var tall: float = {B.Kind.HUB: net.hub_height(n) if net != null else 25.0, B.Kind.POP: 19.0}.get(n.kind, 14.0)
 		var p := to_screen(n.pos, tall)
 		if not screen.has_point(p):
 			continue
@@ -296,6 +300,33 @@ func _draw_incidents(screen: Rect2) -> void:
 			var j: Dictionary = sim.jobs.find("incident", i.id)
 			if not j.is_empty():
 				plate(p + Vector2(0, 38), "Ekipa " + (S.time_text(j.eta) if j.active else "czeka"), 17, Color(S.NAVY, 0.94), S.AMBER)
+
+
+func _draw_plots(screen: Rect2) -> void:
+	for s in plots:
+		var p := to_screen(s.pos)
+		if screen.has_point(p):
+			if zoom < 1.1:
+				draw_circle(p, 6.0, Color(0.02, 0.2, 0.08, 0.8), true, -1.0, true)
+				draw_circle(p, 4.5, Color(0.35, 0.95, 0.45), true, -1.0, true)
+			else:
+				plate(p, B.money_text(s.price), 17, Color("14522f"), Color("d6ffe0"), Color(0.4, 0.95, 0.55))
+
+
+## Okolica, w ktora uderzy albo uderzyl zywiol.
+func _draw_disaster(screen: Rect2) -> void:
+	var d: Dictionary = sim.disaster.current
+	if d.is_empty():
+		return
+	var ring := PackedVector2Array()
+	for i in 65:
+		ring.append(to_screen(d.pos + Vector2.from_angle(i * TAU / 64.0) * B.DISASTER_REACH_M))
+	draw_polyline(ring, Color(1.0, 0.45, 0.25, 0.55 + 0.2 * sin(_t * 3.0)), 4.0, true)
+	if d.phase == "warn":
+		var p := to_screen(d.pos)
+		if screen.has_point(p):
+			badge(p, d.kind, 24.0, Color("b5482a"), Color.WHITE)
+			plate(p + Vector2(0, 42), "za " + S.time_text(maxf(0.0, d.until - sim.time_s)), 19, Color(S.NAVY, 0.94), Color("ffd0c4"))
 
 
 func _draw_event(screen: Rect2) -> void:

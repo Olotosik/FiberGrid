@@ -99,7 +99,9 @@ static func near_entry(v: Array, k := 1.0) -> Array:
 static func load_work() -> void:
 	if near.has("kop0_0") or not FileAccess.file_exists("res://data/art/praca.json"):
 		return
-	for f in ["praca", "zlecenia"]:
+	for f in ["praca", "zlecenia", "hub"]:
+		if not FileAccess.file_exists("res://data/art/%s.json" % f):
+			continue
 		var tex: Texture2D = load("res://data/art/%s.png" % f)
 		var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/art/%s.json" % f))
 		for k in d.s:

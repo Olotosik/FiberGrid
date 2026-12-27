@@ -1,5 +1,19 @@
 [
   {
+    "id": 26,
+    "date": "27 grudnia 2026",
+    "title": "Siedziba, rozwój firmy, wielka awaria i muzyka",
+    "items": [
+      "HUB to teraz siedziba na własnej, pustej działce. Wybierz HUB, a wolne działki zaświecą się na zielono z ceną. Rozbudujesz ją w 5 krokach: od kontenera do dużej centrali. Budowa chwilę trwa, a sieć w tym czasie działa.",
+      "Rozwój firmy: od 3 poziomu dostajesz punkt za każdy poziom. Do wyboru 16 ulepszeń w czterech gałęziach: Budowa, Serwis, Klienci i Sieć. Wybory możesz zmienić za opłatą.",
+      "Wielka awaria: przy ponad 100 klientach, mniej więcej raz na rok gry, przychodzi wichura albo powódź przy rzece. Wcześniej jest ostrzeżenie. Ty ustalasz, co naprawić najpierw, a za szybkość jest premia.",
+      "Mapa zasięgu w Statystykach: zielone domy podłączysz od razu, żółte mają słaby sygnał albo brakuje portu, czerwone są za daleko.",
+      "Opinie klientów ze średnią gwiazdek. Każda ma prawdziwy powód. Dotknij opinii, żeby zobaczyć dom.",
+      "Muzyka: cztery spokojne utwory zależne od pory dnia i roku. Osobne suwaki głośności muzyki i dźwięków są w Ustawieniach.",
+      "Aktualizacja nie cofa się już, gdy zamkniesz grę zaraz po starcie."
+    ]
+  },
+  {
     "id": 25,
     "date": "27 grudnia 2026",
     "title": "Drzemka",

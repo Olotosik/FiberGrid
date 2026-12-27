@@ -12,7 +12,7 @@ signal incident_resolved(incident: Dictionary)
 const TITLE := {
 	"excavator": "Koparka przecięła kabel", "line_break": "Zerwana linia napowietrzna", "overload": "Przeciążony węzeł",
 	"snowstorm": "Śnieżyca zerwała linię", "marten": "Kuna przegryzła kabel",
-	"cabinet": "Awaria szafy w bloku",
+	"cabinet": "Awaria szafy w bloku", "flood": "Woda podmyła kabel",
 }
 
 var graph: RefCounted
@@ -23,6 +23,9 @@ var active: Dictionary = {}
 var next_id := 1
 var rng := RandomNumberGenerator.new()
 var _overload_time: Dictionary = {}
+## Wielka awaria otwiera wiele zgloszen naraz: bez osobnych okien i alarmow.
+var quiet := false
+var rate_mult := 1.0
 var _aging := Maintenance.new()
 var _age_factor := 1.0
 var _age_t := 0.0
@@ -36,7 +39,7 @@ func _init(g: RefCounted, j: RefCounted) -> void:
 ## ctx: {age: czas gry, clients: liczba klientow, storm: bool, blizzard: bool, frost: bool}
 func tick(dt: float, ctx: Dictionary) -> void:
 	_check_real_overload(dt)
-	if ctx.age < B.INCIDENT_GRACE_S or ctx.clients < 6 or active.size() >= B.MAX_ACTIVE_INCIDENTS:
+	if ctx.get("disaster", false) or ctx.age < B.INCIDENT_GRACE_S or ctx.clients < 6 or active.size() >= B.MAX_ACTIVE_INCIDENTS:
 		return
 	var rate := minf(B.INCIDENT_BASE_RATE + B.INCIDENT_RATE_PER_KM * graph.total_length_km(), B.INCIDENT_MAX_RATE)
 	if ctx.storm or ctx.blizzard:
@@ -45,7 +48,7 @@ func tick(dt: float, ctx: Dictionary) -> void:
 	if _age_t <= 0.0:
 		_age_t = 5.0
 		_age_factor = _aging.summary(graph).factor
-	rate *= _age_factor
+	rate *= _age_factor * rate_mult
 	if rng.randf() < 1.0 - exp(-rate * dt):
 		spawn_random(ctx)
 
@@ -182,7 +185,7 @@ func repair_cost(inc: Dictionary) -> int:
 
 
 func repair_time(inc: Dictionary) -> float:
-	return {"excavator": 42.0, "line_break": 26.0, "snowstorm": 34.0, "marten": 16.0, "cabinet": 24.0, "overload": 18.0}[inc.type]
+	return {"excavator": 42.0, "line_break": 26.0, "snowstorm": 34.0, "marten": 16.0, "cabinet": 24.0, "overload": 18.0, "flood": 34.0}[inc.type]
 
 
 func dispatch(id: int) -> bool:

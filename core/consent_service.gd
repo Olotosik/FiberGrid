@@ -12,6 +12,7 @@ const LAST := ["Kabelek", "Miedza", "Zagroda", "Sadek", "Brzózka", "Kłosek", "
 	"Jabłonka", "Płotek", "Studzienka", "Kopka", "Olszynka", "Wierzbka", "Grządka", "Słupek", "Dróżka", "Kamyk"]
 
 ## numer dzialki -> {"s": "yes"/"no", "m": medium, "until": czas ponowienia, "tries": liczba prob}
+var bonus := 0.0
 var records: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
@@ -45,7 +46,7 @@ func ask(parcel: String, medium: int, satisfaction: float, now: float) -> bool:
 		return false
 	var tries := int(records.get(parcel, {}).get("tries", 0)) + 1
 	var chance: float = B.CONSENT_CHANCE[medium] + (satisfaction - 60.0) / 250.0
-	var ok := rng.randf() < clampf(chance, 0.1, 0.95)
+	var ok := rng.randf() < clampf(chance + bonus, 0.1, 0.95)
 	records[parcel] = {"s": "yes" if ok else "no", "m": medium, "until": now + B.CONSENT_RETRY_S, "tries": tries}
 	changed.emit()
 	return ok

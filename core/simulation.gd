@@ -17,6 +17,9 @@ const Homes := preload("res://core/homes.gd")
 const Achievements := preload("res://core/achievements.gd")
 const History := preload("res://core/history.gd")
 const Maintenance := preload("res://core/maintenance.gd")
+const Skills := preload("res://core/skills.gd")
+const Reviews := preload("res://core/reviews.gd")
+const Disaster := preload("res://core/disaster.gd")
 const Missions := preload("res://core/missions.gd")
 
 signal message(text: String, tone: String)
@@ -25,6 +28,7 @@ signal client_connected(client_id: int)
 signal client_lost(client_id: int)
 signal requests_changed
 signal level_up(level: int)
+signal hub_grown(id: int)
 signal mission_done(mission: Dictionary)
 signal region_unlocked(index: int)
 signal game_over
@@ -55,6 +59,13 @@ var homes := Homes.new()
 var achievements := Achievements.new()
 var history := History.new()
 var maintenance := Maintenance.new()
+var skills := Skills.new()
+var reviews := Reviews.new()
+var disaster := Disaster.new()
+## Rozbudowy siedziby w toku: id wezla -> [koniec, czas trwania].
+var growing: Dictionary = {}
+## Cena kabla po premii z drzewka (jedna gra naraz, wiec wspolna dla wyliczen kosztu trasy).
+static var cable_factor := 1.0
 var consents := ConsentService.new()
 ## Dane swiata: clients (Dictionary id -> dane), clients_near(pos, r), regions (Array).
 var world: Object
@@ -104,6 +115,7 @@ var _season := 0
 
 
 func _init() -> void:
+	cable_factor = 1.0
 	incidents = IncidentManager.new(graph, jobs)
 	incidents.spend = spend
 	jobs.promoted.connect(func(_c: Dictionary) -> void: _dirty = true)
@@ -111,7 +123,10 @@ func _init() -> void:
 	jobs.job_finished.connect(_on_job_finished)
 	events.finished.connect(_on_event_finished)
 	graph.topology_changed.connect(func() -> void: _dirty = true)
-	client_connected.connect(func(id: int) -> void: history.client(id, self))
+	client_connected.connect(func(id: int) -> void:
+		history.client(id, self)
+		if reviews.rng.randf() < 0.3:
+			reviews.add(id, "new", self))
 
 
 func start_new(game_mode: int, company_name: String) -> void:
@@ -148,11 +163,14 @@ func _step(dt: float) -> void:
 	homes.tick(dt, self)
 	incidents.tick(dt, {
 		"age": time_s, "clients": subscribers.size(), "storm": weather == "storm",
-		"blizzard": weather == "blizzard", "frost": season() == 3,
+		"blizzard": weather == "blizzard", "frost": season() == 3, "disaster": disaster.current.get("phase", "") == "hit",
 	})
 	if dispatcher:
 		_auto_dispatch()
 	maintenance.tick(dt, self)
+	disaster.tick(dt, self)
+	reviews.tick(dt, self)
+	_tick_growing()
 	_tick_requests(dt)
 	_tick_satisfaction(dt)
 	if _dirty:
@@ -278,8 +296,22 @@ func _tick_weather() -> void:
 			message.emit("Nadciąga śnieżyca. Mokry śnieg może zerwać linie na słupach.", "warn")
 
 
+func force_weather(kind: String, time: float) -> void:
+	weather_until = maxf(weather_until, time_s + time)
+	if weather != kind:
+		weather = kind
+		weather_changed.emit(weather)
+
+
+## Dyspozytor po wielkiej awarii zaczyna od linii, na ktorych czeka najwiecej klientow.
 func _auto_dispatch() -> void:
-	for i in incidents.active.values():
+	var list: Array = incidents.active.values()
+	if disaster.current.get("phase", "") == "hit":
+		var weight := {}
+		for i in list:
+			weight[i.id] = disaster.who_waits(i, self)[2] if i.edge != 0 else 0.0
+		list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return weight[a.id] > weight[b.id])
+	for i in list:
 		if not i.dispatched and i.age > 2.0 and money >= incidents.repair_cost(i) and jobs.idle_count("service") > 0:
 			incidents.dispatch(i.id)
 
@@ -408,10 +440,11 @@ func refresh_economy() -> void:
 	income_month = inc
 	client_units = units
 	var up: float = fees + services.upkeep()
+	var power: float = skills.mult("power", 0.75)
 	for c in jobs.crews:
 		up += Staff.wage(c.who)
 	for n in graph.nodes.values():
-		up += B.NODE_UPKEEP.get(n.kind, 0.0) * n.level
+		up += B.NODE_UPKEEP.get(n.kind, 0.0) * n.level * (power if n.kind in [B.Kind.HUB, B.Kind.POP] else 1.0)
 	for s in subscribers.values():
 		if s.has("flats"):
 			up += B.CABINET_UPKEEP * s.cab
@@ -448,7 +481,7 @@ func _tick_requests(dt: float) -> void:
 		if time_s > requests[id].expires:
 			requests.erase(id)
 			requests_changed.emit()
-	_request_t -= dt * (B.CAMPAIGN_SPEED if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3) * rival.demand_factor(self)
+	_request_t -= dt * (B.CAMPAIGN_SPEED if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3) * rival.demand_factor(self) * skills.mult("demand", 1.2)
 	if _request_t > 0.0:
 		return
 	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.06 + client_units / 200.0)
@@ -581,6 +614,7 @@ func _tick_satisfaction(dt: float) -> void:
 	for i in incidents.active.values():
 		if i.type == "overload" and incidents.is_overloaded(i.node):
 			over_nodes.merge(graph.subtree(i.node))
+	var loyal: float = skills.mult("loyal", 0.7)
 	var sum := 0.0
 	var idx := 0
 	for id in subscribers.keys():
@@ -590,9 +624,9 @@ func _tick_satisfaction(dt: float) -> void:
 			var n: Dictionary = graph.nodes[s.node]
 			var d := dt * PARTS
 			if not n.online:
-				s.sat -= 0.45 * d
+				s.sat -= 0.45 * d * loyal
 			elif over_nodes.has(s.node):
-				s.sat -= 0.22 * d
+				s.sat -= 0.22 * d * loyal
 			elif n.margin < B.WEAK_MARGIN_DB:
 				s.sat = move_toward(s.sat, 60.0, 0.12 * d)
 			else:
@@ -635,6 +669,7 @@ func lose_client(id: int, why := "") -> void:
 	graph.recompute()
 	stats.lost += 1
 	client_lost.emit(id)
+	reviews.add(id, "gone", self)
 	if why != "":
 		message.emit(why, "bad")
 		return
@@ -657,10 +692,15 @@ func count_nodes(kinds: Array) -> int:
 
 func node_cost(kind: int) -> int:
 	var base: int = B.NODE_COST[kind]
-	return base * (1 + count_nodes([B.Kind.HUB])) if kind == B.Kind.HUB else base
+	return base * (1 + count_nodes([B.Kind.HUB])) if kind == B.Kind.HUB else roundi(base * skills.mult("parts", 0.75))
 
 
-func place_node(kind: int, pos: Vector2, region: int) -> int:
+func pole_cost() -> int:
+	return roundi(B.OWN_POLE_COST * skills.mult("parts", 0.75))
+
+
+## site: pusta dzialka pod HUB (MapData.hub_sites); wtedy cena obejmuje ziemie, a dzialki sa Twoje.
+func place_node(kind: int, pos: Vector2, region: int, site := {}) -> int:
 	if not region in unlocked:
 		message.emit("Ten obszar nie jest jeszcze odblokowany.", "bad")
 		return 0
@@ -671,8 +711,10 @@ func place_node(kind: int, pos: Vector2, region: int) -> int:
 	if mufa and world.nearest_pole(pos, B.POLE_SNAP_M).is_empty():
 		message.emit("Mufa musi wisieć na słupie.", "bad")
 		return 0
-	if not spend(node_cost(kind), B.KIND_NAME[kind]):
+	if not spend(node_cost(kind) + int(site.get("price", 0)), B.KIND_NAME[kind]):
 		return 0
+	for p in site.get("parcels", []):
+		consents.grant(p, B.Medium.BURIED)
 	var first_hub: bool = kind == B.Kind.HUB and count_nodes([B.Kind.HUB]) == 0
 	var id := graph.add_node(kind, pos, {
 		"region": region, "name": "%s-%02d" % [["HUB", "POP", "M", "M"][kind], count_nodes([2, 3] if mufa else [kind]) + 1],
@@ -716,7 +758,7 @@ func pole_problem(pos: Vector2) -> String:
 	if not world.nearest_pole(pos, B.POLE_GAP_M).is_empty():
 		return "Za blisko innego słupa."
 	for n in graph.nodes.values():
-		if n.kind in [B.Kind.HUB, B.Kind.POP] and n.pos.distance_to(pos) < B.POLE_GAP_M:
+		if n.kind in [B.Kind.HUB, B.Kind.POP] and n.pos.distance_to(pos) < (B.HUB_HALF_M + 3.0 if n.kind == B.Kind.HUB else B.POLE_GAP_M):
 			return "Za blisko stacji."
 	return ""
 
@@ -734,7 +776,7 @@ func place_pole(pos: Vector2) -> int:
 	if why != "":
 		message.emit(why, "bad")
 		return 0
-	if not spend(B.OWN_POLE_COST, "Słup"):
+	if not spend(pole_cost(), "Słup"):
 		return 0
 	var id := _next_pole
 	_next_pole += 1
@@ -815,7 +857,7 @@ func swap_splitter(id: int) -> bool:
 ## Koszt trasy przygotowanej przez planer: {length, medium, poles, own_poles, drop}.
 static func route_cost(route: Dictionary) -> int:
 	var table: Dictionary = B.DROP_COST_M if route.drop else B.CABLE_COST_M
-	var c: float = route.length * table[route.medium]
+	var c: float = route.length * table[route.medium] * cable_factor
 	if route.medium == B.Medium.AERIAL:
 		c += route.own_poles * B.OWN_POLE_COST
 	return int(ceilf(c / 10.0) * 10.0)
@@ -892,6 +934,8 @@ func _on_job_finished(job: Dictionary) -> void:
 			stats.repairs += 1
 			add_xp(15)
 			incidents.on_repaired(job.ref)
+		return
+	if job.kind == "guard":
 		return
 	if job.kind == "review":
 		maintenance.done(job.ref, self)
@@ -1217,17 +1261,41 @@ func upgrade_cost(node_id: int) -> int:
 	var table: Array = B.HUB_UPGRADE_COST if n.kind == B.Kind.HUB else B.POP_UPGRADE_COST
 	if not n.kind in [B.Kind.HUB, B.Kind.POP] or n.level >= table.size():
 		return 0
-	return table[n.level]
+	return roundi(table[n.level] * (skills.mult("grow", 0.8) if n.kind == B.Kind.HUB else 1.0) / 100.0) * 100
 
 
 func upgrade_node(node_id: int) -> bool:
 	var cost := upgrade_cost(node_id)
-	if cost == 0 or not spend(cost, "Rozbudowa " + graph.nodes[node_id].name):
+	if cost == 0 or growing.has(node_id) or not spend(cost, "Rozbudowa " + graph.nodes[node_id].name):
 		return false
+	if graph.nodes[node_id].kind == B.Kind.HUB:
+		var t: float = B.HUB_BUILD_S[graph.nodes[node_id].level]
+		growing[node_id] = [time_s + t, t]
+		graph.topology_changed.emit()
+		return true
 	graph.nodes[node_id].level += 1
 	add_xp(30)
 	graph.recompute()
 	return true
+
+
+## Konczy rozbudowe siedziby: dopiero teraz przybywa portow i przepustowosci.
+func _tick_growing() -> void:
+	for id in growing.keys():
+		if not graph.nodes.has(id):
+			growing.erase(id)
+		elif time_s >= growing[id][0]:
+			growing.erase(id)
+			graph.nodes[id].level += 1
+			add_xp(30)
+			graph.recompute()
+			history.note("hub%d.%d" % [id, graph.nodes[id].level], "%s: %s" % [graph.nodes[id].name, B.HUB_STAGE[graph.nodes[id].level - 1].to_lower()], self)
+			hub_grown.emit(id)
+			message.emit("%s: rozbudowa gotowa, poziom %d." % [graph.nodes[id].name, graph.nodes[id].level], "good")
+
+
+func set_cable_factor(v: float) -> void:
+	cable_factor = v
 
 
 func hire_cost(type: String) -> int:
@@ -1289,6 +1357,8 @@ func unlock_region(index: int) -> bool:
 
 func _on_incident_started(inc: Dictionary) -> void:
 	stats.outages += 1
+	if incidents.quiet:
+		return
 	message.emit(IncidentManager.TITLE[inc.type], "bad")
 
 
@@ -1302,9 +1372,13 @@ func to_dict() -> Dictionary:
 		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
-		"services": services.to_dict(), "achievements": achievements.to_dict(), "history": history.to_dict(), "maintenance": maintenance.to_dict(), "finished": finished_month, "rival": rival.to_dict(), "orders": orders.to_dict(), "homes": homes.to_dict(),
+		"services": services.to_dict(), "achievements": achievements.to_dict(), "history": history.to_dict(), "maintenance": maintenance.to_dict(), "skills": skills.to_dict(), "reviews": reviews.to_dict(), "disaster": disaster.to_dict(), "growing": _keys_out_list(growing), "finished": finished_month, "rival": rival.to_dict(), "orders": orders.to_dict(), "homes": homes.to_dict(),
 		"poles": poles.keys().map(func(id: int) -> Array: return [id, poles[id].pos.x, poles[id].pos.y, int(poles[id].ready), poles[id].since]),
 	}
+
+
+func _keys_out_list(d: Dictionary) -> Array:
+	return d.keys().map(func(k: int) -> Array: return [k, d[k][0], d[k][1]])
 
 
 func _keys_out(d: Dictionary) -> Dictionary:
@@ -1409,6 +1483,12 @@ func from_dict(d: Dictionary) -> void:
 	achievements.from_dict(d.get("achievements", {}))
 	finished_month = int(d.get("finished", 0))
 	maintenance.from_dict(d.get("maintenance", {}))
+	reviews.from_dict(d.get("reviews", {}))
+	disaster.from_dict(d.get("disaster", {}))
+	growing = {}
+	for g in d.get("growing", []):
+		growing[int(g[0])] = [float(g[1]), float(g[2])]
+	skills.from_dict(d.get("skills", []), self)
 	graph.recompute()
 	refresh_economy()
 	history.from_dict(d.get("history", {}), self)

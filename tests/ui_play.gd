@@ -160,6 +160,11 @@ func _initialize() -> void:
 		print("UI: %d błędów" % fails)
 		quit(1 if fails > 0 else 0)
 		return
+	if a.size() > 1 and a[1] == "nowe":
+		await new_things()
+		print("UI: %d błędów" % fails)
+		quit(1 if fails > 0 else 0)
+		return
 	ok(not g.dialogs.is_open(), "samouczek zamknięty")
 	await tap(Vector2(1440, 37))
 	ok(g.dialogs.kind == "guide", "poradnik pod znakiem zapytania")
@@ -170,8 +175,10 @@ func _initialize() -> void:
 	await settle()
 	await shot("02_mapa")
 	await press("HUB")
-	ok(g.tool == "hub", "narzędzie HUB")
-	await tap(Vector2(700, 330))
+	ok(g.tool == "hub" and g.net.plots.size() > 50, "narzędzie HUB, zielone działki: %d" % g.net.plots.size())
+	await settle()
+	await shot("02b_dzialki")
+	await tap(g.markers.to_screen(g.map.hub_site_near(g.Iso.to_world(g.camera.position), 1e9, [0]).pos))
 	await shot("03_hub")
 	await press("Postaw")
 	ok(g.sim.count_nodes([0]) == 1, "HUB stoi")
@@ -238,6 +245,7 @@ func _initialize() -> void:
 		await press("Otwórz HUB")
 		await wait(6)
 		await press("Rozbuduj")
+		await sim_run(45)
 		ok(g.free_source_exists(), "po rozbudowie HUB ma wolne porty")
 	g.place_near(g.map.clients[blok].pos)
 	ok(g.net.ghost.ok, "gra proponuje wolny słup")
@@ -920,6 +928,143 @@ func rival_and_models() -> void:
 
 ## Budowa nowego domu: trzy etapy na mapie, karta budowy i przylacze tylko w ziemi.
 ## Zlecenia specjalne dotykiem: impreza od propozycji do konca, przekop, pomoc sasiadowi, Wi-Fi.
+## Siedziba, mapa zasiegu, opinie, drzewko i wielka awaria na malej gotowej sieci.
+func new_things() -> void:
+	await press("HUB")
+	await settle()
+	await shot("n1_dzialki")
+	var site: Dictionary = g.map.hub_site_near(g.Iso.to_world(g.camera.position), 1e9, [0])
+	await tap(g.markers.to_screen(site.pos))
+	await shot("n2_zakup")
+	await press("Postaw")
+	ok(g.sim.count_nodes([0]) == 1, "HUB na działce")
+	var hub: int = g.sim.graph.nodes.keys()[0]
+	g.sim.money = 2000000.0
+	g.sim.level = 9
+	g.sim.disaster.next_at = 1e9
+	g.dialogs.close()
+	g.fly_to(site.pos, 6.0)
+	await settle()
+	for l in range(1, 6):
+		await wait(20)
+		await shot("n3_siedziba%d" % l)
+		if l < 5:
+			g.dialogs.node(hub)
+			await wait(10)
+			await press("Rozbuduj")
+			ok(g.sim.growing.has(hub), "budowa poziomu %d" % (l + 1))
+			await sim_run(5)
+			await wait(10)
+			await shot("n3_budowa%d" % (l + 1))
+			await sim_run(B.HUB_BUILD_S[l])
+			ok(g.sim.graph.nodes[hub].level == l + 1, "siedziba na poziomie %d" % (l + 1))
+			g.dialogs.close()
+	var now: float = g.sim.time_s
+	g.sim.time_s = B.MONTH_S * 0.65
+	await wait(60)
+	await shot("n3_noc")
+	g.sim.time_s = B.MONTH_S * 9.1
+	g.sim.tick(0.5)
+	await wait(120)
+	await shot("n3_zima")
+	g.sim.time_s = now
+	g.sim.tick(0.5)
+	await wait(120)
+	for id in g.map.clients_near(site.pos, 420.0).slice(0, 260):
+		var c: Dictionary = g.map.clients[id]
+		var best := 0
+		for n in g.sim.graph.nodes.values():
+			if n.kind == B.Kind.SPLIT16 and n.pos.distance_to(c.pos) < 90.0 and g.sim.graph.ports_free(n.id) > 0:
+				best = n.id
+		if best == 0:
+			var pole: Dictionary = g.map.nearest_pole(c.pos, 90.0)
+			if pole.is_empty():
+				continue
+			best = g.sim.graph.add_node(B.Kind.SPLIT16, pole.pos)
+			var path: PackedVector2Array = g.planner.along_roads(site.pos, pole.pos, 0, false).path
+			g.sim.graph.edges[g.sim.graph.add_edge(hub, best, 0, path)].state = 1
+		if g.sim.subscribers.size() > 130:
+			break
+		var k: int = g.sim.graph.add_node(B.Kind.CLIENT, c.pos, {"ref": id})
+		g.sim.graph.edges[g.sim.graph.add_edge(best, k, 0, PackedVector2Array([g.sim.graph.nodes[best].pos, c.pos]))].state = 1
+		g.sim.pending[id] = {"plan": 0, "free": false}
+		g.sim._activate_client(g.sim.graph.nodes[k])
+	g.sim.graph.recompute()
+	g.sim.graph.topology_changed.emit()
+	await press("Statystyki")
+	await wait(20)
+	await shot("n4_statystyki")
+	await press("Zasięg")
+	g.fly_to(site.pos, 1.1)
+	await settle()
+	await wait(20)
+	ok(g.view._cover_state.size() > 100, "mapa zasięgu: %s" % str(g.coverage().count))
+	await shot("n5_zasieg")
+	await press("Wróć")
+	await wait(5)
+	ok(g.view._cover_state.is_empty(), "mapa zasięgu znika z oknem")
+	await sim_run(400)
+	await press("Opinie")
+	await wait(20)
+	ok(g.sim.reviews.list.size() > 5, "opinie: %d" % g.sim.reviews.list.size())
+	await shot("n6_opinie")
+	g.dialogs.close()
+	await wait(20)
+	await press_card(g.hud._points)
+	await wait(20)
+	ok(g.dialogs.kind == "skills", "drzewko z karty")
+	for t in ["Zgrana brygada", "Dobra opinia", "Oszczędny prąd", "Mocniejszy laser"]:
+		await press_skill(t)
+	await shot("n7_drzewko")
+	ok(g.sim.skills.owned.size() == 4, "kupione ulepszenia: %d" % g.sim.skills.owned.size())
+	g.dialogs.close()
+	g.sim.incidents.rate_mult = 0.0
+	g.sim.disaster.rng.seed = 4
+	ok(g.sim.disaster.warn(g.sim), "ostrzeżenie")
+	g.sim.disaster.current.kind = "wind"
+	g.sim.disaster.current.pos = site.pos
+	g.fly_to(site.pos, 0.8)
+	await settle()
+	await wait(30)
+	await press_card(g.hud._storm)
+	await wait(20)
+	await shot("n8_ostrzezenie")
+	await press("Wyślij serwis")
+	await sim_run(B.DISASTER_WARN_S + 1)
+	await settle()
+	await wait(30)
+	ok(g.dialogs.kind == "disaster" and g.sim.disaster.current.phase == "hit", "wichura uderzyła, linii %d" % g.sim.disaster.current.total)
+	await shot("n9_wichura")
+	await press("Wyślij wszystkie")
+	await wait(20)
+	await press("Najpierw")
+	await shot("n10_naprawy")
+	for i in 200:
+		if g.sim.disaster.current.is_empty():
+			break
+		await sim_run(5)
+	ok(g.sim.disaster.current.is_empty() and not g.dialogs.is_open(), "po wichurze")
+	await wait(10)
+	await shot("n11_koniec")
+
+
+func press_card(b: Button) -> void:
+	ok(b.is_visible_in_tree(), "karta widoczna: " + b.get_meta("title").text)
+	await tap(b.get_global_rect().get_center())
+
+
+func press_skill(title: String) -> void:
+	for b in g.dialogs.find_children("*", "Button", true, false):
+		if b.has_meta("skill"):
+			for l in b.find_children("*", "Label", true, false):
+				if l.text == title:
+					ok(not b.disabled, "ulepszenie dostępne: " + title)
+					await tap(b.get_global_rect().get_center())
+					await wait(20)
+					return
+	ok(false, "brak ulepszenia " + title)
+
+
 func special_orders() -> void:
 	g.cancel_tool()
 	g.dialogs.close()

@@ -191,12 +191,16 @@ func _find_line(sim: RefCounted) -> Dictionary:
 	var g: RefCounted = sim.graph
 	var list: Array = g.edges.values().filter(func(e: Dictionary) -> bool:
 		return e.medium == B.Medium.AERIAL and e.length >= 50.0 and e.length <= 260.0 and g.nodes[e.b].kind != B.Kind.CLIENT and sim.can_rebuild(e.id) and e.state == 1)
-	if list.is_empty():
-		return {}
-	var e: Dictionary = list[rng.randi() % list.size()]
 	# Przekop wzdluz drog bywa dluzszy niz linia na skroty, a zaplata ma pokryc kazdy z nich.
-	var road: float = sim.jobs.path_length(sim.jobs._travel_path(g.nodes[e.a].pos, g.nodes[e.b].pos)) * 1.1
-	if road > 400.0:
+	var e := {}
+	var road := 0.0
+	for i in mini(8, list.size()):
+		var c: Dictionary = list.pop_at(rng.randi() % list.size())
+		road = sim.jobs.path_length(sim.jobs._travel_path(g.nodes[c.a].pos, g.nodes[c.b].pos)) * 1.1
+		if road <= 400.0:
+			e = c
+			break
+	if e.is_empty():
 		return {}
 	var len_m := maxf(e.length, road)
 	var mid: Vector2 = sim.jobs.point_at(e.path, 0.5)

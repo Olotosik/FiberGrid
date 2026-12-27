@@ -8,6 +8,9 @@ signal job_finished(job: Dictionary)
 signal job_started(job: Dictionary)
 signal promoted(crew: Dictionary)
 
+## Premie z drzewka rozwoju (core/skills.gd).
+var pace_mult := {}
+var drive_mult := 1.0
 var crews: Array = []
 var queue: Array = []
 var next_id := 1
@@ -69,7 +72,7 @@ func add_job(crew_type: String, kind: String, ref: int, pos: Vector2, work_s: fl
 	elif kind == "incident":
 		# Awaria wyprzedza zwykle przeglady.
 		var at := 0
-		while at < queue.size() and queue[at].kind != "review":
+		while at < queue.size() and not queue[at].kind in ["review", "guard"]:
 			at += 1
 		queue.insert(at, j)
 	else:
@@ -93,6 +96,15 @@ func _learn(c: Dictionary) -> void:
 	c.who.jobs += 1
 	if Staff.level_of(c.who) > before:
 		promoted.emit(c)
+
+
+## Zlecenie czekajace w kolejce idzie na jej poczatek.
+func hurry(kind: String, ref: int) -> bool:
+	for i in queue.size():
+		if queue[i].kind == kind and queue[i].ref == ref:
+			queue.push_front(queue.pop_at(i))
+			return true
+	return false
 
 
 func cancel(kind: String, ref: int) -> void:
@@ -142,9 +154,14 @@ func _send(c: Dictionary, j: Dictionary) -> void:
 	c.state = "travel"
 	c.path = _travel_path(c.pos, j.pos)
 	c.t = 0.0
-	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, B.CREW_DRIVE_MIN_S, B.CREW_DRIVE_MAX_S) / Staff.drive(c.who)
+	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, B.CREW_DRIVE_MIN_S, B.CREW_DRIVE_MAX_S) / drive_mult / Staff.drive(c.who)
 	j.active = true
-	j.eta = c.dur + j.work / Staff.pace(c.who)
+	j.eta = c.dur + j.work / _pace(c)
+
+
+## Tempo pracy: umiejetnosci montera razy premia firmy.
+func _pace(c: Dictionary) -> float:
+	return Staff.pace(c.who) * float(pace_mult.get(c.type, 1.0))
 
 
 func _free_crew(c: Dictionary) -> void:
@@ -152,7 +169,7 @@ func _free_crew(c: Dictionary) -> void:
 	c.path = _travel_path(c.pos, base_pos)
 	c.state = "return"
 	c.t = 0.0
-	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, B.CREW_DRIVE_MIN_S, B.CREW_DRIVE_MAX_S)
+	c.dur = clampf(path_length(c.path) / B.CREW_SPEED_MPS, B.CREW_DRIVE_MIN_S, B.CREW_DRIVE_MAX_S) / drive_mult
 
 
 func tick(dt: float) -> void:
@@ -165,11 +182,11 @@ func tick(dt: float) -> void:
 		match c.state:
 			"travel":
 				c.pos = point_at(c.path, k)
-				c.job.eta = maxf(0.0, c.dur - c.t) + c.job.work / Staff.pace(c.who)
+				c.job.eta = maxf(0.0, c.dur - c.t) + c.job.work / _pace(c)
 				if k >= 1.0:
 					c.state = "work"
 					c.t = 0.0
-					c.dur = c.job.work / Staff.pace(c.who)
+					c.dur = c.job.work / _pace(c)
 					job_started.emit(c.job)
 			"work":
 				c.job.progress = k
