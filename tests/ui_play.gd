@@ -457,6 +457,14 @@ func _initialize() -> void:
 	await press("30 kl./s")
 	ok(Engine.max_fps == 30, "30 kl./s działa")
 	await shot("15_ustawienia")
+	ok(g.music.playing and g.music.current != "", "muzyka gra: " + g.music.current)
+	var bar: HSlider = g.dialogs.find_child("music_vol", true, false)
+	await tap(bar.get_global_rect().position + bar.size * Vector2(0.75, 0.5))
+	ok(absf(g.config.music_vol - 0.75) < 0.08, "suwak muzyki dotykiem: %.2f" % g.config.music_vol)
+	bar.value = 0.0
+	await wait(3)
+	ok(not g.music.playing and AudioServer.is_bus_mute(AudioServer.get_bus_index("Muzyka")), "zero wyłącza muzykę")
+	bar.value = 0.5
 	# Drzemka.
 	g.dialogs.close()
 	g.set_option("fps", 60)

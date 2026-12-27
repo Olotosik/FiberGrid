@@ -26,7 +26,7 @@ const KIND_OF_TOOL := {"hub": 0, "pop": 1, "mufa": 2}
 const ROAD_HALF := [4.5, 4.0, 3.5, 2.8, 1.8, 1.3, 1.6]
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 
-var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true}
+var config := {"fps": 60, "sound_vol": 0.8, "music_vol": 0.5, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true}
 var sim := Simulation.new()
 var save := SaveSystem.new()
 var diary := Diary.new()
@@ -62,7 +62,9 @@ var _repair_tool: Control
 var _night := -1.0
 var _start := Callable()
 var _weather_rect := ColorRect.new()
+const BUSES := {"Dzwieki": "sound_vol", "Muzyka": "music_vol"}
 var _sounds: Dictionary = {}
+var music := preload("res://game/music.gd").new()
 var _rain := AudioStreamPlayer.new()
 
 
@@ -70,8 +72,13 @@ func _ready() -> void:
 	add_child(nap)
 	nap.fell_asleep.connect(func() -> void:
 		save_now()
+		music.set_paused(true)
+		_rain.stream_paused = true
 		diary.add("drzemka"))
-	nap.woke.connect(func() -> void: diary.resume())
+	nap.woke.connect(func() -> void:
+		music.set_paused(false)
+		_apply_volume()
+		diary.resume())
 	_load_config()
 	diary.start(version_text())
 	map = MapData.new()
@@ -423,6 +430,10 @@ func _load_config() -> void:
 	if c.load(CONFIG_PATH) == OK:
 		for k in config:
 			config[k] = c.get_value("game", k, config[k])
+		# Dawniej dzwiek mial tylko wlacznik.
+		if not c.has_section_key("game", "sound_vol") and not c.get_value("game", "sound", true):
+			config.sound_vol = 0.0
+			config.music_vol = 0.0
 	nap.configure(config.nap, config.fps)
 
 
@@ -432,7 +443,7 @@ func set_option(key: String, value: Variant) -> void:
 		view.traffic.enabled = value
 		view.set_smoke(1.0 if value and sim.season() == 3 else 0.0, 0.6)
 	nap.configure(config.nap, config.fps)
-	_rain.stream_paused = not config.sound
+	_apply_volume()
 	var c := ConfigFile.new()
 	for k in config:
 		c.set_value("game", k, config[k])
@@ -450,11 +461,34 @@ func version_text() -> String:
 
 # --- dzwiek i nastroj ---
 
+## Glosnosc 0..1 na szyne; zero wycisza calkiem.
+func _apply_volume() -> void:
+	for k in BUSES:
+		var v := clampf(float(config[BUSES[k]]), 0.0, 1.0)
+		var i := AudioServer.get_bus_index(k)
+		if i >= 0:
+			AudioServer.set_bus_mute(i, v < 0.01)
+			AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v * v, 0.0001)))
+	_rain.stream_paused = config.sound_vol < 0.01
+	music.set_enabled(config.music_vol >= 0.01)
+
+
 func _build_audio() -> void:
+	for k in BUSES:
+		if AudioServer.get_bus_index(k) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, k)
+	add_child(music)
+	music.mood = func() -> String:
+		if not playing:
+			return "day"
+		return "winter" if sim.season() == 3 else "day"
+	music.dark = func() -> bool: return playing and (sim.hour() >= 19.0 or sim.hour() < 5.0)
 	for n in ["tap", "build", "coin", "connect", "level", "alarm", "fixed", "error"]:
 		var p := AudioStreamPlayer.new()
 		p.stream = load("res://assets/sounds/%s.wav" % n)
-		p.volume_db = -4.0
+		p.volume_db = -2.0
+		p.bus = "Dzwieki"
 		add_child(p)
 		_sounds[n] = p
 	var r: AudioStreamWAV = load("res://assets/sounds/rain.wav").duplicate()
@@ -462,11 +496,13 @@ func _build_audio() -> void:
 	r.loop_end = int(r.get_length() * r.mix_rate)
 	_rain.stream = r
 	_rain.volume_db = -14.0
+	_rain.bus = "Dzwieki"
 	add_child(_rain)
+	_apply_volume()
 
 
 func play(n: String) -> void:
-	if config.sound:
+	if config.sound_vol >= 0.01:
 		_sounds[n].play()
 
 
@@ -481,7 +517,7 @@ func _apply_weather(w: String) -> void:
 	m.set_shader_parameter("amount", {"rain": 0.45, "storm": 0.9, "snow": 0.4, "blizzard": 0.95}.get(w, 0.0))
 	m.set_shader_parameter("snow", 1.0 if w in ["snow", "blizzard"] else 0.0)
 	m.set_shader_parameter("wind", {"storm": 0.7, "blizzard": 1.1}.get(w, 0.18))
-	if w in ["rain", "storm"] and config.sound:
+	if w in ["rain", "storm"]:
 		_rain.play()
 	else:
 		_rain.stop()

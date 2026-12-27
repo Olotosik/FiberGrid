@@ -130,3 +130,23 @@ static func plural(n: int, one: String, few: String, many: String) -> String:
 	if n == 1:
 		return one
 	return few if n % 10 in [2, 3, 4] and not n % 100 in [12, 13, 14] else many
+
+
+## Suwak wygodny dla palca: gruba sciezka i duzy uchwyt.
+static func style_slider(s: HSlider) -> void:
+	for x in [["slider", NAVY3], ["grabber_area", Color("1f7f97")], ["grabber_area_highlight", Color("1f7f97")]]:
+		var b := box(x[1], 7, LINE, 0)
+		b.content_margin_top = 7
+		b.content_margin_bottom = 7
+		s.add_theme_stylebox_override(x[0], b)
+	var g := GradientTexture2D.new()
+	g.width = 40
+	g.height = 40
+	g.fill = GradientTexture2D.FILL_RADIAL
+	g.fill_from = Vector2(0.5, 0.5)
+	g.fill_to = Vector2(1.0, 0.5)
+	g.gradient = Gradient.new()
+	g.gradient.offsets = PackedFloat32Array([0.0, 0.9, 1.0])
+	g.gradient.colors = PackedColorArray([CYAN, CYAN, Color(CYAN, 0.0)])
+	for n in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		s.add_theme_icon_override(n, g)

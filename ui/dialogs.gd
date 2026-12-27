@@ -1566,7 +1566,8 @@ func settings() -> void:
 	var c: Dictionary = game.config
 	_toggle("Płynność", ["120 kl./s", "60 kl./s", "30 kl./s"], maxi(0, [120, 60, 30].find(int(c.fps))), func(i: int) -> void: game.set_option("fps", [120, 60, 30][i]))
 	_body.add_child(S.wrap("Najpłynniej jest przy 120, ale szybciej ubywa baterii. 30 oszczędza ją najbardziej.", 18))
-	_toggle("Dźwięk", ["Włączony", "Wyłączony"], 0 if c.sound else 1, func(i: int) -> void: game.set_option("sound", i == 0))
+	_volume("Muzyka", "music_vol")
+	_volume("Dźwięki", "sound_vol")
 	_toggle("Wibracja przy awarii", ["Włączona", "Wyłączona"], 0 if c.vibration else 1, func(i: int) -> void: game.set_option("vibration", i == 0))
 	_toggle("Noc na mapie", ["Włączona", "Wyłączona"], 0 if c.night else 1, func(i: int) -> void: game.set_option("night", i == 0))
 	_toggle("Auta, pociąg i dym", ["Włączone", "Wyłączone"], 0 if c.life else 1, func(i: int) -> void: game.set_option("life", i == 0))
@@ -1577,6 +1578,27 @@ func settings() -> void:
 	_body.add_child(log_row)
 	_body.add_child(S.wrap("Mapa: %s. Dane uproszczone. Właściciele działek, decyzje i firmy w grze są zmyślone." % sim.world.attribution, 18))
 	_footer([S.button("Nowa gra", confirm_new, 64), S.button("Przenieś zapis", transfer, 64), S.button("Co nowego?", func() -> void: news(game.changelog()), 64), _primary("Gotowe", close)])
+
+
+func _volume(title: String, key: String) -> void:
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 1.0
+	s.step = 0.05
+	s.value = game.config[key]
+	s.custom_minimum_size = Vector2(300, 56)
+	s.name = key
+	S.style_slider(s)
+	var text := func(v: float) -> String: return "%d%%" % roundi(v * 100.0) if v >= 0.01 else "wył."
+	var now := S.label(text.call(s.value), 21, S.TEXT, S.F_SEMI)
+	now.custom_minimum_size.x = 62
+	now.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	s.value_changed.connect(func(v: float) -> void:
+		now.text = text.call(v)
+		game.set_option(key, v)
+		if key == "sound_vol":
+			game.play("tap"))
+	_body.add_child(S.row([S.label(title, 22), S.spacer(), s, now], 12))
 
 
 func _toggle(title: String, names: Array, now: int, cb: Callable) -> void:
