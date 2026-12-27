@@ -1851,19 +1851,95 @@ func bankrupt() -> void:
 
 ## Wybor gry Autopilota. Ma osobny zapis.
 func pilot() -> void:
-	_open("pilot", "Autopilot", "tree", true, 640, true)
-	_body.add_child(S.wrap("Komputer zagra sam, na tych samych zasadach co Ty: płaci te same ceny, pyta o zgody i czeka na ekipy. Zobaczysz, co robi i dlaczego. W każdej chwili możesz przejąć grę.", 21, S.TEXT))
-	_body.add_child(S.wrap("Autopilot ma osobny zapis. Twoja gra zostaje bez zmian.", 19))
+	game.load_learner()
+	_open("pilot", "Autopilot", "tree", true, 700, true)
+	_body.add_child(S.wrap("Komputer zagra sam, na tych samych zasadach co Ty. Zobaczysz, co robi i dlaczego, i w każdej chwili przejmiesz grę. Ma osobny zapis, Twoja gra zostaje bez zmian.", 20, S.TEXT))
 	if FileAccess.file_exists(game.PILOT_SAVE):
 		_body.add_child(_primary("Kontynuuj grę Autopilota", func() -> void: game.begin_pilot(-1)))
-		_body.add_child(S.label("Albo od początku (kasuje poprzednią grę Autopilota)", 19, S.MUTED))
+		_body.add_child(S.label("Albo nowa (kasuje poprzednią grę Autopilota)", 19, S.MUTED))
 	var modes: Array = []
 	for m in [[B.Mode.CALM, "Tryb spokojny"], [B.Mode.HARD, "Tryb trudny"]]:
 		var mode: int = m[0]
-		var b := S.button(m[1], func() -> void: game.begin_pilot(mode), 72)
+		var b := S.button(m[1], func() -> void: game.begin_pilot(mode), 66)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		modes.append(b)
 	_body.add_child(S.row(modes))
+	var tries: bool = game.config.pilot_try
+	_body.add_child(S.button("W nowej grze: próbuje nowych ustawień" if tries else "W nowej grze: gra najlepiej, jak umie", func() -> void:
+		game.set_option("pilot_try", not tries)
+		pilot(), 56))
+	_body.add_child(S.button("Trening w tle", training, 60))
+
+
+## Trening: kilka gier naraz bez grafiki. Okno pokazuje postep kazdej z nich.
+func training() -> void:
+	game.load_learner()
+	_open("training", "Trening Autopilota", "tree", true, 860, true)
+	if not game.training():
+		_body.add_child(S.wrap("Komputer rozegra wiele gier naraz, bez grafiki. W każdej zmienia kilka ustawień i zostawia te, z którymi firma jest po %d miesiącach warta najwięcej. Im dłużej trwa, tym lepszy wynik, możesz zostawić na noc." % game.Learner.JUDGE_MONTH, 20, S.TEXT))
+		_body.add_child(S.wrap("Wartość firmy to gotówka, kupione obszary i roczny zysk. Pracuje procesor, gier naraz: %d. Wyłącz usypianie komputera i nie zamykaj gry." % game.Trainer.cores(), 19))
+	var modes: Array = [game.trainer.mode] if game.training() else [B.Mode.CALM, B.Mode.HARD]
+	for m in modes:
+		var d: Dictionary = game.learner.mode_data(m)
+		_body.add_child(S.label("Tryb trudny" if m == B.Mode.HARD else "Tryb spokojny", 22, S.CYAN, S.F_BOLD))
+		var games := _line("Rozegrane gry", str(int(d.games)))
+		var worth := _line("Najlepszy zestaw, średnia wartość firmy", "")
+		var gain := _line("Lepiej niż na początku nauki", "", S.GREEN)
+		var change := S.wrap("", 19)
+		_body.add_child(change)
+		var show := func() -> void:
+			var best: Dictionary = game.learner.best(m)
+			games.text = str(int(game.learner.mode_data(m).games))
+			worth.text = B.money_text(game.learner.mean(best)) if not best.scores.is_empty() else "jeszcze nie wiadomo"
+			gain.text = "%+d%%" % game.learner.gain(m) if best.id != 0 and not best.scores.is_empty() else "na razie najlepsze są startowe"
+			change.text = "Ostatnia zmiana w najlepszym: %s." % best.change if best.id != 0 else ""
+		show.call()
+		if game.training():
+			_training_rows(show)
+	if game.training():
+		_footer([S.button("Kopiuj wyniki", game.copy_results, 60), S.button("Zatrzymaj trening", func() -> void:
+			game.trainer.stop()
+			training(), 60)])
+	else:
+		_footer([S.button("Wróć", pilot, 60), S.button("Kopiuj wyniki", game.copy_results, 60),
+			S.button("Trenuj spokojny", func() -> void: _train(B.Mode.CALM), 60), S.button("Trenuj trudny", func() -> void: _train(B.Mode.HARD), 60)])
+
+
+func _train(mode: int) -> void:
+	if not game.can_train():
+		game.hud.toast("Do treningu pobierz nowy plik FiberGrid.exe z GitHuba.", "warn")
+		return
+	if not game.start_training(mode):
+		game.hud.toast("Nie udało się uruchomić treningu.", "bad")
+	training()
+
+
+func _training_rows(show: Callable) -> void:
+	var time := _line("Czas treningu", "")
+	var rows: Array = []
+	for w in game.trainer.workers:
+		var bar := S.bar(0.0, S.CYAN, 10)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var pct := S.label("0%", 18, S.TEXT, S.F_SEMI)
+		pct.custom_minimum_size.x = 52
+		var what := S.label("", 17, S.MUTED)
+		what.clip_text = true
+		what.custom_minimum_size.x = 440
+		_body.add_child(S.row([pct, bar, what], 10))
+		rows.append([w, bar, pct, what])
+	_live = func() -> void:
+		if not game.training():
+			return
+		show.call()
+		time.text = "%s, w tym treningu gier: %d" % [S.time_text((Time.get_ticks_msec() - game.trainer.started_ms) / 1000.0), game.trainer.done]
+		for r in rows:
+			var x: Dictionary = game.trainer.workers.get(r[0], {})
+			if x.is_empty():
+				continue
+			r[1].value = x.progress
+			r[2].text = "%d%%" % int(x.progress * 100.0)
+			r[3].text = x.change
+	_live.call()
 
 
 func start(has_save: bool, note: String) -> void:

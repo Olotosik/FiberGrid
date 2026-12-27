@@ -23,6 +23,8 @@ const MAX_ZOOM := 8.0
 const Coverage := preload("res://core/coverage.gd")
 const Disaster := preload("res://core/disaster.gd")
 const Autopilot := preload("res://core/autopilot.gd")
+const Learner := preload("res://core/learner.gd")
+const Trainer := preload("res://game/trainer.gd")
 const PilotPanel := preload("res://ui/pilot_panel.gd")
 const PILOT_SAVE := "user://autopilot.json"
 const PILOT_LOG := "user://autopilot_dziennik.json"
@@ -35,7 +37,7 @@ const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 var _cover: Dictionary = {}
 var _cover_old := true
 
-var config := {"fps": 60, "sound_vol": 0.8, "music_vol": 0.5, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true}
+var config := {"fps": 60, "sound_vol": 0.8, "music_vol": 0.5, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true, "pilot_try": true}
 var sim := Simulation.new()
 var save := SaveSystem.new()
 var diary := Diary.new()
@@ -54,6 +56,8 @@ var speed := 1.0
 var pilot: RefCounted
 var follow := true
 var _follow_t := 0.0
+var learner: RefCounted
+var trainer: Node
 var tool := ""
 var _place := {}
 ## Splitter wybrany do nastepnej mufy.
@@ -116,6 +120,8 @@ func _ready() -> void:
 	camera.zoom = Vector2.ONE * 2.2
 	_build_audio()
 	_build_overlay()
+	# Bez tego drzewa za ekranem startowym nie maja obrazka i widac biale kwadraty.
+	view.set_season(0, 0.01)
 	hud.visible = false
 	markers.visible = false
 	_show_news_or_start()
@@ -215,7 +221,22 @@ func begin_pilot(mode: int) -> void:
 		var d = JSON.parse_string(FileAccess.get_file_as_string(PILOT_LOG))
 		if d is Dictionary:
 			pilot.from_dict(d)
+	elif mode >= 0:
+		load_learner()
+		var e: Dictionary = learner.next(mode) if config.pilot_try else learner.best(mode)
+		pilot.tune = Learner.clean(e.params)
+		pilot.entry = {"id": e.id, "change": e.change, "game": int(learner.mode_data(mode).games) + 1, "again": e.scores.size()}
+		learner.save()
+	load_learner()
 	begin(mode, "Autopilot")
+	pilot.scored.connect(func(points: float) -> void:
+		learner.record(sim.mode, int(pilot.entry.id), points, 0, {"params": pilot.tune, "change": pilot.entry.change})
+		learner.save()
+		hud.toast("Wynik gry po %d miesiącach: %s. Zapamiętuję." % [Learner.JUDGE_MONTH, B.money_text(points)], "good"))
+	sim.finished.connect(func() -> void:
+		if pilot.clean_run:
+			learner.record(sim.mode, 0, -1.0, sim.finished_month)
+			learner.save())
 	pilot.acted.connect(func(e: Dictionary) -> void:
 		if follow and e.pos != Vector2.INF and _follow_t <= 0.0:
 			_follow_t = 2.2
@@ -226,13 +247,36 @@ func begin_pilot(mode: int) -> void:
 	panel.setup(self)
 
 
+func load_learner() -> void:
+	if learner == null:
+		learner = Learner.new()
+		learner.load_file()
+
+
+func start_training(mode: int) -> bool:
+	load_learner()
+	if trainer == null:
+		trainer = Trainer.new()
+		add_child(trainer)
+	return trainer.start(learner, mode, Trainer.cores())
+
+
+## Program sprzed wersji z nauka ma stary boot.gd, ktory nie umie uruchomic treningu (patrz boot.gd).
+func can_train() -> bool:
+	return get_tree().root.has_meta("trening")
+
+
+func training() -> bool:
+	return trainer != null and trainer.running
+
+
 func pilot_on() -> bool:
 	return pilot != null and pilot.on
 
 
 func copy_results() -> void:
 	play("tap")
-	DisplayServer.clipboard_set(pilot.results_text())
+	DisplayServer.clipboard_set((pilot.results_text() if pilot != null else "") + learner.text())
 	hud.toast("Wyniki skopiowane. Wklej je w rozmowie z Claude.", "good")
 
 
@@ -271,6 +315,7 @@ func begin(mode: int, company: String) -> void:
 	hud.refresh()
 	set_speed(1.0)
 	dialogs.close()
+	view.forget_season()
 	_apply_season(0.01)
 	_apply_weather(sim.weather)
 	var hub: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == B.Kind.HUB)
@@ -484,7 +529,7 @@ func _save_pilot() -> void:
 			f.store_string(JSON.stringify(pilot.to_dict()))
 		var t := FileAccess.open("user://autopilot_wyniki.txt", FileAccess.WRITE)
 		if t != null:
-			t.store_string(pilot.results_text())
+			t.store_string(pilot.results_text() + learner.text())
 
 
 func save_now() -> void:

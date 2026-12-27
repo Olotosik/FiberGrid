@@ -11,9 +11,11 @@ const Staff := preload("res://core/staff.gd")
 
 const THINK_S := 3.0
 const KEEP := 150
-const SKILL_ORDER := ["hang", "demand", "power", "repair", "cable", "consent", "signal", "wear", "dig", "big", "cap", "drive", "parts", "loyal", "grow", "calm"]
+const Learner := preload("res://core/learner.gd")
 
 signal acted(entry: Dictionary)
+## Gra doszla do miesiaca, w ktorym porownuje sie wyniki.
+signal scored(points: float)
 
 var sim: RefCounted
 var planner: RefCounted
@@ -25,6 +27,12 @@ var counts: Dictionary = {}
 ## Wyniki na koniec kazdego miesiaca, do strojenia cen (results_text).
 var months: Array = []
 var _month := 0
+## Ustawienia decyzji, ktore stroi nauka (core/learner.gd).
+var tune: Dictionary = Learner.defaults()
+## Zestaw, ktorym gra: {id, change, repeat} i czy gracz nie przejal gry (wtedy wynik sie nie liczy).
+var entry: Dictionary = {}
+var clean_run := true
+var judged := false
 var rng := RandomNumberGenerator.new()
 var _t := 0.0
 ## Rozpoczeta budowa, ktora czeka na zgody albo pieniadze.
@@ -55,6 +63,10 @@ func tick(dt: float) -> void:
 	if sim.month() != _month:
 		if _month != 0:
 			_note_month()
+			if not judged and sim.month() > Learner.JUDGE_MONTH:
+				judged = true
+				if clean_run and not entry.is_empty():
+					scored.emit(Learner.score(sim))
 		_month = sim.month()
 	if not on or sim.over or _t < THINK_S:
 		return
@@ -106,7 +118,7 @@ func _say(kind: String, text: String, why: String, pos := Vector2.INF, icon := "
 
 ## Tyle zostaje na koncie na naprawy i pensje.
 func reserve() -> float:
-	return (4000.0 if sim.client_units < 40 else 2000.0) + maxf(0.0, sim.upkeep_month) * 1.2
+	return tune.reserve_start * (1.0 if sim.client_units < 40 else 0.5) + maxf(0.0, sim.upkeep_month) * tune.reserve_costs
 
 
 func _free_money() -> float:
@@ -275,7 +287,7 @@ func _consent(p: Dictionary, parcel: String) -> bool:
 		sim.offer_free_internet(parcel, m)
 		return _say("free", "Proponuję pół roku internetu za darmo", "%s wpuści kabel, a potem zostanie klientem." % who, p.pos, "wifi")
 	var pay: int = Consents.compensation(parcel, m)
-	if pay <= p.value and _free_money() > pay:
+	if pay <= p.value * tune.compensation and _free_money() > pay:
 		p.value -= pay
 		sim.pay_compensation(parcel, m)
 		return _say("pay", "Płacę odszkodowanie %s" % B.money_text(pay), "%s odmawia, a objazd wyszedłby drożej." % who, p.pos, "money")
@@ -304,7 +316,7 @@ func _hub_site(region: int) -> Dictionary:
 		if _banned(s.pos):
 			continue
 		# Blisko domow na pierwsze przylacza i srodek wiekszej okolicy na pozniej.
-		var v: float = _homes_near(s.pos, 160.0) * 2.0 + _homes_near(s.pos, 420.0) * 0.5 - s.price / 700.0
+		var v: float = _homes_near(s.pos, 160.0) * tune.site_near + _homes_near(s.pos, 420.0) * tune.site_far - s.price / 700.0
 		if v > top:
 			top = v
 			best = s
@@ -409,7 +421,7 @@ func _connect() -> bool:
 			continue
 		var m := _mufa_for(id)
 		var month: float = B.FLAT_PRICE[0] * c.units * 0.6 if block else float(B.PLANS[sim.requests[id].plan].price)
-		if m.is_empty() or m.cost > month * 22.0:
+		if m.is_empty() or m.cost > month * tune.payback_home:
 			_wanted[id] = sim.requests[id].expires
 			_block("k%d" % id, 45.0)
 			continue
@@ -474,7 +486,7 @@ func _contracts() -> bool:
 		if not _plan.is_empty():
 			continue
 		var m := _line_to(c.pos, [c.parcel], _near_sources(c.pos, B.BIG_MAX_LINE_M))
-		if m.is_empty() or m.cost > o.pay * 12.0 or m.cost > _free_money() * 0.9:
+		if m.is_empty() or m.cost > o.pay * tune.payback_big or m.cost > _free_money() * 0.9:
 			_block("b%d" % id, 60.0)
 			if o.state == "new" and o.until - sim.time_s < 70.0:
 				sim.contracts.decline(id)
@@ -541,7 +553,7 @@ func _orders() -> bool:
 func _skills() -> bool:
 	if sim.skills.points(sim.level) <= 0:
 		return false
-	for id in SKILL_ORDER:
+	for id in tune.skills:
 		if sim.skills.can_take(id, sim.level):
 			sim.skills.take(id, sim)
 			for b in sim.skills.TREE.values():
@@ -576,11 +588,11 @@ func _upgrades() -> bool:
 			continue
 		var busy: float = n.load / sim.graph.capacity_gbps(n)
 		var full: bool = sim.graph.ports_free(n.id) == 0
-		if busy < 0.6 and not (full and cost < maxf(16000.0, (sim.income_month - sim.upkeep_month) * 6.0)):
+		if busy < tune.upgrade_at and not (full and cost < maxf(16000.0, (sim.income_month - sim.upkeep_month) * 6.0)):
 			continue
 		if _free_money() > cost:
-			return _upgrade(n.id, "Obciążenie sięga %d%%." % int(busy * 100.0) if busy >= 0.6 else "Skończyły się wolne porty na nowe kable.")
-		if busy >= 0.6 or sim.graph.nodes.size() < 60:
+			return _upgrade(n.id, "Obciążenie sięga %d%%." % int(busy * 100.0) if busy >= tune.upgrade_at else "Skończyły się wolne porty na nowe kable.")
+		if busy >= tune.upgrade_at or sim.graph.nodes.size() < 60:
 			_saving = maxf(_saving, cost)
 			goal = "Odkładam %s na rozbudowę: %s" % [B.money_text(cost), n.name]
 	# Pelna mufa z chetnymi obok: wiekszy splitter zamiast nowej mufy.
@@ -597,12 +609,12 @@ func _crews() -> bool:
 		return false
 	for t in ["aerial", "service", "ground"]:
 		var w: Dictionary = sim.jobs.workload(t)
-		if w.waiting < 2 * maxi(1, sim.jobs.count(t)) or w.wait_s < (50.0 if sim.income_month > sim.upkeep_month + 600.0 else 130.0) or sim.jobs.count(t) >= B.CREW_MAX:
+		if w.waiting < tune.crew_queue * maxi(1, sim.jobs.count(t)) or w.wait_s < (50.0 if sim.income_month > sim.upkeep_month + 600.0 else 130.0) or sim.jobs.count(t) >= B.CREW_MAX:
 			continue
 		var best := {}
 		for who in sim.candidates(t):
 			var cost: int = sim.candidate_cost(t, who)
-			if cost < _free_money() * (0.85 if w.wait_s > 110.0 else 0.45) and (best.is_empty() or Staff.level_of(who) > Staff.level_of(best)):
+			if cost < _free_money() * (maxf(0.85, tune.crew_share) if w.wait_s > 110.0 else tune.crew_share) and (best.is_empty() or Staff.level_of(who) > Staff.level_of(best)):
 				best = who
 		if best.is_empty():
 			if w.waiting >= 6 and sim.income_month > sim.upkeep_month:
@@ -622,7 +634,7 @@ func _shop() -> bool:
 		return _say("shop", "Zatrudniam dyspozytora", "Sam wyśle ekipy do awarii, a ja zajmę się budową.", Vector2.INF, "people")
 	for k in ["tel", "tv"]:
 		var s: Dictionary = B.SERVICES[k]
-		if not sim.services.owned[k] and sim.level >= s.level and sim.client_units >= (12 if k == "tel" else 30) and _free_money() > s.cost * 1.4 and sim.services.buy(k, sim):
+		if not sim.services.owned[k] and sim.level >= s.level and sim.client_units >= (12 if k == "tel" else 30) and _free_money() > s.cost * tune.shop_spare and sim.services.buy(k, sim):
 			return _say("shop", "Kupuję: " + s.title, "Mam %d klientów, część z nich dokupi: %s." % [sim.client_units, s.name.to_lower()], Vector2.INF, "phone" if k == "tel" else "tv")
 	return false
 
@@ -639,7 +651,7 @@ func _expand() -> bool:
 		if _wanted[id] < sim.time_s or not sim.requests.has(id):
 			_wanted.erase(id)
 	var ready: int = _cover.count[2]
-	var target := 14 + mini(sim.client_units / 8, 150)
+	var target := int(tune.ready + minf(sim.client_units * tune.ready_grow, 200.0))
 	var spare: float = _free_money() - _saving
 	if ready >= target and (_wanted.is_empty() or spare < 9000.0) or spare < 1800.0:
 		goal = "Czekam na zgłoszenia, w zasięgu mam %d wolnych domów" % ready if spare >= 1800.0 else goal if _saving > 0.0 else "Zbieram pieniądze na kolejną mufę"
@@ -692,7 +704,7 @@ func _expand() -> bool:
 		var cost: float = sim.route_cost(r) + sim.node_cost(f.kind)
 		# Zwrot liczony przy polowie domow w zasiegu.
 		var months: float = cost / maxf(1.0, f.gain * 0.5 * 52.0)
-		if months > 26.0 and f.home == 0:
+		if months > tune.payback_node and f.home == 0:
 			_block(f.pos, 500.0)
 			continue
 		if spare < cost:
@@ -767,11 +779,11 @@ func _new_hub() -> bool:
 		_saving = maxf(_saving, cost + 4000.0)
 		goal = "Odkładam %s na HUB: %s" % [B.money_text(cost), sim.world.regions[r].name]
 		return false
-	if _free_money() - _saving < sim.node_cost(B.Kind.HUB) * 2.5 + 20000.0:
+	if _free_money() - _saving < sim.node_cost(B.Kind.HUB) * 2.5 + tune.hub_spare:
 		return false
 	_refresh()
 	var best := {}
-	var top := 45
+	var top := int(tune.hub_homes)
 	var nodes: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT)
 	for i in 60:
 		var s: Dictionary = sim.world.hub_sites[rng.randi() % sim.world.hub_sites.size()]
@@ -798,7 +810,7 @@ func _new_region() -> bool:
 	if pick < 0:
 		return false
 	var r: Dictionary = sim.world.regions[pick]
-	var need: float = r.cost + sim.node_cost(B.Kind.HUB) + 22000.0 + r.cost * 0.05
+	var need: float = r.cost + sim.node_cost(B.Kind.HUB) + tune.region_spare + r.cost * 0.05
 	if _free_money() < need:
 		if _cover.is_empty() or _cover.count[0] < 60:
 			goal = "Odkładam %s na nowy obszar: %s" % [B.money_text(need), r.name]
@@ -813,7 +825,7 @@ func _campaign() -> bool:
 		return false
 	var cost: int = B.CAMPAIGN_COST * sim.level
 	var waiting: int = sim.open_requests()
-	if _cover.count[2] < 10 or waiting > sim.max_requests() / 2 or cost > (_free_money() - _saving) * 0.2 or not sim.start_campaign():
+	if _cover.count[2] < 10 or waiting > sim.max_requests() / 2 or cost > (_free_money() - _saving) * tune.ads_share or not sim.start_campaign():
 		return false
 	return _say("ads", "Zamawiam reklamę", "Mam wolne miejsca dla %d domów, a czeka tylko %d zgłoszeń. Koszt %s." % [_cover.count[2], waiting, B.money_text(cost)], Vector2.INF, "ads")
 
@@ -839,7 +851,7 @@ func _rival() -> bool:
 
 
 func to_dict() -> Dictionary:
-	return {"counts": counts, "months": months, "log": log.slice(0, 40).map(func(e: Dictionary) -> Dictionary:
+	return {"tune": tune, "entry": entry, "clean": clean_run, "judged": judged, "counts": counts, "months": months, "log": log.slice(0, 40).map(func(e: Dictionary) -> Dictionary:
 		var c := e.duplicate()
 		c.pos = [] if e.pos == Vector2.INF else [e.pos.x, e.pos.y]
 		return c)}
@@ -847,6 +859,10 @@ func to_dict() -> Dictionary:
 
 func from_dict(d: Dictionary) -> void:
 	counts = d.get("counts", {})
+	tune = Learner.clean(d.get("tune", {}))
+	entry = d.get("entry", {})
+	clean_run = d.get("clean", true)
+	judged = d.get("judged", false)
 	months = d.get("months", [])
 	log = d.get("log", []).map(func(e: Dictionary) -> Dictionary:
 		var c := e.duplicate()

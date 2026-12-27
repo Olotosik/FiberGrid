@@ -333,6 +333,11 @@ func _drop_smoke(l: Dictionary) -> void:
 
 
 ## Pora roku: 0 wiosna, 1 lato, 2 jesien, 3 zima. Domy w sniegu wchodza, gdy ziemia jest juz biala, a wiosna schodza przed odwilza.
+## Nastepna pora roku ustawi sie od razu, bez przejscia.
+func forget_season() -> void:
+	_season = -1
+
+
 func set_season(s: int, time: float) -> void:
 	if s == _season:
 		return

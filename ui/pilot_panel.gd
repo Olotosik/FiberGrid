@@ -11,6 +11,7 @@ var pilot: RefCounted
 var _state: Label
 var _goal: Label
 var _numbers: Label
+var _learn: Label
 var _take: Button
 var _cam: Button
 var _speed: Array = []
@@ -36,6 +37,8 @@ func setup(g: Node) -> void:
 	v.add_child(_goal)
 	_numbers = S.label("", 17, S.MUTED)
 	v.add_child(_numbers)
+	_learn = S.wrap("", 17, S.CYAN)
+	v.add_child(_learn)
 	var speeds: Array = []
 	for k in SPEEDS:
 		var b := S.button("×%d" % int(k), func() -> void: game.set_speed(k), 46)
@@ -48,6 +51,8 @@ func setup(g: Node) -> void:
 		refresh(), 46)
 	_take = S.button("", func() -> void:
 		pilot.on = not pilot.on
+		if not pilot.on:
+			pilot.clean_run = false
 		game.play("tap")
 		if pilot.on:
 			game.dialogs.close()
@@ -103,6 +108,7 @@ func refresh() -> void:
 	_state.add_theme_color_override("font_color", S.GREEN if pilot.on else S.AMBER)
 	_goal.text = pilot.goal if pilot.on else "Autopilot czeka. Możesz budować sam i oddać mu grę, kiedy chcesz."
 	_numbers.text = "Podłączeń: %d · muf: %d · napraw: %d" % [int(pilot.counts.get("client", 0)), int(pilot.counts.get("node", 0)), int(pilot.counts.get("repair", 0))]
+	_learn.text = _learn_text()
 	_cam.text = "Kamera: śledzi" if game.follow else "Kamera: wolna"
 	_take.text = "Przejmij grę" if pilot.on else "Oddaj grę"
 	for i in SPEEDS.size():
@@ -111,6 +117,18 @@ func refresh() -> void:
 		else:
 			for st in ["normal", "hover", "pressed"]:
 				_speed[i].remove_theme_stylebox_override(st)
+
+
+func _learn_text() -> String:
+	var e: Dictionary = pilot.entry
+	if not pilot.clean_run:
+		return "Przejąłeś grę, więc jej wynik nie liczy się do nauki."
+	if e.is_empty():
+		return ""
+	var t := "Gra %d. " % int(e.game)
+	if int(e.id) == 0:
+		return t + "Gram ustawieniami startowymi."
+	return t + ("Sprawdzam jeszcze raz: %s." if int(e.again) > 0 else "Próbuję: %s.") % e.change
 
 
 func _process(delta: float) -> void:

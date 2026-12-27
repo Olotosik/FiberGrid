@@ -124,6 +124,7 @@ func _initialize() -> void:
 	DirAccess.remove_absolute("user://save.json")
 	DirAccess.remove_absolute("user://save.json.bak")
 	DirAccess.remove_absolute("user://settings.cfg")
+	DirAccess.remove_absolute("user://autopilot_nauka.json")
 	# Pobrana wczesniej aktualizacja przeslonilaby testowany kod.
 	DirAccess.remove_absolute("user://update/installed.json")
 	DirAccess.remove_absolute("user://update/pending")
@@ -1258,6 +1259,24 @@ func new_home() -> void:
 func pilot_things() -> void:
 	await shot("p0_start")
 	await press("Autopilot: patrz")
+	await wait(10)
+	await press("Trening w tle")
+	await wait(10)
+	await shot("t1_trening")
+	await press("Trenuj spokojny")
+	g.trainer.months = 6
+	for w in g.trainer.workers:
+		g.trainer._give(w)
+	for i in 600:
+		OS.delay_msec(50)
+		await process_frame
+		if g.trainer.done > 3:
+			break
+	ok(g.trainer.done > 3 and g.learner.mode_data(0).games > 3, "trening rozegrał gier: %d" % g.trainer.done)
+	await shot("t2_trwa")
+	await press("Zatrzymaj")
+	ok(not g.training(), "trening zatrzymany")
+	await press("Wróć")
 	await wait(10)
 	await shot("p1_wybor")
 	await press("Tryb spokojny")

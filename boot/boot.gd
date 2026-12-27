@@ -19,6 +19,15 @@ var _http: HTTPRequest
 
 
 func _ready() -> void:
+	# Proces treningu Autopilota nie dotyka aktualizacji, bo kilka naraz wchodziloby sobie w droge.
+	get_tree().root.set_meta("trening", true)
+	if "--trening" in OS.get_cmdline_user_args():
+		apk_build = int(_json("res://data/version.json").get("build", 0))
+		var u := _json(INFO)
+		if int(u.get("build", 0)) > apk_build:
+			ProjectSettings.load_resource_pack(DIR + str(u.file).get_file(), true)
+		get_tree().change_scene_to_file.call_deferred("res://game/worker.tscn")
+		return
 	DirAccess.make_dir_recursive_absolute(DIR)
 	apk_build = int(_json("res://data/version.json").get("build", 0))
 	$Box/Buttons/Get.pressed.connect(_open_apk)

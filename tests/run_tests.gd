@@ -72,6 +72,7 @@ func _init() -> void:
 	test_requests()
 	test_modes()
 	test_save()
+	test_learner()
 	test_autopilot()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
 	quit(1 if fails > 0 else 0)
@@ -1016,6 +1017,34 @@ func test_block_prices() -> void:
 			cab += 1
 		var months: float = cost / (flats * B.FLAT_PRICE[1] - cab * B.CABINET_UPKEEP)
 		ok(months > 12.0 and months < 26.0, "blok %d mieszkań: %d zł, zwrot po %.1f mies." % [flats, cost, months])
+
+
+func test_learner() -> void:
+	const Learner := preload("res://core/learner.gd")
+	var file := "user://test_nauka.json"
+	DirAccess.remove_absolute(file)
+	var l := Learner.new(file)
+	l.rng.seed = 3
+	# Udawana gra: im dalej platnosci od 30 mies. i im wiecej reklamy, tym gorzej, do tego 15% szczescia.
+	var play := func(q: Dictionary) -> float:
+		return 1000.0 - absf(q.payback_node - 34.0) * 18.0 - absf(q.ads_share - 0.05) * 900.0 + l.rng.randfn(0.0, 90.0)
+	for i in 400:
+		var e: Dictionary = l.next(0)
+		for k in Learner.PARAMS:
+			if e.params[k] < Learner.PARAMS[k][1] or e.params[k] > Learner.PARAMS[k][2]:
+				ok(false, "ustawienie poza zakresem: " + k)
+		l.record(0, e.id, play.call(e.params))
+	ok(l.best(0).scores.size() >= Learner.PROVEN and l.gain(0) >= 12, "nauka poprawia wynik o %d%%" % l.gain(0))
+	ok(l.mode_data(0).entries.size() <= Learner.KEEP + 2 and l.first(0).scores.size() >= 3, "lista zestawów ma koniec, startowy zostaje")
+	ok(l.best(0).params.skills.size() == Learner.SKILLS.size(), "żadne ulepszenie nie zginęło")
+	l.save()
+	var m := Learner.new(file)
+	m.load_file()
+	ok(m.best(0).id == l.best(0).id and m.gain(0) == l.gain(0) and m.mode_data(0).games == 400, "nauka przeżywa zapis")
+	m.record(1, 77, 500.0, 0, {"params": {"ready": 9999.0}, "change": "próba"})
+	ok(m.ranked(1)[0].id == 77 and m.ranked(1)[0].params.ready == Learner.PARAMS.ready[2], "gra wznowiona innego dnia też się liczy")
+	ok(m.best(1).id == 0, "jedna udana gra to za mało")
+	DirAccess.remove_absolute(file)
 
 
 func test_autopilot() -> void:

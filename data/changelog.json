@@ -1,5 +1,15 @@
 [
   {
+    "id": 29,
+    "date": "27 grudnia 2026",
+    "title": "Autopilot uczy się z gier",
+    "items": [
+      "Komputer: w każdej nowej grze Autopilot próbuje trochę innych ustawień i zapamiętuje, co się sprawdziło. W panelu widać, co tym razem zmienił.",
+      "Komputer: trening w tle. Kilka gier naraz bez grafiki, z postępem i wynikiem nauki. Można zostawić na noc.",
+      "Poprawka: na ekranie startowym drzewa nie są już białymi kwadratami."
+    ]
+  },
+  {
     "id": 28,
     "date": "27 grudnia 2026",
     "title": "Wersja na komputer i Autopilot",
