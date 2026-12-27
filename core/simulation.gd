@@ -1002,6 +1002,9 @@ func connect_big(id: int, source: int, route: Dictionary) -> int:
 	if not contracts.offers.has(id) or contracts.offers[id].state != "signed":
 		message.emit("Ta umowa jest już nieaktualna.", "bad")
 		return 0
+	if pending.has(id):
+		message.emit("Kabel do tego klienta jest już w budowie.", "warn")
+		return 0
 	var c: Dictionary = world.clients[id]
 	var node := graph.add_node(B.Kind.CLIENT, c.pos, {"ref": id, "region": c.region, "big": true})
 	var edge := build_edge(source, node, route)

@@ -134,6 +134,11 @@ func _initialize() -> void:
 			break
 	g = current_scene
 	await settle()
+	if a.size() > 1 and a[1] == "autopilot":
+		await pilot_things()
+		print("UI: %d błędów" % fails)
+		quit(1 if fails > 0 else 0)
+		return
 	await shot("01_start")
 	await press("Tryb spokojny")
 	ok(g.playing, "gra ruszyła")
@@ -1247,3 +1252,41 @@ func new_home() -> void:
 	ok(log.contains("start, wersja") and log.contains("kl/s") and log.contains("próbny błąd"), "dziennik zawiera płynność i błędy (%d znaków)" % log.length())
 	print(log.left(1500))
 	g.dialogs.close()
+
+
+## Autopilot na ekranie: start z menu, panel, tempo, przejecie gry.
+func pilot_things() -> void:
+	await shot("p0_start")
+	await press("Autopilot: patrz")
+	await wait(10)
+	await shot("p1_wybor")
+	await press("Tryb spokojny")
+	await wait(30)
+	ok(g.pilot != null and g.pilot.on and g.save.path == g.PILOT_SAVE, "autopilot gra w osobnym zapisie")
+	await press("×20")
+	ok(g.speed == 20.0, "tempo x20")
+	for i in 40:
+		await wait(20)
+		if g.sim.subscribers.size() > 2:
+			break
+	await shot("p2_gra")
+	ok(g.sim.count_nodes([0]) == 1 and g.pilot.log.size() > 5, "autopilot buduje: %s" % str(g.pilot.counts))
+	for i in 4000:
+		g.sim.tick(0.5)
+		g.pilot.tick(0.5)
+	await press("×5")
+	await settle()
+	await wait(60)
+	await shot("p3_dalej")
+	await press("Przejmij grę")
+	var n: int = g.pilot.log.size()
+	for i in 60:
+		g.pilot.tick(0.5)
+	ok(not g.pilot.on and g.pilot.log.size() == n, "po przejęciu autopilot nic nie robi")
+	await press("Statystyki")
+	await wait(5)
+	await shot("p4_przejete")
+	g.dialogs.close()
+	await wait(5)
+	await press("Oddaj grę")
+	ok(g.pilot.on, "gra oddana")

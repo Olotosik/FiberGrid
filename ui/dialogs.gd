@@ -1849,6 +1849,23 @@ func bankrupt() -> void:
 	_footer([_primary("Zacznij od nowa", game.new_game)])
 
 
+## Wybor gry Autopilota. Ma osobny zapis.
+func pilot() -> void:
+	_open("pilot", "Autopilot", "tree", true, 640, true)
+	_body.add_child(S.wrap("Komputer zagra sam, na tych samych zasadach co Ty: płaci te same ceny, pyta o zgody i czeka na ekipy. Zobaczysz, co robi i dlaczego. W każdej chwili możesz przejąć grę.", 21, S.TEXT))
+	_body.add_child(S.wrap("Autopilot ma osobny zapis. Twoja gra zostaje bez zmian.", 19))
+	if FileAccess.file_exists(game.PILOT_SAVE):
+		_body.add_child(_primary("Kontynuuj grę Autopilota", func() -> void: game.begin_pilot(-1)))
+		_body.add_child(S.label("Albo od początku (kasuje poprzednią grę Autopilota)", 19, S.MUTED))
+	var modes: Array = []
+	for m in [[B.Mode.CALM, "Tryb spokojny"], [B.Mode.HARD, "Tryb trudny"]]:
+		var mode: int = m[0]
+		var b := S.button(m[1], func() -> void: game.begin_pilot(mode), 72)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		modes.append(b)
+	_body.add_child(S.row(modes))
+
+
 func start(has_save: bool, note: String) -> void:
 	_open("start", "FiberGrid", "cable", true, 700, false)
 	_body.add_child(S.wrap("Zbuduj sieć światłowodową od Skołyszyna aż po Jasło.", 23, S.TEXT))
@@ -1877,4 +1894,6 @@ func start(has_save: bool, note: String) -> void:
 	_body.add_child(S.row(modes))
 	if not has_save:
 		_body.add_child(S.button("Mam zapis z innej wersji", transfer, 56))
+	if game.on_computer():
+		_body.add_child(S.button("Autopilot: patrz, jak gra komputer", pilot, 60))
 	_body.add_child(S.wrap(note, 17))

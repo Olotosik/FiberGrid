@@ -1,5 +1,15 @@
 [
   {
+    "id": 28,
+    "date": "27 grudnia 2026",
+    "title": "Wersja na komputer i Autopilot",
+    "items": [
+      "Gra działa też na Windows: plik FiberGrid.exe w wydaniach na GitHubie. Kółko myszy przybliża, spacja robi pauzę, F11 włącza pełny ekran, a prawy przycisk odkłada narzędzie.",
+      "Autopilot na komputerze: komputer gra sam na tych samych zasadach, a Ty patrzysz, co robi i dlaczego. Ma osobny zapis, tempo do ×20 i w każdej chwili możesz przejąć grę.",
+      "Poprawka: do dużego klienta nie da się już przez pomyłkę zamówić kilku kabli naraz."
+    ]
+  },
+  {
     "id": 27,
     "date": "27 grudnia 2026",
     "title": "Bloki w Jaśle i nowe ceny w blokach",

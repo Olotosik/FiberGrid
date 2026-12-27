@@ -30,8 +30,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/godot-dl
-          key: godot-${{ env.GODOT_VERSION }}-android
-      - name: Pobierz Godota i szablony Androida
+          key: godot-${{ env.GODOT_VERSION }}-android-windows
+      - name: Pobierz Godota i szablony Androida oraz Windows
         if: steps.godot.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/godot-dl && cd ~/godot-dl
@@ -39,7 +39,7 @@ jobs:
           curl -fsSL -o g.zip "$B/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
           curl -fsSL -o t.tpz "$B/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
           unzip -q g.zip && mv Godot_v*_linux.x86_64 godot
-          unzip -q t.tpz templates/version.txt templates/android_release.apk templates/android_debug.apk
+          unzip -q t.tpz templates/version.txt templates/android_release.apk templates/android_debug.apk templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe
           rm g.zip t.tpz
       - name: Przygotuj silnik
         run: |
@@ -73,7 +73,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="$((GITHUB_RUN_NUMBER + 100))"
-          gh release create "v$V" build/*.apk build/game.pck build/manifest.json \
+          gh release create "v$V" build/*.apk build/FiberGrid.exe build/game.pck build/manifest.json \
             --title "FiberGrid $V" --notes "$(git log -1 --pretty=%B)" --latest
       - name: Usuń klucz
         if: always()

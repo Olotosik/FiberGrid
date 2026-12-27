@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buduje APK i paczke aktualizacji do katalogu build/.
+# Buduje APK, program na Windows i paczke aktualizacji do katalogu build/.
 # Uzycie: tools/build_release.sh <numer_wersji>
 # Zmienne: GODOT, ANDROID_HOME, JAVA_HOME oraz KEYSTORE_FILE i KEYSTORE_PASSWORD (bez nich powstaje wersja testowa).
 set -euo pipefail
@@ -42,7 +42,8 @@ EOF
 "$GODOT" --headless --path . --import
 "$GODOT" --headless --path . --export-release "Android" "build/$APK"
 "$GODOT" --headless --path . --export-pack "Android" "build/game.pck"
-test -s "build/$APK" && test -s build/game.pck
+"$GODOT" --headless --path . --export-release "Windows" "build/FiberGrid.exe"
+test -s build/FiberGrid.exe && test -s "build/$APK" && test -s build/game.pck
 
 SHA="$(sha256sum build/game.pck | cut -d' ' -f1)"
 SIZE="$(stat -c %s build/game.pck)"

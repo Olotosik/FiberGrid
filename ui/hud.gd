@@ -312,6 +312,11 @@ func set_filter(on: bool) -> void:
 			_menus.consents.remove_theme_stylebox_override(st)
 
 
+## Podczas gry Autopilota dolny pasek jest zbedny.
+func show_toolbar(on: bool) -> void:
+	_w.toolbar.visible = on
+
+
 func set_speed(v: float) -> void:
 	speed = v
 	for k in [0, 1, 2]:

@@ -17,6 +17,7 @@ config/icon="res://assets/icon.png"
 
 window/size/viewport_width=1560
 window/size/viewport_height=720
+window/size/mode.windows=2
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4

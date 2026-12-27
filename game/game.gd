@@ -22,6 +22,10 @@ const MIN_ZOOM := 0.42
 const MAX_ZOOM := 8.0
 const Coverage := preload("res://core/coverage.gd")
 const Disaster := preload("res://core/disaster.gd")
+const Autopilot := preload("res://core/autopilot.gd")
+const PilotPanel := preload("res://ui/pilot_panel.gd")
+const PILOT_SAVE := "user://autopilot.json"
+const PILOT_LOG := "user://autopilot_dziennik.json"
 const CONFIG_PATH := "user://settings.cfg"
 const KIND_OF_TOOL := {"hub": 0, "pop": 1, "mufa": 2}
 ## Polowa szerokosci jezdni wedlug klasy drogi (jak w chunk_builder.ROAD_W).
@@ -46,6 +50,10 @@ var markers: Markers
 var camera := Camera2D.new()
 var playing := false
 var speed := 1.0
+## Autopilot gra w osobnym zapisie. Tylko na komputerze.
+var pilot: RefCounted
+var follow := true
+var _follow_t := 0.0
 var tool := ""
 var _place := {}
 ## Splitter wybrany do nastepnej mufy.
@@ -195,6 +203,39 @@ func _safe_insets() -> Vector4:
 
 # --- start, zapis, wznowienie ---
 
+static func on_computer() -> bool:
+	return OS.has_feature("pc")
+
+
+## Nowa (mode >= 0) albo dalsza gra Autopilota. Zapis gracza zostaje nietkniety.
+func begin_pilot(mode: int) -> void:
+	save.path = PILOT_SAVE
+	pilot = Autopilot.new(sim, planner)
+	if mode < 0 and FileAccess.file_exists(PILOT_LOG):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(PILOT_LOG))
+		if d is Dictionary:
+			pilot.from_dict(d)
+	begin(mode, "Autopilot")
+	pilot.acted.connect(func(e: Dictionary) -> void:
+		if follow and e.pos != Vector2.INF and _follow_t <= 0.0:
+			_follow_t = 2.2
+			fly_to(e.pos, 2.6))
+	var panel := PilotPanel.new()
+	hud.get_parent().add_child(panel)
+	hud.get_parent().move_child(panel, dialogs.get_index())
+	panel.setup(self)
+
+
+func pilot_on() -> bool:
+	return pilot != null and pilot.on
+
+
+func leave_pilot() -> void:
+	save_now()
+	playing = false
+	get_tree().change_scene_to_file("res://game/game.tscn")
+
+
 func begin(mode: int, company: String) -> void:
 	play("connect")
 	if mode < 0:
@@ -228,14 +269,14 @@ func begin(mode: int, company: String) -> void:
 	_apply_weather(sim.weather)
 	var hub: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == B.Kind.HUB)
 	fly_to(hub[0].pos if not hub.is_empty() else map.regions[0].center, 3.0)
-	if hub.is_empty():
+	if hub.is_empty() and pilot == null:
 		hud.hint("Wybierz HUB na dole i dotknij zielonej działki")
 	if sim.map_refund > 0.0:
 		hud.toast("Poprawiliśmy mapę: część budynków to stodoły. Zwrot %s." % B.money_text(sim.map_refund), "good")
 		sim.map_refund = 0.0
 	if sim.over:
 		dialogs.bankrupt()
-	elif not config.guide:
+	elif not config.guide and pilot == null:
 		set_option("guide", true)
 		if dialogs.is_open():
 			dialogs.closed.connect(func() -> void: dialogs.guide.call_deferred(), CONNECT_ONE_SHOT)
@@ -261,6 +302,8 @@ func _clear_trees() -> void:
 
 func _connect_sim() -> void:
 	sim.message.connect(func(t: String, tone: String) -> void:
+		if pilot_on() and speed > 2.0 and tone != "good":
+			return
 		hud.toast(t, tone)
 		if tone == "bad":
 			play("error"))
@@ -272,7 +315,7 @@ func _connect_sim() -> void:
 	sim.level_up.connect(func(l: int) -> void:
 		play("level")
 		hud.toast(_level_text(l), "good")
-		if sim.skills.total(l) == 1:
+		if sim.skills.total(l) == 1 and not pilot_on():
 			hud.toast("Masz pierwszy punkt rozwoju. Dotknij karty „Rozwój firmy” po lewej.", "good"))
 	sim.mission_done.connect(func(m: Dictionary) -> void:
 		play("level")
@@ -292,7 +335,8 @@ func _connect_sim() -> void:
 			Input.vibrate_handheld(700)
 		if tool == "" and _touches.is_empty() and not dialogs.kind in ["repair", "summary", "confirm"]:
 			fly_to(sim.disaster.current.pos, minf(camera.zoom.x, 1.6))
-			dialogs.disaster())
+			if not pilot_on():
+				dialogs.disaster())
 	sim.disaster.ended.connect(func(r: Dictionary) -> void:
 		play("level")
 		if dialogs.kind == "disaster":
@@ -315,7 +359,7 @@ func _connect_sim() -> void:
 		play("alarm")
 		if config.vibration:
 			Input.vibrate_handheld(350)
-		if not dialogs.is_open() and tool == "" and _touches.is_empty():
+		if not dialogs.is_open() and tool == "" and _touches.is_empty() and not pilot_on():
 			open_incident(i.id, false))
 	sim.jobs.promoted.connect(func(c: Dictionary) -> void:
 		play("level")
@@ -427,9 +471,17 @@ func apply_save(code: String) -> void:
 		get_tree().change_scene_to_file("res://game/game.tscn")
 
 
+func _save_pilot() -> void:
+	if pilot != null:
+		var f := FileAccess.open(PILOT_LOG, FileAccess.WRITE)
+		if f != null:
+			f.store_string(JSON.stringify(pilot.to_dict()))
+
+
 func save_now() -> void:
 	if playing and not sim.over:
 		save.save(sim, Time.get_unix_time_from_system())
+		_save_pilot()
 
 
 ## Gra dotarla do ekranu startowego, wiec paczka jest dobra. Bez tego boot.gd cofa aktualizacje.
@@ -473,7 +525,7 @@ func _load_config() -> void:
 		if not c.has_section_key("game", "sound_vol") and not c.get_value("game", "sound", true):
 			config.sound_vol = 0.0
 			config.music_vol = 0.0
-	nap.configure(config.nap, config.fps)
+	nap.configure(config.nap and not on_computer(), config.fps)
 
 
 func set_option(key: String, value: Variant) -> void:
@@ -481,7 +533,7 @@ func set_option(key: String, value: Variant) -> void:
 	if key == "life" and view != null:
 		view.traffic.enabled = value
 		view.set_smoke(1.0 if value and sim.season() == 3 else 0.0, 0.6)
-	nap.configure(config.nap, config.fps)
+	nap.configure(config.nap and not on_computer(), config.fps)
 	_apply_volume()
 	var c := ConfigFile.new()
 	for k in config:
@@ -541,6 +593,8 @@ func _build_audio() -> void:
 
 
 func play(n: String) -> void:
+	if speed > 2.0 and n != "alarm" and n != "level":
+		return
 	if config.sound_vol >= 0.01:
 		_sounds[n].play()
 
@@ -594,7 +648,11 @@ func _process(delta: float) -> void:
 	_update_focus()
 	view.holidays.set_active(sim.holidays(), 3.0)
 	if dialogs.kind not in ["settings", "confirm", "guide", "news", "transfer", "repair", "summary"] and not nap.asleep:
-		sim.tick(minf(delta, 0.25) * speed * B.TIME_SCALE)
+		var step: float = minf(delta, 0.25) * speed * B.TIME_SCALE
+		sim.tick(step)
+		if pilot != null:
+			_follow_t -= delta
+			pilot.tick(step)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:
 		_emergency = alarm
@@ -614,6 +672,7 @@ func _process(delta: float) -> void:
 		_save_t = 0.0
 		if not sim.over:
 			save.save_async(sim, Time.get_unix_time_from_system())
+			_save_pilot()
 
 
 # --- kamera i dotyk ---
@@ -654,7 +713,33 @@ func screen_to_world(p: Vector2) -> Vector2:
 	return Iso.to_world(camera.position + (p - get_viewport_rect().size * 0.5) / camera.zoom.x)
 
 
+## Skroty na komputerze: F11 pelny ekran, spacja pauza, Esc zamyka okno, prawy przycisk myszy odklada narzedzie.
+func _shortcut(event: InputEvent) -> bool:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		cancel_tool()
+		return true
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return false
+	match event.keycode:
+		KEY_F11:
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		KEY_SPACE:
+			if playing:
+				set_speed(1.0 if speed == 0.0 else 0.0)
+		KEY_ESCAPE:
+			if tool != "":
+				cancel_tool()
+			elif dialogs.is_open() and not dialogs.kind in ["start", "over"]:
+				dialogs.close()
+		_:
+			return false
+	return true
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if on_computer() and _shortcut(event):
+		return
 	if not playing:
 		return
 	if event is InputEventScreenTouch:
@@ -683,6 +768,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_zoom_at((event.position + other) * 0.5, d1 / d0)
 		else:
 			_drag_dist += event.relative.length()
+			if _drag_dist > 40.0:
+				follow = false
 			camera.position -= event.relative / camera.zoom.x
 			_velocity = -event.velocity / camera.zoom.x * 0.6
 		_touches[event.index] = event.position

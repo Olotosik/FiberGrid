@@ -72,6 +72,7 @@ func _init() -> void:
 	test_requests()
 	test_modes()
 	test_save()
+	test_autopilot()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -1014,6 +1015,27 @@ func test_block_prices() -> void:
 			cab += 1
 		var months: float = cost / (flats * B.FLAT_PRICE[1] - cab * B.CABINET_UPKEEP)
 		ok(months > 12.0 and months < 26.0, "blok %d mieszkań: %d zł, zwrot po %.1f mies." % [flats, cost, months])
+
+
+func test_autopilot() -> void:
+	const Autopilot := preload("res://core/autopilot.gd")
+	for mode in [B.Mode.CALM, B.Mode.HARD]:
+		var s := new_sim(mode)
+		s.jobs.path_finder = planner.crew_path
+		var p := Autopilot.new(s, planner)
+		p.rng.seed = 4
+		for i in 4200:
+			s.tick(0.5)
+			p.tick(0.5)
+		ok(s.count_nodes([B.Kind.HUB]) == 1 and s.subscribers.size() >= 8 and s.money >= 0.0, "autopilot po %d miesiącach: klienci %d, kasa %d" % [s.month(), s.client_units, s.money])
+		ok(p.log.all(func(e: Dictionary) -> bool: return e.text != "" and e.why != ""), "każda decyzja ma powód")
+		p.on = false
+		var n: int = p.log.size()
+		p.tick(10.0)
+		ok(p.log.size() == n, "wyłączony autopilot nic nie robi")
+		var q := Autopilot.new(s, planner)
+		q.from_dict(JSON.parse_string(JSON.stringify(p.to_dict())))
+		ok(q.log.size() == mini(40, n) and q.log[0].text == p.log[0].text, "dziennik autopilota przeżywa zapis")
 
 
 func test_headquarters() -> void:
