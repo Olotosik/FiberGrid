@@ -1,6 +1,6 @@
 extends SceneTree
 ## Test calej gry przez dotyk, ze zrzutami ekranu.
-## xvfb-run godot --path . --rendering-driver opengl3 --resolution 1560x720 -s tests/ui_play.gd -- /katalog/na/zrzuty
+## xvfb-run godot --fixed-fps 20 --path . --rendering-driver opengl3 --resolution 1560x720 -s tests/ui_play.gd -- /katalog/na/zrzuty
 
 const B := preload("res://core/balance.gd")
 var g: Node
@@ -9,12 +9,27 @@ var fails := 0
 
 
 func shot(n: String) -> void:
-	await wait(3)
+	# Obraz powstaje tylko do zrzutu, reszta testu biegnie bez rysowania (kilka razy szybciej).
+	await kafle()
+	RenderingServer.render_loop_enabled = true
+	await wait(4)
 	root.get_texture().get_image().save_png("%s/%s.png" % [out, n])
+	RenderingServer.render_loop_enabled = false
+
+
+## Czeka na kafle mapy, bo watki potrzebuja prawdziwego czasu.
+func kafle() -> void:
+	for i in 400:
+		if g == null or not "view" in g or g.view == null or g.view.pending == 0 and g.view._tasks.is_empty() and g.view._art_tasks.is_empty():
+			break
+		OS.delay_msec(8)
+		await process_frame
 
 
 func wait(frames: int) -> void:
 	for i in frames:
+		if not RenderingServer.render_loop_enabled:
+			OS.delay_msec(2)
 		await process_frame
 
 
@@ -27,6 +42,7 @@ func ok(c: bool, what: String) -> void:
 
 
 func tap(p: Vector2) -> void:
+	await kafle()
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
 		e.button_index = MOUSE_BUTTON_LEFT
@@ -101,6 +117,7 @@ func sim_run(seconds: float) -> void:
 
 
 func _initialize() -> void:
+	RenderingServer.render_loop_enabled = false
 	var a := OS.get_cmdline_user_args()
 	if a.size() > 0:
 		out = a[0]
@@ -574,6 +591,7 @@ func _initialize() -> void:
 	g.dialogs.close()
 	await press("Słup")
 	ok(g.tool == "pole", "narzędzie słup włączone")
+	await settle()
 	var free_at := Vector2.INF
 	var middle: Vector2 = g.screen_to_world(Vector2(520, 380))
 	for i in 600:
@@ -641,6 +659,35 @@ func _initialize() -> void:
 	await press("Statystyki")
 	await wait(20)
 	await shot("44_statystyki")
+	await press("Historia firmy")
+	await wait(20)
+	ok(g.dialogs.kind == "history", "historia firmy otwarta")
+	await shot("44_historia_pusta")
+	for m in 26:
+		g.sim.history.months.append([m + 1, int(6 + m * m * 1.3), 400 + m * 260, 900 + m * 90, 20000 + m * 900])
+	g.dialogs.history()
+	await wait(20)
+	await shot("44_historia")
+	await press("Wróć")
+	# Starzenie sieci.
+	var old_mufa := 0
+	for e in g.sim.graph.edges.values():
+		if g.sim.maintenance.ages(e, g.sim.graph):
+			e.wear = 0.62
+			if B.SPLIT_PORTS.has(int(g.sim.graph.nodes[e.b].kind)):
+				old_mufa = e.b
+	g.sim.maintenance.told = true
+	g.dialogs.crews()
+	await wait(20)
+	await shot("44_stan_sieci")
+	if old_mufa != 0:
+		g.dialogs.node(old_mufa)
+		await wait(20)
+		await shot("44_mufa_przeglad")
+		await press("Przegląd linii")
+		ok(old_mufa in g.sim.maintenance.reviews(g.sim.jobs), "przegląd zlecony z karty mufy")
+	await press("Statystyki")
+	await wait(20)
 	await press("Osiągnięcia:")
 	await wait(20)
 	ok(g.dialogs.kind == "achievements", "lista osiągnięć")

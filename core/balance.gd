@@ -41,9 +41,11 @@ const CABLE_COST_M := { Medium.AERIAL: 6.0, Medium.BURIED: 22.0 }
 const DROP_COST_M := { Medium.AERIAL: 2.0, Medium.BURIED: 9.0 }
 const OWN_POLE_COST := 350
 ## Slupy stawiane recznie: czas pracy, najmniejszy odstep od innego slupa, odstep od budynku i zwrot przy zdjeciu.
-const POLE_WORK_S := 9.0
+const POLE_WORK_S := 14.0
 ## Wieszanie kabla na slupach w metrach na sekunde. Kopanie tej samej trasy trwa DIG_FACTOR razy dluzej.
-const HANG_MPS := 11.0
+const HANG_MPS := 7.3
+const HANG_MIN_S := 6.0
+const HANG_MAX_S := 170.0
 const DIG_FACTOR := 3.0
 const POLE_GAP_M := 8.0
 const POLE_WALL_M := 1.5
@@ -139,7 +141,7 @@ const CREW_BUSY_MIN := 3
 ## Doswiadczenie potrzebne na kolejne poziomy montera, przyrost tempa i podwyzka na poziom.
 const STAFF_EXP := [0, 12, 40, 100, 220]
 ## Jaka czesc doswiadczenia zostaje w glowie. Mniej = wolniejsze awanse (progi bez zmian, zeby nikt nie stracil poziomu).
-const STAFF_LEARN := 0.75
+const STAFF_LEARN := 0.45
 const STAFF_PACE := 0.12
 const STAFF_RAISE := 10.0
 ## O ile drozszy jest kandydat za kazdy poziom, ktory juz ma.
@@ -152,7 +154,7 @@ const SERVICES := {
 		{"name": "Oszczędny", "info": "bez darmowych minut", "price": 5, "weight": 0.35},
 		{"name": "Domowy", "info": "200 darmowych minut", "price": 20, "weight": 0.45},
 		{"name": "Rodzinny", "info": "600 darmowych minut", "price": 50, "weight": 0.2}]},
-	"tv": {"name": "Telewizja", "title": "Stacja telewizyjna", "level": 3, "cost": 9000, "upkeep": 60.0, "fee": 0.4, "share": 65, "packages": [
+	"tv": {"name": "Telewizja", "title": "Stacja telewizyjna", "level": 3, "cost": 9000, "upkeep": 60.0, "fee": 0.55, "share": 65, "packages": [
 		{"name": "Oszczędny", "info": "86 kanałów", "price": 35, "weight": 0.55},
 		{"name": "Standard", "info": "138 kanałów", "price": 69, "weight": 0.3},
 		{"name": "Ultra", "info": "172 kanały", "price": 85, "weight": 0.15}]},
@@ -181,6 +183,20 @@ const REROUTE_COST := 400
 const SELF_REPAIR_COST := 150
 const SELF_REPAIR_BONUS := [[0.05, 300.0], [0.1, 150.0]]
 const SELF_REPAIR_TYPES := ["excavator", "line_break", "snowstorm", "marten"]
+
+# --- starzenie sie sieci ---
+## Po ilu miesiacach linia na slupach traci polowe stanu [spokojny, trudny]; w ziemi WEAR_BURIED razy wolniej.
+const WEAR_HALF_MONTHS := { Mode.CALM: 40.0, Mode.HARD: 32.0 }
+const WEAR_BURIED := 2.0
+## Ile razy czesciej psuje sie linia calkiem zuzyta i od jakiego stanu gra proponuje przeglad.
+const WEAR_RISK := 4.0
+const WEAR_NOTICE := 0.6
+## Po naprawie awarii linia odzyskuje czesc stanu.
+const WEAR_REPAIRED := 0.6
+const REVIEW_COST := 60.0
+const REVIEW_COST_M := 0.35
+const REVIEW_WORK_S := 10.0
+const REVIEW_AT_ONCE := 5
 
 # --- zgody wlascicieli ---
 const CONSENT_CHANCE := { Medium.AERIAL: 0.74, Medium.BURIED: 0.45 }

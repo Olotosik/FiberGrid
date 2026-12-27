@@ -2,7 +2,7 @@
 import json,os,shutil,sys
 B=json.load(open('/home/claude/raw/wszystkie7.json'));D=sys.argv[1];T='/home/claude/g3/tools/art/'
 shutil.rmtree(D,ignore_errors=True);os.makedirs(D+'/dane')
-for f in('probka/START.bat','probka/domy2.py','jaslo/domy.py','models.py','miejsca.py','miejsca2.py','miejsca3.py','miejsca4.py'):shutil.copy(T+f,D)
+for f in('probka/START.bat','probka/domy2.py','jaslo/domy.py','models.py','miejsca.py','miejsca2.py','miejsca3.py','miejsca4.py','miejsca5.py'):shutil.copy(T+f,D)
 shutil.copy('/home/claude/raw/kieruj_calosc.py',D+'/kieruj.py')
 G={'A':[],'B':[],'C':[]}
 for i,b in B.items():

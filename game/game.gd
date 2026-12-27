@@ -508,6 +508,7 @@ func _process(delta: float) -> void:
 		view.set_night(night)
 		net.set_night(night)
 	_update_focus()
+	view.holidays.set_active(sim.holidays(), 3.0)
 	if dialogs.kind not in ["settings", "confirm", "guide", "news", "transfer", "repair", "summary"]:
 		sim.tick(minf(delta, 0.25) * speed * B.TIME_SCALE)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")

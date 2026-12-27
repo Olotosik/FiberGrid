@@ -42,7 +42,7 @@ func add_edge(a: int, b: int, medium: int, path: PackedVector2Array, props: Dict
 	var e := {
 		"id": id, "a": a, "b": b, "medium": medium, "path": path, "length": length,
 		"state": EdgeState.BUILDING, "standby": false, "activated": false, "parked": false,
-		"poles": 0, "own_poles": 0, "cut_at": 0.5, "splice_db": 0.0, "replaces": 0,
+		"poles": 0, "own_poles": 0, "cut_at": 0.5, "splice_db": 0.0, "replaces": 0, "wear": 0.0,
 	}
 	e.merge(props, true)
 	e["signal"] = "building"
@@ -539,7 +539,7 @@ func to_dict() -> Dictionary:
 			p.append(snappedf(v.x, 0.1))
 			p.append(snappedf(v.y, 0.1))
 		es.append([e.id, e.a, e.b, e.medium, e.state, int(e.standby), int(e.activated), int(e.parked),
-			e.poles, e.own_poles, snappedf(e.cut_at, 0.001), p, snappedf(e.splice_db, 0.001), e.replaces])
+			e.poles, e.own_poles, snappedf(e.cut_at, 0.001), p, snappedf(e.splice_db, 0.001), e.replaces, snappedf(e.wear, 0.0001)])
 	return {"next": next_id, "nodes": ns, "edges": es}
 
 
@@ -564,5 +564,6 @@ func from_dict(d: Dictionary) -> void:
 			"poles": int(a[8]), "own_poles": int(a[9]), "cut_at": float(a[10]),
 			"splice_db": float(a[12]) if a.size() > 12 else 0.0,
 			"replaces": int(a[13]) if a.size() > 13 else 0,
+			"wear": float(a[14]) if a.size() > 14 else 0.0,
 		})
 	next_id = int(d.next)

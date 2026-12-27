@@ -43,6 +43,7 @@ var models: Dictionary = {}
 signal models_changed
 var _mood: Dictionary = {}
 var _consent := Node2D.new()
+var holidays := preload("res://view/holidays.gd").new()
 var consents: RefCounted
 ## Filtr zgod wlaczony przez gracza oraz dzialki aktualnie planowanej trasy.
 var show_consents := false:
@@ -60,11 +61,13 @@ func setup(m: MapData) -> void:
 	for i in Sprites.pages.size():
 		material_map.set_shader_parameter("atlas" + (str(i) if i > 0 else ""), Sprites.pages[i][0])
 		material_map.set_shader_parameter("mask" + (str(i) if i > 0 else ""), Sprites.pages[i][1])
-	for n in [_ground, _consent, traffic, _objects, _smoke, _fog]:
+	for n in [_ground, _consent, traffic, _objects, _smoke, holidays, _fog]:
 		add_child(n)
 	# Kafle z domami maja rosnacy z_index, a dym jest nad wszystkimi.
 	_smoke.z_index = 190
 	_smoke.visible = false
+	holidays.map = m
+	holidays.z_index = 192
 	_smoke_mat.shader = preload("res://view/smoke.gdshader")
 	_smoke_quad.size = Vector2(19.0, 21.0)
 	# Wylot komina wypada w lewym dolnym rogu prostokata, bo wiatr wieje w prawo.
@@ -114,6 +117,7 @@ func update_view(view: Rect2, zoom: float) -> void:
 	_tick += 1
 	_collect()
 	_collect_art()
+	holidays.update(_loaded, zoom)
 	if _tick % 6 != 1:
 		return
 	var g := view.grow(60.0)
@@ -400,6 +404,7 @@ func _set_mood(key: String, v: float) -> void:
 
 func set_night(v: float) -> void:
 	traffic.set_night(v)
+	holidays.set_night(v)
 	_smoke_mat.set_shader_parameter("night", v)
 	_smoke_mat.set_shader_parameter("share", lerpf(0.35, 0.6, v))
 	material_map.set_shader_parameter("night", v)

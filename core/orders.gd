@@ -153,7 +153,7 @@ func _find_place(kind: String, sim: RefCounted) -> Dictionary:
 		if at == Vector2.INF:
 			continue
 		var len_m: float = near[0].pos.distance_to(at) * 1.3
-		return {"x": at.x, "y": at.y, "place": p.name, "node": 0, "good": 0.0, "time": 0.0, "work": clampf(len_m / B.HANG_MPS, 4.0, 115.0),
+		return {"x": at.x, "y": at.y, "place": p.name, "node": 0, "good": 0.0, "time": 0.0, "work": clampf(len_m / B.HANG_MPS, B.HANG_MIN_S, B.HANG_MAX_S),
 			"est": _round(len_m * B.CABLE_COST_M[B.Medium.AERIAL]), "cost": len_m * B.CABLE_COST_M[B.Medium.AERIAL] * (B.SALVAGE if kind == "fete" else 1.0)}
 	return {}
 
@@ -201,7 +201,7 @@ func _find_line(sim: RefCounted) -> Dictionary:
 	var len_m := maxf(e.length, road)
 	var mid: Vector2 = sim.jobs.point_at(e.path, 0.5)
 	return {"x": mid.x, "y": mid.y, "place": "%s → %s" % [g.nodes[e.a].name, g.nodes[e.b].name], "edge": e.id,
-		"est": _round(len_m * B.CABLE_COST_M[B.Medium.BURIED]), "cost": len_m * B.CABLE_COST_M[B.Medium.BURIED], "work": clampf(len_m / B.HANG_MPS, 4.0, 115.0) * B.DIG_FACTOR}
+		"est": _round(len_m * B.CABLE_COST_M[B.Medium.BURIED]), "cost": len_m * B.CABLE_COST_M[B.Medium.BURIED], "work": clampf(len_m / B.HANG_MPS, B.HANG_MIN_S, B.HANG_MAX_S) * B.DIG_FACTOR}
 
 
 ## Slup cudzej sieci: prawdziwy slup z mapy, na ktorym nie wisi nic gracza.
@@ -235,7 +235,7 @@ func _find_important(sim: RefCounted) -> Dictionary:
 	var pos: Vector2 = sim.graph.nodes[s.node].pos
 	var len_m: float = sources(pos, sim, linked(s.node, sim))[0].pos.distance_to(pos) * 1.3
 	return {"x": pos.x, "y": pos.y, "place": s.big.name, "client": id, "size": clampf(s.big.pay / 3500.0, 0.0, 1.0),
-		"est": _round(len_m * B.CABLE_COST_M[B.Medium.AERIAL]), "cost": len_m * B.CABLE_COST_M[B.Medium.AERIAL], "work": clampf(len_m / B.HANG_MPS, 4.0, 115.0) * B.DIG_FACTOR}
+		"est": _round(len_m * B.CABLE_COST_M[B.Medium.AERIAL]), "cost": len_m * B.CABLE_COST_M[B.Medium.AERIAL], "work": clampf(len_m / B.HANG_MPS, B.HANG_MIN_S, B.HANG_MAX_S) * B.DIG_FACTOR}
 
 
 ## Wezly juz polaczone z tym budynkiem: drugi kabel musi isc skad inad.

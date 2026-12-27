@@ -59,6 +59,8 @@ func _init() -> void:
 	test_dig_time()
 	test_new_homes()
 	test_services()
+	test_history()
+	test_maintenance()
 	test_traffic()
 	test_goals()
 	test_requests()
@@ -735,10 +737,10 @@ func test_orders() -> void:
 	b.contracts.offer(id, b)
 	b.contracts.accept(id, b)
 	b.connect_big(id, h1, flat_route(b.graph.nodes[h1].pos, pos))
-	run(b, 60)
+	run(b, 110)
 	ok(b.orders.offer("backup", b) and b.orders.accept(b), "zlecenie na zapas")
 	ok(b.build_edge(h2, b.subscribers[id].node, flat_route(b.graph.nodes[h2].pos, pos)) != 0, "drugi kabel")
-	run(b, 60)
+	run(b, 110)
 	ok(b.orders.current.is_empty() and b.stats.orders == 1, "zapas opłacony")
 	var d: Dictionary = b.to_dict()
 	d.erase("orders")
@@ -994,6 +996,93 @@ func test_services() -> void:
 	var b := {"units": 2, "tv": [2, 1, 0], "tel": [0, 0, 1]}
 	Services.trim(b)
 	ok(b.tv == [1, 1, 0] and b.tel == [0, 0, 1], "po odejściu mieszkania znika też jego usługa")
+
+
+func test_history() -> void:
+	var s := new_sim(B.Mode.CALM)
+	var h: int = s.graph.add_node(B.Kind.HUB, Vector2.ZERO)
+	var by := {}
+	for id in map.clients:
+		var place: String = s.history.place_of(map.clients[id].parcel)
+		if map.clients[id].kind == 0 and not by.has(place):
+			by[place] = id
+	ok(by.has("Skołyszyn") and by.has("Pusta Wola") and by.has("Jasło") and by.size() >= 19, "miejscowości z numerów działek (%d)" % by.size())
+	for p in ["Skołyszyn", "Przysieki"]:
+		var c: int = s.graph.add_node(B.Kind.CLIENT, Vector2(50, 0), {"ref": by[p]})
+		wire(s.graph, h, c)
+		s.pending[by[p]] = {"plan": 0, "free": false}
+		s._activate_client(s.graph.nodes[c])
+	var ids: Array = s.history.dates.map(func(d: Array) -> String: return d[1])
+	ok(ids == ["first", "pSkołyszyn", "pPrzysieki"], "daty: pierwszy klient w firmie i w miejscowościach (%s)" % str(ids))
+	for i in int(B.MONTH_S * 3.2):
+		s.tick(1.0)
+	ok(s.history.months.size() == 3 and s.history.months[0][0] == 1 and s.history.months[2][1] == s.client_units, "trzy miesiące w kronice")
+	ok(s.history.months[2][2] > 0 and s.history.months[2][3] > 0, "przychód i koszty miesiąca")
+	var t := reload(s)
+	ok(t.history.months == s.history.months and t.history.dates == s.history.dates, "kronika przeżywa zapis")
+	t.history.note("first", "drugi raz", t)
+	ok(t.history.dates.size() == s.history.dates.size(), "data zapisuje się raz")
+	var d := s.to_dict()
+	d.erase("history")
+	d.achievements = {"done": {"first": 1}, "calm": 0.0}
+	t = new_sim(B.Mode.CALM)
+	t.from_dict(JSON.parse_string(JSON.stringify(d)))
+	ok(t.history.dates[0].slice(0, 2) == [1, "first"] and t.history.dates[1][1] == "start", "stary zapis bierze datę z osiągnięć")
+	var n: int = t.history.dates.size()
+	t.history.client(by["Przysieki"], t)
+	ok(t.history.dates.size() == n, "znana miejscowość nie dostaje fałszywej daty")
+	for i in 9:
+		s.time_s = (i + 0.5) * B.MONTH_S
+		ok(not s.holidays(), "miesiąc %d bez świąt" % (i + 1))
+	s.time_s = 9.5 * B.MONTH_S
+	ok(s.holidays() and s.season() == 3, "święta na początku zimy")
+	s.time_s = 10.5 * B.MONTH_S
+	ok(not s.holidays(), "w styczniu ozdoby znikają")
+
+
+func test_maintenance() -> void:
+	var s := new_sim(B.Mode.HARD)
+	s.money = 90000.0
+	var h: int = s.graph.add_node(B.Kind.HUB, Vector2.ZERO)
+	var a: int = s.graph.add_node(B.Kind.SPLIT8, Vector2(300, 0))
+	var b: int = s.graph.add_node(B.Kind.SPLIT8, Vector2(600, 0))
+	var c: int = s.graph.add_node(B.Kind.CLIENT, Vector2(300, 30))
+	s.graph.recompute()
+	var e1 := link(s.graph, h, a, 300)
+	var e2 := link(s.graph, a, b, 300)
+	var e3 := link(s.graph, a, c, 30)
+	s.graph.edges[e2].medium = B.Medium.BURIED
+	var m = s.maintenance
+	var seen: Array = []
+	s.message.connect(func(t: String, _k: String) -> void: seen.append(t))
+	for i in int(B.WEAR_HALF_MONTHS[B.Mode.HARD] * B.MONTH_S / 2.0):
+		m.tick(2.0, s)
+	near(m.condition(s.graph.edges[e1]), 0.5, "linia na słupach po 32 miesiącach", 0.02)
+	near(m.condition(s.graph.edges[e2]), 0.75, "linia w ziemi starzeje się dwa razy wolniej", 0.02)
+	ok(s.graph.edges[e3].wear == 0.0, "przyłącze domu się nie starzeje")
+	ok(m.told and seen.size() == 1, "jedno powiadomienie o starych liniach")
+	near(m.risk(s.graph.edges[e1]), 1.0, "do 50% bez dodatkowego ryzyka", 0.05)
+	s.graph.edges[e1].wear = 1.0
+	near(m.risk(s.graph.edges[e1]), 4.0, "zużyta linia psuje się 4 razy częściej")
+	ok(m.summary(s.graph).weak == 1 and m.summary(s.graph).factor > 2.0, "podsumowanie sieci")
+	var t := reload(s)
+	near(t.graph.edges[e2].wear, s.graph.edges[e2].wear, "zużycie przeżywa zapis", 0.001)
+	ok(t.maintenance.told and not t.maintenance.auto, "ustawienia konserwacji w zapisie")
+	ok(m.weakest(s, 5).size() == 1, "jeden przegląd wystarczy na jedną słabą linię")
+	var cash: float = s.money
+	ok(m.order(a, s) and not m.order(a, s) and s.money < cash and s.money > cash - 900.0, "przegląd zlecony raz i tańszy od naprawy")
+	ok(m.weakest(s, 5).is_empty(), "linie w trakcie przeglądu nie są proponowane drugi raz")
+	for i in 300:
+		s.jobs.tick(0.5)
+	ok(s.graph.edges[e1].wear == 0.0 and s.graph.edges[e2].wear == 0.0, "przegląd odświeża wszystkie linie przy mufie")
+	s.graph.edges[e1].wear = 0.7
+	m.auto = true
+	m.tick(2.0, s)
+	ok(m.reviews(s.jobs).size() == 1, "stała konserwacja sama wysyła serwisanta")
+	s.jobs.add_job("service", "review", b, Vector2.ZERO, 5.0)
+	s.jobs.add_job("service", "incident", 77, Vector2.ZERO, 5.0)
+	ok(s.jobs.queue[0].kind == "incident", "awaria przed przeglądem")
+	ok(is_equal_approx(s.build_time({"length": 730.0, "medium": B.Medium.BURIED}), 300.0), "kopanie 3 razy dłuższe niż wieszanie")
 
 
 func test_new_homes() -> void:

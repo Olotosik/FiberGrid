@@ -15,6 +15,8 @@ const Orders := preload("res://core/orders.gd")
 const Rival := preload("res://core/rival.gd")
 const Homes := preload("res://core/homes.gd")
 const Achievements := preload("res://core/achievements.gd")
+const History := preload("res://core/history.gd")
+const Maintenance := preload("res://core/maintenance.gd")
 const Missions := preload("res://core/missions.gd")
 
 signal message(text: String, tone: String)
@@ -51,6 +53,8 @@ var orders := Orders.new()
 var rival := Rival.new()
 var homes := Homes.new()
 var achievements := Achievements.new()
+var history := History.new()
+var maintenance := Maintenance.new()
 var consents := ConsentService.new()
 ## Dane swiata: clients (Dictionary id -> dane), clients_near(pos, r), regions (Array).
 var world: Object
@@ -107,6 +111,7 @@ func _init() -> void:
 	jobs.job_finished.connect(_on_job_finished)
 	events.finished.connect(_on_event_finished)
 	graph.topology_changed.connect(func() -> void: _dirty = true)
+	client_connected.connect(func(id: int) -> void: history.client(id, self))
 
 
 func start_new(game_mode: int, company_name: String) -> void:
@@ -147,6 +152,7 @@ func _step(dt: float) -> void:
 	})
 	if dispatcher:
 		_auto_dispatch()
+	maintenance.tick(dt, self)
 	_tick_requests(dt)
 	_tick_satisfaction(dt)
 	if _dirty:
@@ -158,6 +164,7 @@ func _step(dt: float) -> void:
 	_tick_missions()
 	achievements.tick(dt, self)
 	_tick_finish()
+	history.tick(dt, self)
 
 
 ## Czas, ktory uplynal od ostatniego kroku. Widok uzywa go do plynnego ruchu miedzy krokami.
@@ -242,6 +249,12 @@ func month() -> int:
 	return int(time_s / B.MONTH_S) + 1
 
 
+## Swieta: grudzien (pierwszy miesiac zimy) i poczatek stycznia. Tylko ozdoby na mapie.
+func holidays() -> bool:
+	var m := fmod(time_s / B.MONTH_S, 12.0)
+	return m >= 9.0 and m < 10.2
+
+
 func _tick_weather() -> void:
 	if season() != _season:
 		_season = season()
@@ -305,6 +318,7 @@ func _tick_missions() -> void:
 func _tick_finish() -> void:
 	if finished_month == 0 and world != null and not world.regions.is_empty() and covered_regions() >= world.regions.size():
 		finished_month = month()
+		history.note("finish", "Cel gry osiągnięty", self)
 		finished.emit()
 
 
@@ -808,7 +822,7 @@ static func route_cost(route: Dictionary) -> int:
 
 
 static func build_time(route: Dictionary) -> float:
-	var hang := clampf(route.length / B.HANG_MPS, 4.0, 115.0)
+	var hang := clampf(route.length / B.HANG_MPS, B.HANG_MIN_S, B.HANG_MAX_S)
 	return hang if route.medium == B.Medium.AERIAL else hang * B.DIG_FACTOR
 
 
@@ -878,6 +892,9 @@ func _on_job_finished(job: Dictionary) -> void:
 			stats.repairs += 1
 			add_xp(15)
 			incidents.on_repaired(job.ref)
+		return
+	if job.kind == "review":
+		maintenance.done(job.ref, self)
 		return
 	if job.kind == "order":
 		orders.helped(job.ref, self)
@@ -1147,6 +1164,7 @@ func can_remove_node(id: int) -> bool:
 func remove_device(id: int) -> bool:
 	if not can_remove_node(id):
 		return false
+	jobs.cancel("review", id)
 	var n: Dictionary = graph.nodes[id]
 	for i in incidents.active.keys():
 		if incidents.active[i].node == id:
@@ -1263,6 +1281,7 @@ func unlock_region(index: int) -> bool:
 	if index in unlocked or not spend(world.regions[index].cost, "Obszar: " + world.regions[index].name):
 		return false
 	unlocked.append(index)
+	history.note("r%d" % index, "Nowy obszar: " + world.regions[index].name, self)
 	add_xp(150)
 	region_unlocked.emit(index)
 	return true
@@ -1283,7 +1302,7 @@ func to_dict() -> Dictionary:
 		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
-		"services": services.to_dict(), "achievements": achievements.to_dict(), "finished": finished_month, "rival": rival.to_dict(), "orders": orders.to_dict(), "homes": homes.to_dict(),
+		"services": services.to_dict(), "achievements": achievements.to_dict(), "history": history.to_dict(), "maintenance": maintenance.to_dict(), "finished": finished_month, "rival": rival.to_dict(), "orders": orders.to_dict(), "homes": homes.to_dict(),
 		"poles": poles.keys().map(func(id: int) -> Array: return [id, poles[id].pos.x, poles[id].pos.y, int(poles[id].ready), poles[id].since]),
 	}
 
@@ -1389,5 +1408,7 @@ func from_dict(d: Dictionary) -> void:
 	orders.from_dict(d.get("orders", {}), self)
 	achievements.from_dict(d.get("achievements", {}))
 	finished_month = int(d.get("finished", 0))
+	maintenance.from_dict(d.get("maintenance", {}))
 	graph.recompute()
 	refresh_economy()
+	history.from_dict(d.get("history", {}), self)

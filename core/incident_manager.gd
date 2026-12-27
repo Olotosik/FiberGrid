@@ -3,6 +3,7 @@ extends RefCounted
 
 const B := preload("res://core/balance.gd")
 const NetworkGraph := preload("res://core/network_graph.gd")
+const Maintenance := preload("res://core/maintenance.gd")
 
 signal incident_started(incident: Dictionary)
 signal incident_updated(incident: Dictionary)
@@ -22,6 +23,9 @@ var active: Dictionary = {}
 var next_id := 1
 var rng := RandomNumberGenerator.new()
 var _overload_time: Dictionary = {}
+var _aging := Maintenance.new()
+var _age_factor := 1.0
+var _age_t := 0.0
 
 
 func _init(g: RefCounted, j: RefCounted) -> void:
@@ -37,6 +41,11 @@ func tick(dt: float, ctx: Dictionary) -> void:
 	var rate := minf(B.INCIDENT_BASE_RATE + B.INCIDENT_RATE_PER_KM * graph.total_length_km(), B.INCIDENT_MAX_RATE)
 	if ctx.storm or ctx.blizzard:
 		rate *= 2.2
+	_age_t -= dt
+	if _age_t <= 0.0:
+		_age_t = 5.0
+		_age_factor = _aging.summary(graph).factor
+	rate *= _age_factor
 	if rng.randf() < 1.0 - exp(-rate * dt):
 		spawn_random(ctx)
 
@@ -50,6 +59,8 @@ func spawn_random(ctx: Dictionary) -> Dictionary:
 		var w: float = e.length
 		if graph.nodes[e.b].kind == B.Kind.CLIENT:
 			w *= 0.12
+		else:
+			w *= Maintenance.risk(e)
 		var type := "excavator"
 		if e.medium == B.Medium.AERIAL:
 			type = "snowstorm" if ctx.blizzard else "line_break"
@@ -230,6 +241,7 @@ func resolve(id: int) -> void:
 	jobs.cancel("incident", id)
 	if graph.edges.has(inc.edge):
 		graph.edges[inc.edge].state = NetworkGraph.EdgeState.OK
+		graph.edges[inc.edge].wear *= B.WEAR_REPAIRED
 	if inc.type == "cabinet" and graph.nodes.has(inc.node):
 		graph.nodes[inc.node].down = false
 	# Po naprawie przeciecia ruch wraca na trase podstawowa. Odciazenie wezla zostaje na stale.

@@ -14,6 +14,7 @@ const Staff := preload("res://core/staff.gd")
 const Services := preload("res://core/services.gd")
 const Achievements := preload("res://core/achievements.gd")
 const Confetti := preload("res://ui/confetti.gd")
+const Chart := preload("res://ui/chart.gd")
 const Consent := preload("res://core/consent_service.gd")
 
 signal closed
@@ -483,6 +484,8 @@ func node(id: int) -> void:
 			if sim.swap_splitter(id):
 				game.play("build")
 			node(id), 68))
+	if not sim.maintenance.lines_at(id, sim.graph).is_empty():
+		_review(id)
 	if sim.can_remove_node(id):
 		_body.add_child(S.button("Usuń urządzenie (+%s)" % B.money_text(B.NODE_COST[int(n.kind)] / 2), func() -> void:
 			sim.remove_device(id)
@@ -491,6 +494,27 @@ func node(id: int) -> void:
 	elif n.kind != B.Kind.HUB:
 		_body.add_child(S.wrap("Żeby usunąć urządzenie, najpierw zdejmij kable, które z niego wychodzą. Dotknij kabla na mapie.", 19))
 	_footer(foot)
+
+
+## Stan linii przy urzadzeniu i zlecenie przegladu.
+func _review(id: int) -> void:
+	var m: RefCounted = sim.maintenance
+	var worst: float = m.node_condition(id, sim.graph)
+	_line("Stan linii (najsłabsza)", "%d%%" % roundi(worst * 100.0), _wear_color(worst))
+	if not sim.jobs.find("review", id).is_empty():
+		_body.add_child(S.wrap("Serwisant jest w drodze albo właśnie robi przegląd.", 19, S.CYAN))
+	elif worst < 0.9:
+		var cost: int = m.cost(id, sim.graph)
+		var b := S.button("Przegląd linii: %s" % B.money_text(cost), func() -> void:
+			if m.order(id, sim):
+				game.play("tap")
+			node(id), 58)
+		b.disabled = sim.money < cost
+		_body.add_child(b)
+
+
+static func _wear_color(c: float) -> Color:
+	return S.GREEN if c >= B.WEAR_NOTICE else (S.AMBER if c >= 0.35 else S.RED)
 
 
 ## Panel bloku: szafa serwerowa w piwnicy i mieszkania czekajace na podlaczenie.
@@ -660,6 +684,11 @@ func cable(id: int, ask := false) -> void:
 	var state := _line("Stan", "")
 	var load := _line("Ruch", "")
 	_line("Rola", "zapasowy" if e.standby else "podstawowy")
+	if sim.maintenance.ages(e, sim.graph):
+		var health: float = sim.maintenance.condition(e)
+		_line("Zużycie", "stan %d%%" % roundi(health * 100.0), _wear_color(health))
+		if health < B.WEAR_NOTICE:
+			_body.add_child(S.wrap("Stara linia psuje się częściej. Dotknij mufy na jej końcu i zleć przegląd." if B.SPLIT_PORTS.has(int(a.kind)) or B.SPLIT_PORTS.has(int(b.kind)) else "Stara linia psuje się częściej. Dotknij urządzenia na jej końcu i zleć przegląd.", 19))
 	_live = func() -> void:
 		if not sim.graph.edges.has(id):
 			close()
@@ -969,7 +998,9 @@ func guide(page := 0) -> void:
 
 func crews() -> void:
 	_open("crews", "Ekipy techniczne", "crew")
-	var text := {"aerial": "wiesza kable po słupach", "ground": "kopie i układa kable w ziemi", "service": "usuwa awarie"}
+	if sim.maintenance.told:
+		_network_state()
+	var text := {"aerial": "wiesza kable po słupach", "ground": "kopie i układa kable w ziemi", "service": "usuwa awarie i robi przeglądy"}
 	var status: Array = []
 	var loads: Array = []
 	for t in ["aerial", "ground", "service"]:
@@ -1024,6 +1055,35 @@ func crews() -> void:
 				if sim.buy_dispatcher():
 					game.play("level")
 				crews(), open and sim.money >= B.DISPATCHER_COST))
+
+
+## Stan calej sieci: pojawia sie dopiero, gdy pierwsze linie sie zestarzeja.
+func _network_state() -> void:
+	var m: RefCounted = sim.maintenance
+	var t: Dictionary = m.summary(sim.graph)
+	var going: int = m.reviews(sim.jobs).size()
+	_body.add_child(S.label("Stan sieci", 22, S.CYAN, S.F_BOLD))
+	_line("Średni stan linii", "%d%%" % roundi(t.average * 100.0), _wear_color(t.average))
+	_line("Linie do przeglądu", str(t.weak), S.AMBER if t.weak > 0 else S.GREEN)
+	if going > 0:
+		_line("Zlecone przeglądy", str(going), S.CYAN)
+	if t.weak > 0:
+		var list: Array = m.weakest(sim, B.REVIEW_AT_ONCE)
+		if not list.is_empty():
+			var sum := 0
+			for id in list:
+				sum += m.cost(id, sim.graph)
+			_body.add_child(_primary("Przegląd najsłabszych: %s" % B.money_text(sum), func() -> void:
+				for id in list:
+					m.order(id, sim)
+				game.play("tap")
+				crews(), sim.money >= sum))
+	var b := S.button("Stała konserwacja: %s" % ("włączona" if m.auto else "wyłączona"), func() -> void:
+		m.auto = not m.auto
+		game.play("tap")
+		crews(), 58)
+	_body.add_child(S.tint_button(b, Color("1f7f97")) if m.auto else b)
+	_body.add_child(S.wrap("Wolny serwisant sam jeździ na przeglądy. Awarie mają pierwszeństwo.", 18))
 
 
 static func _waiting_text(n: int) -> String:
@@ -1295,8 +1355,42 @@ func stats() -> void:
 			_line(B.SERVICES[k].name, "%d, %s / mies." % [t.units[0] + t.units[1] + t.units[2], B.money_text(t.income)])
 	_line("Cel gry: obszary z %d klientami" % B.COVERED_CLIENTS, "%d z %d" % [sim.covered_regions(), sim.world.regions.size()], S.CYAN)
 	var foot: Array = [_primary("Osiągnięcia: %d z %d" % [sim.achievements.done.size(), Achievements.LIST.size()], achievements)]
+	foot.push_front(S.button("Historia firmy", history, 68))
+	_footer(foot)
+
+
+## Kronika: klienci i zarobek miesiac po miesiacu oraz wazne daty.
+func history() -> void:
+	var h: RefCounted = sim.history
+	_open("history", "Historia firmy", "stats", true, 960)
+	if h.months.size() < 2:
+		_body.add_child(S.wrap("Wykresy pojawią się tutaj po dwóch pełnych miesiącach. Ważne daty zapisują się od razu.", 20))
+	else:
+		var row := S.row([], 24)
+		for x in [["Klienci na koniec miesiąca", false, S.CYAN, func(m: Array) -> float: return m[1]], ["Zarobek w miesiącu, po kosztach", true, S.GREEN, func(m: Array) -> float: return m[2] - m[3]]]:
+			var v := VBoxContainer.new()
+			v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			v.add_child(S.label(x[0], 20, S.TEXT, S.F_SEMI))
+			var c: Control = Chart.new()
+			c.bars = x[1]
+			c.color = x[2]
+			c.points = h.months.map(func(m: Array) -> Array: return [m[0], x[3].call(m)])
+			if x[1]:
+				c.format = func(value: float) -> String: return B.money_text(value)
+			v.add_child(c)
+			row.add_child(v)
+		_body.add_child(row)
+		var b: Array = h.best()
+		_line("Najlepszy miesiąc: %d" % b[0], B.money_text(b[2] - b[3]), S.GREEN)
+	_body.add_child(S.label("Ważne daty", 23, S.CYAN, S.F_BOLD))
+	if h.dates.is_empty():
+		_body.add_child(S.wrap("Pierwsza data pojawi się, gdy podłączysz pierwszego klienta.", 20))
+	for i in range(h.dates.size() - 1, -1, -1):
+		var d: Array = h.dates[i]
+		_body.add_child(S.row([S.label(d[2], 21, S.TEXT), S.spacer(), S.label("miesiąc %d" % d[0], 20, S.MUTED)]))
+	var foot: Array = [S.button("Wróć", stats, 64)]
 	if sim.finished_month > 0:
-		foot.push_front(S.button("Podsumowanie", summary, 68))
+		foot.append(_primary("Podsumowanie", summary))
 	_footer(foot)
 
 

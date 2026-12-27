@@ -285,10 +285,10 @@ func _fence(style: int, a: Vector2, b: Vector2) -> void:
 		var h := 1.55 + 0.12 * sin(a.x * 1.7 + a.y)
 		var w := n * 0.45
 		var g := Color("4f7d3a").lerp(Color("5f8f42"), 0.5 + 0.5 * sin(a.x * 0.9 + a.y * 1.3))
-		quad(Iso.at(a + w), Iso.at(b + w), Iso.at(b + w, h), Iso.at(a + w, h), shade(g, n), Vector2(0.15, 0.05))
+		quad(Iso.at(a + w), Iso.at(b + w), Iso.at(b + w, h), Iso.at(a + w, h), shade(g, n), Vector2(0.62, 0.05))
 		var cap := dir if dir.x + dir.y > 0.0 else -dir
 		var end := b if dir.x + dir.y > 0.0 else a
-		quad(Iso.at(end + w), Iso.at(end - w), Iso.at(end - w, h), Iso.at(end + w, h), shade(g, cap), Vector2(0.15, 0.05))
+		quad(Iso.at(end + w), Iso.at(end - w), Iso.at(end - w, h), Iso.at(end + w, h), shade(g, cap), Vector2(0.62, 0.05))
 		quad(Iso.at(a + w, h), Iso.at(b + w, h), Iso.at(b - w, h), Iso.at(a - w, h), g.lightened(0.16), Vector2(0.9, 0.05))
 		return
 	var col: Color = FENCE_COLOR[style]

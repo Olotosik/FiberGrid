@@ -55,6 +55,7 @@ func buy(kind: String, sim: RefCounted) -> bool:
 	if not sim.spend(d.cost, d.name):
 		return false
 	owned[kind] = true
+	sim.history.note(kind, "Start usługi: " + d.name.to_lower(), sim)
 	_t = 4.0
 	sim.add_xp(40)
 	sim.refresh_economy()

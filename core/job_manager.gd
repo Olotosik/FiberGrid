@@ -66,6 +66,12 @@ func add_job(crew_type: String, kind: String, ref: int, pos: Vector2, work_s: fl
 		while at < queue.size() and queue[at].urgent:
 			at += 1
 		queue.insert(at, j)
+	elif kind == "incident":
+		# Awaria wyprzedza zwykle przeglady.
+		var at := 0
+		while at < queue.size() and queue[at].kind != "review":
+			at += 1
+		queue.insert(at, j)
 	else:
 		queue.append(j)
 	_assign()

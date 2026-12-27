@@ -1,5 +1,20 @@
 [
   {
+    "id": 24,
+    "date": "27 grudnia 2026",
+    "title": "Historia firmy, święta i starzenie się sieci",
+    "items": [
+      "Historia firmy w Statystykach: wykres klientów i zarobku miesiąc po miesiącu oraz ważne daty, np. pierwszy klient w każdej miejscowości. Dotknij wykresu, żeby zobaczyć wartość.",
+      "Linie główne się starzeją i poniżej 50% stanu psują się częściej. Przegląd zlecasz przy mufie albo w oknie Ekipy, a stałą konserwację możesz włączyć na stałe.",
+      "W grudniu na rynku w Jaśle i przy urzędzie w Skołyszynie stoi choinka, a na części domów świecą lampki.",
+      "Wieszanie, kopanie i stawianie słupów trwa około półtora raza dłużej.",
+      "Pracownicy awansują wolniej, na kolejny poziom potrzebują ok. 1,7 raza więcej zleceń. Nikt nie traci poziomu, który już ma.",
+      "Telewizja daje mniejszy zysk: nadawcom oddajesz 55% ceny zamiast 40%.",
+      "22 budynki o nietypowym kształcie dostały prawdziwe dachy. Nowe modele mają też stara plebania i hala sportowa w Trzcinicy.",
+      "Drzewa nie rosną już w rzekach, a żywopłoty zimą są ośnieżone."
+    ]
+  },
+  {
     "id": 23,
     "date": "26 grudnia 2026",
     "title": "Nowe domy, drzewa i prawdziwa zima",
