@@ -1004,6 +1004,19 @@ func test_services() -> void:
 
 
 func test_headquarters() -> void:
+	var town := {"n": 0, "flats": 0}
+	for c in map.clients.values():
+		if c.region >= 5 and c.kind == 1:
+			town.n += 1
+			town.flats += c.units
+			if c.units > B.CABINET_PORTS.back():
+				ok(false, "blok większy niż największa szafa: %d" % c.units)
+	ok(town.n > 250 and town.flats > 6000, "bloki w Jaśle: %d, mieszkań %d" % [town.n, town.flats])
+	for i in map.regions.size():
+		var sum := 0
+		for c in map.clients.values():
+			sum += c.units if c.region == i else 0
+		ok(sum == map.regions[i].units, "liczba lokali w obszarze %d" % i)
 	ok(map.hub_sites.size() > 1000, "działki pod HUB: %d" % map.hub_sites.size())
 	for r in map.regions.size():
 		ok(map.hub_sites.any(func(q: Dictionary) -> bool: return q.region == r), "działka pod HUB w obszarze %d" % r)
