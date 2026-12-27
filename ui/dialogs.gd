@@ -571,7 +571,7 @@ func block(id: int) -> void:
 	var full: bool = s.units >= sim.cabinet_ports(s)
 	for i in s.wait.size():
 		var p: Dictionary = B.PLANS[s.wait[i]]
-		var v := S.label("Mieszkanie: %s, %d zł" % [p.name, p.price], 21, S.TEXT, S.F_SEMI)
+		var v := S.label("Mieszkanie: %s, %d zł" % [p.name, B.FLAT_PRICE[s.wait[i]]], 21, S.TEXT, S.F_SEMI)
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var items: Array = [v]
 		if i == 0:

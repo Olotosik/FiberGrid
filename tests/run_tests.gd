@@ -60,6 +60,7 @@ func _init() -> void:
 	test_new_homes()
 	test_services()
 	test_history()
+	test_block_prices()
 	test_headquarters()
 	test_skills()
 	test_disaster()
@@ -387,7 +388,7 @@ func test_block_and_vat() -> void:
 		s.consents.grant(p, 1)
 	var before := s.money
 	s.connect_client(block, m, r)
-	ok(before - s.money >= 2500.0, "szafa kosztuje 2500 zł")
+	ok(before - s.money >= B.CABINET_COST[0], "szafa kosztuje %d zł" % B.CABINET_COST[0])
 	for i in 200:
 		s.tick(1.0)
 	for k in s.incidents.active.keys():
@@ -401,7 +402,7 @@ func test_block_and_vat() -> void:
 	ok(s.upgrade_cabinet(block) and s.connect_flat(block), "po rozbudowie wchodzi dziewiąte mieszkanie")
 	ok(s.graph.online_clients() == 9, "9 mieszkań online: %d" % s.graph.online_clients())
 	s.refresh_economy()
-	ok(s.income_month > 9 * 49 - 1, "mieszkania płacą")
+	ok(s.income_month > 9 * B.FLAT_PRICE[0] - 1 and s.income_month < 9 * B.PLANS[1].price, "mieszkania płacą mniej niż domy: %d" % s.income_month)
 	var inc := s.incidents.start_cabinet(s.subscribers[block].node)
 	ok(s.graph.online_clients() == 0 and inc.clients == 9, "awaria szafy odcina blok")
 	s.incidents.dispatch(inc.id)
@@ -1001,6 +1002,18 @@ func test_services() -> void:
 	var b := {"units": 2, "tv": [2, 1, 0], "tel": [0, 0, 1]}
 	Services.trim(b)
 	ok(b.tv == [1, 1, 0] and b.tel == [0, 0, 1], "po odejściu mieszkania znika też jego usługa")
+
+
+func test_block_prices() -> void:
+	ok(B.FLAT_PRICE.size() == B.PLANS.size(), "cena w bloku dla każdego pakietu")
+	for flats in [12, 28, 45, 100]:
+		var cost: float = flats * (B.FLAT_COST - B.ACTIVATION_FEE)
+		var cab := 0
+		while cab == 0 or B.CABINET_PORTS[cab - 1] < flats:
+			cost += B.CABINET_COST[cab]
+			cab += 1
+		var months: float = cost / (flats * B.FLAT_PRICE[1] - cab * B.CABINET_UPKEEP)
+		ok(months > 12.0 and months < 26.0, "blok %d mieszkań: %d zł, zwrot po %.1f mies." % [flats, cost, months])
 
 
 func test_headquarters() -> void:

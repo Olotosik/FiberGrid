@@ -76,9 +76,11 @@ const VAT_KINDS := [2, 3]
 const POLE_SNAP_M := 1.5
 const SWAP_SPLITTER_COST := 650
 const CABINET_PORTS := [8, 16, 32, 64, 128]
-const CABINET_COST := [2500, 2000, 4000, 8000, 15000]
-const CABINET_UPKEEP := 25.0
-const FLAT_COST := 120
+const CABINET_COST := [4000, 3000, 6000, 12000, 20000]
+const CABINET_UPKEEP := 35.0
+const FLAT_COST := 250
+## Abonament w bloku dla kolejnych pakietow z PLANS: taniej niz w domu, bo klientow jest duzo naraz.
+const FLAT_PRICE := [35, 42, 49, 69]
 const FLAT_EVERY_S := 19.0
 const FLAT_WAITING := 3
 const PEAK_USAGE := 0.09

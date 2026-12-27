@@ -468,7 +468,7 @@ func internet_price(s: Dictionary) -> float:
 	if s.has("flats"):
 		var sum := 0.0
 		for i in s.flats.size():
-			sum += s.flats[i] * B.PLANS[i].price
+			sum += s.flats[i] * B.FLAT_PRICE[i]
 		return sum
 	return B.PLANS[s.plan].price * s.units * (1.0 + B.VAT if s.kind in B.VAT_KINDS else 1.0)
 
