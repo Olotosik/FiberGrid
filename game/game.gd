@@ -230,6 +230,12 @@ func pilot_on() -> bool:
 	return pilot != null and pilot.on
 
 
+func copy_results() -> void:
+	play("tap")
+	DisplayServer.clipboard_set(pilot.results_text())
+	hud.toast("Wyniki skopiowane. Wklej je w rozmowie z Claude.", "good")
+
+
 func leave_pilot() -> void:
 	save_now()
 	playing = false
@@ -476,6 +482,9 @@ func _save_pilot() -> void:
 		var f := FileAccess.open(PILOT_LOG, FileAccess.WRITE)
 		if f != null:
 			f.store_string(JSON.stringify(pilot.to_dict()))
+		var t := FileAccess.open("user://autopilot_wyniki.txt", FileAccess.WRITE)
+		if t != null:
+			t.store_string(pilot.results_text())
 
 
 func save_now() -> void:

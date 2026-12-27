@@ -1278,6 +1278,9 @@ func pilot_things() -> void:
 	await settle()
 	await wait(60)
 	await shot("p3_dalej")
+	await press("Kopiuj wyniki")
+	ok(g.pilot.months.size() > 5 and g.pilot.results_text().length() > 800, "wyniki miesięcy: %d" % g.pilot.months.size())
+	await shot("p5_wyniki")
 	await press("Przejmij grę")
 	var n: int = g.pilot.log.size()
 	for i in 60:

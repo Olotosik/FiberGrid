@@ -63,7 +63,10 @@ func setup(g: Node) -> void:
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", 6)
 	scroll.add_child(_list)
-	v.add_child(S.button("Wyjdź do menu", game.leave_pilot, 44))
+	var foot := [S.button("Kopiuj wyniki", game.copy_results, 44), S.button("Wyjdź do menu", game.leave_pilot, 44)]
+	for b in foot:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(S.row(foot, 6))
 	for i in range(mini(pilot.log.size(), SHOWN) - 1, -1, -1):
 		add_entry(pilot.log[i])
 	pilot.acted.connect(add_entry)

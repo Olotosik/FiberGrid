@@ -1036,6 +1036,7 @@ func test_autopilot() -> void:
 		var q := Autopilot.new(s, planner)
 		q.from_dict(JSON.parse_string(JSON.stringify(p.to_dict())))
 		ok(q.log.size() == mini(40, n) and q.log[0].text == p.log[0].text, "dziennik autopilota przeżywa zapis")
+		ok(q.months.size() == s.month() - 1 and q.results_text().count("\n") > q.months.size(), "wyniki miesięcy: %d" % q.months.size())
 
 
 func test_headquarters() -> void:

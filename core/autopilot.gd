@@ -22,6 +22,9 @@ var on := true
 var log: Array = []
 var goal := "Rozglądam się"
 var counts: Dictionary = {}
+## Wyniki na koniec kazdego miesiaca, do strojenia cen (results_text).
+var months: Array = []
+var _month := 0
 var rng := RandomNumberGenerator.new()
 var _t := 0.0
 ## Rozpoczeta budowa, ktora czeka na zgody albo pieniadze.
@@ -49,10 +52,38 @@ func _init(simulation: RefCounted, route_planner: RefCounted) -> void:
 
 func tick(dt: float) -> void:
 	_t += dt
+	if sim.month() != _month:
+		if _month != 0:
+			_note_month()
+		_month = sim.month()
 	if not on or sim.over or _t < THINK_S:
 		return
 	_t = 0.0
 	think()
+
+
+func _note_month() -> void:
+	var part := [0.0, 0.0, 0.0, 0.0, 0.0]
+	for c in sim.subscribers.values():
+		part[3 if c.has("big") else 2 if c.has("flats") else 1 if c.kind >= 2 else 0] += sim.internet_price(c)
+		part[4] += sim.services_price(c)
+	var waiting := 0
+	for t in B.CREW_NAME:
+		waiting += sim.jobs.workload(t).waiting
+	months.append([_month, int(sim.money), int(sim.income_month), int(sim.upkeep_month), sim.client_units, sim.level, sim.count_nodes([B.Kind.HUB]), sim.count_nodes([B.Kind.POP]),
+		sim.count_nodes([B.Kind.SPLIT8, B.Kind.SPLIT16]), sim.unlocked.size(), int(sim.satisfaction), sim.jobs.crews.size(), waiting] + part.map(func(v: float) -> int: return int(v)) + [int(on)])
+
+
+## Tekst do skopiowania: tabela miesiecy, liczniki i ostatnie decyzje.
+func results_text() -> String:
+	var out := "FiberGrid Autopilot, tryb %s, miesiąc %d, cel gry: %s\n" % ["trudny" if sim.mode == B.Mode.HARD else "spokojny", sim.month(), "miesiąc %d" % sim.finished_month if sim.finished_month > 0 else "jeszcze nie"]
+	out += "mies;kasa;przychod;koszty;klienci;poziom;hub;pop;mufy;obszary;zadow;ekipy;kolejka;domy;firmy;bloki;duzi;tv_tel;autopilot\n"
+	for m in months:
+		out += ";".join(m.map(func(v: Variant) -> String: return str(int(v)))) + "\n"
+	out += "akcje: %s\nteraz: %s\n" % [JSON.stringify(counts), goal]
+	for e in log.slice(0, 30):
+		out += "%s | %s | %s\n" % [e.time, e.text, e.why]
+	return out
 
 
 func think() -> bool:
@@ -808,7 +839,7 @@ func _rival() -> bool:
 
 
 func to_dict() -> Dictionary:
-	return {"counts": counts, "log": log.slice(0, 40).map(func(e: Dictionary) -> Dictionary:
+	return {"counts": counts, "months": months, "log": log.slice(0, 40).map(func(e: Dictionary) -> Dictionary:
 		var c := e.duplicate()
 		c.pos = [] if e.pos == Vector2.INF else [e.pos.x, e.pos.y]
 		return c)}
@@ -816,6 +847,7 @@ func to_dict() -> Dictionary:
 
 func from_dict(d: Dictionary) -> void:
 	counts = d.get("counts", {})
+	months = d.get("months", [])
 	log = d.get("log", []).map(func(e: Dictionary) -> Dictionary:
 		var c := e.duplicate()
 		c.pos = Vector2.INF if e.pos.is_empty() else Vector2(e.pos[0], e.pos[1])
