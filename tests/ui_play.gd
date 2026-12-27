@@ -457,12 +457,36 @@ func _initialize() -> void:
 	await press("30 kl./s")
 	ok(Engine.max_fps == 30, "30 kl./s działa")
 	await shot("15_ustawienia")
+	# Drzemka.
+	g.dialogs.close()
+	g.set_option("fps", 60)
+	g.nap.idle = g.nap.SLOW_S
+	await wait(3)
+	ok(Engine.max_fps == 30 and not g.nap.asleep, "po 3 minutach 30 kl./s")
+	g.nap.idle = g.nap.NAP_S
+	await wait(3)
+	var stood: float = g.sim.time_s
+	await wait(30)
+	ok(g.nap.asleep and g.sim.time_s == stood, "drzemka zatrzymuje czas")
+	await shot("15_drzemka")
+	await tap(Vector2(1520, 37))
+	ok(not g.nap.asleep and Engine.max_fps == 60 and g.dialogs.kind == "", "dotknięcie tylko budzi")
+	await wait(30)
+	ok(g.sim.time_s > stood, "po drzemce czas płynie")
+	g.set_option("nap", false)
+	g.nap.idle = g.nap.NAP_S
+	await wait(5)
+	ok(not g.nap.asleep, "drzemka wyłączona w ustawieniach")
+	g.set_option("nap", true)
+	OS.delay_msec(100)
+	g.dialogs.settings()
+	await wait(6)
 	await press("60 kl./s")
 	g.dialogs.close()
 	g.dialogs.settings()
-	await wait(6)
+	await wait(20)
 	await press("Co nowego?")
-	ok(g.dialogs.kind == "news", "co nowego w ustawieniach")
+	ok(g.dialogs.kind == "news", "co nowego w ustawieniach (%s, drzemka %s)" % [g.dialogs.kind, g.nap._swallow])
 	g.dialogs.close()
 	g.save_now()
 	ok(g.save.exists(), "zapis istnieje")
@@ -905,8 +929,20 @@ func special_orders() -> void:
 	var o: RefCounted = g.sim.orders
 	o.current = {}
 	for want in ["fete", "wifi", "help", "bury"]:
+		if want == "wifi":
+			# Zlecenie wymaga wolnego portu do 260 m od miejsca, wiec przy urzedzie staje gotowa mufa.
+			var hub := 0
+			for n in g.sim.graph.nodes.values():
+				if n.kind == B.Kind.HUB:
+					hub = n.id
+			var office: Dictionary = g.map.pois.filter(func(p: Dictionary) -> bool: return p.name == "Urząd" and g.map.region_at(p.pos) == 0)[0]
+			var at: Vector2 = office.pos + Vector2(90, 0)
+			var mufa: int = g.sim.graph.add_node(B.Kind.SPLIT8, at)
+			var line: int = g.sim.graph.add_edge(hub, mufa, B.Medium.AERIAL, PackedVector2Array([g.sim.graph.nodes[hub].pos, at]))
+			g.sim.graph.edges[line].state = 1
+			g.sim.graph.recompute()
 		var made: bool = o.offer(want, g.sim)
-		ok(made, "propozycja: " + want)
+		ok(made, "propozycja: %s (klienci %d, obecne: %s)" % [want, g.sim.client_units, str(o.current).left(120)])
 		if not made:
 			continue
 		await wait(20)

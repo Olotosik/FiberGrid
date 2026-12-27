@@ -1570,6 +1570,8 @@ func settings() -> void:
 	_toggle("Wibracja przy awarii", ["Włączona", "Wyłączona"], 0 if c.vibration else 1, func(i: int) -> void: game.set_option("vibration", i == 0))
 	_toggle("Noc na mapie", ["Włączona", "Wyłączona"], 0 if c.night else 1, func(i: int) -> void: game.set_option("night", i == 0))
 	_toggle("Auta, pociąg i dym", ["Włączone", "Wyłączone"], 0 if c.life else 1, func(i: int) -> void: game.set_option("life", i == 0))
+	_toggle("Drzemka", ["Włączona", "Wyłączona"], 0 if c.nap else 1, func(i: int) -> void: game.set_option("nap", i == 0))
+	_body.add_child(S.wrap("Po 3 minutach bez dotykania gra zwalnia do 30 kl./s, a po 10 sama się zatrzymuje i ekran może zgasnąć.", 18))
 	_line("Wersja gry", game.version_text())
 	var log_row := S.row([S.wrap("Dziennik techniczny: płynność, pamięć i błędy. Pomaga poprawiać grę, nic nie wysyła się samo.", 18), S.button("Kopiuj dziennik", game.copy_diary, 56)], 12)
 	_body.add_child(log_row)

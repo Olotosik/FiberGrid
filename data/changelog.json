@@ -1,5 +1,14 @@
 [
   {
+    "id": 25,
+    "date": "27 grudnia 2026",
+    "title": "Drzemka",
+    "items": [
+      "Po 3 minutach bez dotykania gra zwalnia do 30 klatek i mniej grzeje telefon, a po 10 minutach sama się zatrzymuje i ekran może zgasnąć. Dotknięcie wznawia grę.",
+      "Drzemkę wyłączysz w Ustawieniach."
+    ]
+  },
+  {
     "id": 24,
     "date": "27 grudnia 2026",
     "title": "Historia firmy, święta i starzenie się sieci",

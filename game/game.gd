@@ -26,10 +26,11 @@ const KIND_OF_TOOL := {"hub": 0, "pop": 1, "mufa": 2}
 const ROAD_HALF := [4.5, 4.0, 3.5, 2.8, 1.8, 1.3, 1.6]
 const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 
-var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0, "night": true, "life": true}
+var config := {"fps": 60, "sound": true, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true}
 var sim := Simulation.new()
 var save := SaveSystem.new()
 var diary := Diary.new()
+var nap := preload("res://game/nap.gd").new()
 var map: MapData
 var planner: Planner
 var view: MapView
@@ -66,6 +67,11 @@ var _rain := AudioStreamPlayer.new()
 
 
 func _ready() -> void:
+	add_child(nap)
+	nap.fell_asleep.connect(func() -> void:
+		save_now()
+		diary.add("drzemka"))
+	nap.woke.connect(func() -> void: diary.resume())
 	_load_config()
 	diary.start(version_text())
 	map = MapData.new()
@@ -397,6 +403,7 @@ func _notification(what: int) -> void:
 			if what == NOTIFICATION_WM_CLOSE_REQUEST:
 				get_tree().quit()
 		NOTIFICATION_APPLICATION_RESUMED:
+			nap.idle = 0.0
 			diary.resume()
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			if tool != "":
@@ -416,7 +423,7 @@ func _load_config() -> void:
 	if c.load(CONFIG_PATH) == OK:
 		for k in config:
 			config[k] = c.get_value("game", k, config[k])
-	Engine.max_fps = config.fps
+	nap.configure(config.nap, config.fps)
 
 
 func set_option(key: String, value: Variant) -> void:
@@ -424,7 +431,7 @@ func set_option(key: String, value: Variant) -> void:
 	if key == "life" and view != null:
 		view.traffic.enabled = value
 		view.set_smoke(1.0 if value and sim.season() == 3 else 0.0, 0.6)
-	Engine.max_fps = config.fps
+	nap.configure(config.nap, config.fps)
 	_rain.stream_paused = not config.sound
 	var c := ConfigFile.new()
 	for k in config:
@@ -492,7 +499,7 @@ func set_speed(v: float) -> void:
 func _process(delta: float) -> void:
 	if view == null:
 		return
-	diary.frame(delta, config.fps, _diary_info)
+	diary.frame(delta, Engine.max_fps, _diary_info)
 	_move_camera(delta)
 	var size := get_viewport_rect().size / camera.zoom.x
 	view.update_view(Rect2(camera.position - size * 0.5, size), camera.zoom.x)
@@ -509,7 +516,7 @@ func _process(delta: float) -> void:
 		net.set_night(night)
 	_update_focus()
 	view.holidays.set_active(sim.holidays(), 3.0)
-	if dialogs.kind not in ["settings", "confirm", "guide", "news", "transfer", "repair", "summary"]:
+	if dialogs.kind not in ["settings", "confirm", "guide", "news", "transfer", "repair", "summary"] and not nap.asleep:
 		sim.tick(minf(delta, 0.25) * speed * B.TIME_SCALE)
 	var alarm: bool = sim.incidents.active.values().any(func(i: Dictionary) -> bool: return not i.dispatched and i.type != "overload")
 	if alarm != _emergency:
