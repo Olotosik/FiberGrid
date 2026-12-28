@@ -1291,8 +1291,8 @@ func pilot_things() -> void:
 	await press("Tryb spokojny")
 	await wait(30)
 	ok(g.pilot != null and g.pilot.on and g.save.path == g.PILOT_SAVE, "autopilot gra w osobnym zapisie")
-	await press("×20")
-	ok(g.speed == 20.0, "tempo x20")
+	await press("×30")
+	ok(g.speed == 30.0, "tempo x30")
 	for i in 40:
 		await wait(20)
 		if g.sim.subscribers.size() > 2:

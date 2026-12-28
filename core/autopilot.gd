@@ -126,7 +126,8 @@ func _think_on() -> void:
 	while not _left.is_empty():
 		if (_left.pop_front() as Callable).call():
 			_left = []
-		if Time.get_ticks_usec() - from > 3000:
+		# Przy duzym tempie kolejna mysl juz czeka, wiec na te jest wiecej czasu w klatce.
+		if Time.get_ticks_usec() - from > (3000 if _t < THINK_S * 0.5 else 7000):
 			return
 
 

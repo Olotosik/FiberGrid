@@ -3,7 +3,7 @@ extends PanelContainer
 
 const S := preload("res://ui/style.gd")
 const B := preload("res://core/balance.gd")
-const SPEEDS := [1.0, 5.0, 20.0]
+const SPEEDS := [1.0, 5.0, 20.0, 30.0]
 const SHOWN := 40
 
 var game: Node
