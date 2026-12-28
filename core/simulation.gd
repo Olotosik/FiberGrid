@@ -86,6 +86,8 @@ var requests: Dictionary = {}
 var pending: Dictionary = {}
 var dispatcher := false
 var campaign_until := 0.0
+## Obszar, w ktorym trwa reklama, albo -1 dla calej sieci.
+var campaign_region := -1
 var mission_index := 0
 var weather := "clear"
 var weather_until := 150.0
@@ -519,6 +521,10 @@ func _tick_flats(dt: float) -> void:
 			and s.units + flats_going(s) + s.wait.size() < s.total)
 	_flat_t = B.FLAT_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + blocks.size() * 0.35)
 	if not blocks.is_empty():
+		if local_campaign() and rng.randf() < B.LOCAL_SHARE:
+			var there: Array = blocks.filter(func(i: int) -> bool: return world.clients[i].region == campaign_region)
+			if not there.is_empty():
+				blocks = there
 		var id: int = blocks[rng.randi() % blocks.size()]
 		subscribers[id].wait.append(_random_plan())
 		flats_changed.emit(id)
@@ -635,7 +641,9 @@ func open_requests() -> int:
 func max_requests() -> int:
 	var more: int = unlocked.size() - 1
 	var base := mini(B.MAX_REQUESTS + level / 3 + client_units / B.REQUESTS_PER_CLIENTS + more * B.REGION_REQUESTS, B.REQUESTS_CAP + more * B.REGION_CAP)
-	return base + (B.CAMPAIGN_EXTRA if time_s < campaign_until else 0)
+	if time_s >= campaign_until:
+		return base
+	return base + (B.LOCAL_EXTRA if campaign_region >= 0 else B.CAMPAIGN_EXTRA)
 
 
 func spawn_request() -> int:
@@ -645,6 +653,37 @@ func spawn_request() -> int:
 			sources.append(n)
 	if sources.is_empty() or world == null:
 		return 0
+	# Bez tego nowy obszar z kilkoma mufami ginalby w losowaniu wsrod setek starych.
+	var target := _request_region()
+	if target >= 0:
+		var there: Array = sources.filter(func(n: Dictionary) -> bool: return n.region == target)
+		var got := _spawn_from(there, target) if not there.is_empty() else 0
+		if got != 0:
+			return got
+	return _spawn_from(sources, -1)
+
+
+func local_campaign() -> bool:
+	return campaign_region >= 0 and time_s < campaign_until
+
+
+## Obszar, z ktorego ma przyjsc nastepne zgloszenie, albo -1, gdy skadkolwiek.
+func _request_region() -> int:
+	if unlocked.size() < 2:
+		return -1
+	if local_campaign() and rng.randf() < B.LOCAL_SHARE:
+		return campaign_region
+	if rng.randf() >= B.BEHIND_SHARE:
+		return -1
+	var behind: Array = unlocked.filter(func(r: int) -> bool: return int(region_units.get(r, 0)) < region_goal(r) and has_network(r))
+	return behind[rng.randi() % behind.size()] if not behind.is_empty() else -1
+
+
+func has_network(region: int) -> bool:
+	return graph.nodes.values().any(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT and n.online and n.region == region)
+
+
+func _spawn_from(sources: Array, target: int) -> int:
 	var ready: Array = sources.filter(func(n: Dictionary) -> bool: return B.SPLIT_PORTS.has(int(n.kind)) and graph.ports_free(n.id) > 0)
 	var close := not ready.is_empty() and rng.randf() < B.REQUEST_NEAR_SHARE
 	for attempt in 7:
@@ -653,7 +692,7 @@ func spawn_request() -> int:
 		var near: Array = world.clients_near(src.pos, B.REQUEST_NEAR_M if local else B.REQUEST_RANGE_M * (0.45 if attempt < 5 else 1.0))
 		var free := near.filter(func(id: int) -> bool:
 			return not subscribers.has(id) and not requests.has(id) and not pending.has(id) and not contracts.offers.has(id) and not rival.homes.has(id) \
-				and world.clients[id].region in unlocked)
+				and (world.clients[id].region == target if target >= 0 else world.clients[id].region in unlocked))
 		if free.is_empty():
 			continue
 		var id: int = free[rng.randi() % free.size()]
@@ -1420,12 +1459,21 @@ func buy_dispatcher() -> bool:
 	return dispatcher
 
 
-func start_campaign() -> bool:
+func campaign_cost(region := -1) -> int:
+	return B.CAMPAIGN_COST * level * (B.LOCAL_COST if region >= 0 else 1)
+
+
+## Reklama w calej sieci albo tylko w jednym obszarze.
+func start_campaign(region := -1) -> bool:
 	if time_s < campaign_until:
 		message.emit("Kampania już trwa.", "warn")
 		return false
-	if not spend(B.CAMPAIGN_COST * level, "Kampania reklamowa"):
+	if region >= 0 and not has_network(region):
+		message.emit("Najpierw zbuduj tam sieć. Bez niej nikt się nie zgłosi.", "bad")
 		return false
+	if not spend(campaign_cost(region), "Kampania reklamowa"):
+		return false
+	campaign_region = region
 	campaign_until = time_s + B.CAMPAIGN_S
 	return true
 
@@ -1453,7 +1501,7 @@ func to_dict() -> Dictionary:
 	return {
 		"mode": mode, "company": company, "money": money, "xp": xp, "level": level, "time": time_s,
 		"unlocked": unlocked, "subs": _keys_out(subscribers), "requests": _keys_out(requests),
-		"pending": _keys_out(pending), "dispatcher": dispatcher, "campaign": campaign_until,
+		"pending": _keys_out(pending), "dispatcher": dispatcher, "campaign": campaign_until, "campaign_region": campaign_region,
 		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
@@ -1531,6 +1579,7 @@ func from_dict(d: Dictionary) -> void:
 	pending = _keys_in(d.pending, ["plan"])
 	dispatcher = bool(d.dispatcher)
 	campaign_until = float(d.campaign)
+	campaign_region = int(d.get("campaign_region", -1))
 	var m: int = int(d.mission)
 	mission_index = Missions.index_of(d.get("mission_id", Missions.OLD_ORDER[m] if m < Missions.OLD_ORDER.size() else "end"))
 	weather = str(d.weather)

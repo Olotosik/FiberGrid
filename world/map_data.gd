@@ -81,7 +81,7 @@ func load_all() -> bool:
 		for q in r.polys:
 			var pts := to_points(q)
 			polys.append({"points": pts, "rect": bounds(pts)})
-		regions.append({"id": r.id, "name": r.name, "cost": int(r.cost), "units": int(r.units),
+		regions.append({"id": r.id, "name": r.name, "cost": int(preload("res://core/balance.gd").REGION_COST.get(r.id, r.cost)), "units": int(r.units),
 			"center": Vector2(r.center[0], r.center[1]) * 0.1, "polys": polys})
 	for c in cl:
 		var d := {"id": int(c[0]), "pos": Vector2(c[1], c[2]) * 0.1, "kind": int(c[3]),

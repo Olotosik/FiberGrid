@@ -1362,3 +1362,15 @@ func block_things() -> void:
 	g.dialogs.client(id)
 	await wait(8)
 	await shot("blok4")
+	# Reklama w jednym obszarze.
+	g.sim.unlocked = [0, 1, 2]
+	g.sim.money = 90000.0
+	g.sim.place_node(0, g._road_spot(2, g.map.regions[2].center).pos, 2)
+	g.dialogs.close()
+	g.dialogs.ads()
+	await wait(8)
+	await shot("rek1")
+	await press("Reklamuj")
+	await wait(8)
+	await shot("rek2")
+	ok(g.sim.campaign_region == 0 and g.sim.local_campaign(), "reklama w obszarze ruszyła")

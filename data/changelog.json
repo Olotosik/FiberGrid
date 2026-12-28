@@ -1,5 +1,16 @@
 [
   {
+    "id": 34,
+    "date": "29 grudnia 2026",
+    "title": "Reklama w wybranym obszarze",
+    "items": [
+      "Reklamę można zamówić w jednym obszarze. Jest droższa, ale większość nowych zgłoszeń przychodzi właśnie stamtąd.",
+      "Nowe obszary nie stoją już puste: więcej zgłoszeń trafia tam, gdzie brakuje klientów do celu gry.",
+      "Obszary Jasła są droższe: Zachód 1,5 mln, Centrum 2,5 mln, Północ 4,5 mln, Południe 7 mln zł. Kupione obszary zostają bez dopłaty.",
+      "Komputer: Autopilot szybciej kupuje obszary i częściej zamawia reklamy. Nauka zaczyna się od nowa."
+    ]
+  },
+  {
     "id": 33,
     "date": "28 grudnia 2026",
     "title": "Autopilot ×30",

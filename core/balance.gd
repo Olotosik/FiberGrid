@@ -259,6 +259,14 @@ const CAMPAIGN_S := 150.0
 ## Ile razy szybciej zglaszaja sie chetni w czasie kampanii i ile wiecej moze czekac naraz.
 const CAMPAIGN_SPEED := 3.0
 const CAMPAIGN_EXTRA := 3
+## Reklama w jednym obszarze: ile razy drozsza, ile zgloszen jest stamtad i ilu chetnych wiecej czeka.
+const LOCAL_COST := 5
+const LOCAL_SHARE := 0.67
+const LOCAL_EXTRA := 8
+## Taka czesc zgloszen trafia do obszarow, w ktorych brakuje klientow do celu gry.
+const BEHIND_SHARE := 0.4
+## Ceny obszarow Jasla, reszta jest w danych mapy.
+const REGION_COST := {"jaslo_zachod": 1500000, "jaslo_centrum": 2500000, "jaslo_polnoc": 4500000, "jaslo_poludnie": 7000000}
 
 # --- usuwanie i przebudowa kabli ---
 ## Jaka czesc ceny materialu wraca po zdjeciu kabla.

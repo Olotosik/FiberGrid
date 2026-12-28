@@ -76,6 +76,7 @@ func _init() -> void:
 	test_quick_graph()
 	test_growing_costs()
 	test_release()
+	test_local_ads()
 	test_learner()
 	test_autopilot()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
@@ -1094,6 +1095,42 @@ func test_growing_costs() -> void:
 	var one: int = s.max_requests()
 	s.unlocked = range(9)
 	ok(s.max_requests() > one * 2, "więcej obszarów, więcej zgłoszeń: %d, było %d" % [s.max_requests(), one])
+
+
+func test_local_ads() -> void:
+	var s := new_sim(B.Mode.CALM)
+	s.world = map
+	s.unlocked = [0, 2]
+	s.level = 10
+	s.money = 1e6
+	# Stary obszar ma wiele muf, nowy tylko jedna.
+	for i in 12:
+		var a := s.graph.add_node(B.Kind.HUB, map.clients.values().filter(func(c: Dictionary) -> bool: return c.region == 0)[i * 40].pos, {"region": 0})
+		s.graph.nodes[a].online = true
+	ok(not s.start_campaign(2), "bez sieci nie ma reklamy w obszarze")
+	var b := s.graph.add_node(B.Kind.HUB, map.clients.values().filter(func(c: Dictionary) -> bool: return c.region == 2)[100].pos, {"region": 2})
+	s.graph.recompute()
+	var share := func() -> float:
+		var there := 0
+		var all := 0
+		for i in 150:
+			var id := s.spawn_request()
+			if id != 0:
+				all += 1
+				there += int(map.clients[id].region == 2)
+				s.requests.erase(id)
+		return there / float(maxi(all, 1))
+	s.region_units = {0: 300, 2: 5}
+	var behind: float = share.call()
+	s.region_units = {0: 300, 2: 300}
+	var even: float = share.call()
+	ok(behind > 0.3 and behind > even + 0.15, "zgłoszenia tam, gdzie brakuje klientów: %.2f, było %.2f" % [behind, even])
+	var before: float = s.money
+	var most := s.max_requests()
+	ok(s.start_campaign(2) and is_equal_approx(before - s.money, B.CAMPAIGN_COST * 10.0 * B.LOCAL_COST) and s.max_requests() == most + B.LOCAL_EXTRA, "reklama w obszarze ma swoją cenę")
+	ok(share.call() > 0.55, "zgłoszenia przychodzą z reklamowanego obszaru")
+	var t := reload(s)
+	ok(t.campaign_region == 2 and t.local_campaign(), "reklama w obszarze przetrwa zapis")
 
 
 func test_release() -> void:

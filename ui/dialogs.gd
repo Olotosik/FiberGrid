@@ -1307,7 +1307,7 @@ func summary(party := false) -> void:
 
 func ads() -> void:
 	_open("ads", "Reklama", "ads")
-	var cost: int = B.CAMPAIGN_COST * sim.level
+	var cost: int = sim.campaign_cost()
 	_body.add_child(S.wrap("Ulotki i banery w okolicy. Przez %d sekund zgłoszenia przychodzą 3 razy szybciej i naraz może czekać o %d chętnych więcej." % [int(B.CAMPAIGN_S), B.CAMPAIGN_EXTRA]))
 	if sim.rival.promo(sim) and sim.time_s >= sim.campaign_until:
 		_body.add_child(S.wrap("%s ma teraz promocję i zgłasza się do Ciebie mniej chętnych. Twoja kampania to odwróci." % Rival.NAME, 20, S.AMBER))
@@ -1315,12 +1315,29 @@ func ads() -> void:
 		var l := S.wrap("", 22, S.GREEN)
 		_body.add_child(l)
 		_live = func() -> void:
-			l.text = "Kampania trwa jeszcze %s." % S.time_text(sim.campaign_until - sim.time_s)
+			l.text = "Kampania%s trwa jeszcze %s." % [" (%s)" % sim.world.regions[sim.campaign_region].name if sim.campaign_region >= 0 else "", S.time_text(sim.campaign_until - sim.time_s)]
 			if sim.time_s >= sim.campaign_until:
 				ads()
 		_live.call()
 	else:
-		_footer([_primary("Uruchom za %s" % B.money_text(cost), func() -> void:
+		if sim.unlocked.size() > 1:
+			_body.add_child(S.label("Tylko w jednym obszarze", 21, S.CYAN, S.F_SEMI))
+			_body.add_child(S.wrap("Większość nowych zgłoszeń przyjdzie stamtąd, a czekać może o %d chętnych więcej. Cena: %s." % [B.LOCAL_EXTRA, B.money_text(sim.campaign_cost(0))], 20, S.MUTED))
+			for i in sim.unlocked:
+				var r: int = i
+				var have := int(sim.region_units.get(r, 0))
+				var v := VBoxContainer.new()
+				v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				v.add_theme_constant_override("separation", -2)
+				v.add_child(S.label(sim.world.regions[r].name, 20, S.TEXT, S.F_SEMI))
+				v.add_child(S.label("klienci: %d" % have if have >= sim.region_goal(r) else "do celu gry: %d z %d" % [have, sim.region_goal(r)], 18, S.MUTED if have >= sim.region_goal(r) else S.AMBER))
+				var go := S.button("Reklamuj", func() -> void:
+					if sim.start_campaign(r):
+						game.play("coin")
+					ads(), 56)
+				go.disabled = sim.money < sim.campaign_cost(r) or not sim.has_network(r)
+				_body.add_child(S.row([v, go]))
+		_footer([_primary(("Cała sieć za %s" if sim.unlocked.size() > 1 else "Uruchom za %s") % B.money_text(cost), func() -> void:
 			if sim.start_campaign():
 				game.play("coin")
 			ads(), sim.money >= cost)])

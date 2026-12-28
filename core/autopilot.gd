@@ -117,7 +117,7 @@ func results_text() -> String:
 
 
 func _steps() -> Array:
-	return [_first_hub, _disaster, _incidents, _continue_plan, _flats, _contracts, _orders, _connect, _skills, _upgrades, _crews, _shop, _expand, _new_hub, _new_region, _campaign, _care, _rival]
+	return [_first_hub, _disaster, _incidents, _big_moves, _continue_plan, _flats, _contracts, _orders, _connect, _skills, _upgrades, _crews, _shop, _expand, _new_hub, _new_region, _campaign, _care, _rival]
 
 
 ## Na ekranie jedna mysl rozklada sie na kilka klatek, zeby obraz sie nie zacinal.
@@ -700,7 +700,7 @@ func _expand() -> bool:
 	# Swiezo kupiony obszar, w ktorym prawie nikt nie ma jeszcze dokad sie podlaczyc.
 	var poor := -1
 	for r in sim.unlocked:
-		if int(sim.region_units.get(r, 0)) < sim.region_goal(r) + 10 and _cover.regions.get(r, [0, 0, 0])[2] < 25:
+		if int(sim.region_units.get(r, 0)) < sim.region_goal(r) + 10 and _cover.regions.get(r, [0, 0, 0])[2] < clampf(25.0 + spare / 4000.0, 25.0, 120.0):
 			poor = r
 	if poor < 0 and ready >= target and (_wanted.is_empty() or spare < 9000.0) or spare < 1800.0:
 		goal = "Czekam na zgłoszenia, w zasięgu mam %d wolnych domów" % ready if spare >= 1800.0 else goal if _saving > 0.0 else "Zbieram pieniądze na kolejną mufę"
@@ -861,6 +861,11 @@ func _new_hub() -> bool:
 	return _build_hub(best, "Kable tu nie sięgają, a w okolicy jest %d domów bez internetu." % top)
 
 
+## Rozwinieta firma nie czeka z obszarem i reklama, az skoncza sie drobne prace.
+func _big_moves() -> bool:
+	return sim.client_units >= 300 and (_new_region() or _campaign())
+
+
 func _new_region() -> bool:
 	if not _due("region", 20.0):
 		return false
@@ -885,7 +890,17 @@ func _new_region() -> bool:
 func _campaign() -> bool:
 	if _choked or sim.time_s < sim.campaign_until or not _due("ads", 25.0) or _cover.is_empty():
 		return false
-	var cost: int = B.CAMPAIGN_COST * sim.level
+	# Najpierw obszar, ktoremu najwiecej brakuje do celu, a jest tam juz gdzie podlaczac.
+	var local := -1
+	var lack := 0
+	for r in sim.unlocked:
+		var miss: int = sim.region_goal(r) - int(sim.region_units.get(r, 0))
+		if miss > lack and _cover.regions.get(r, [0, 0, 0])[2] >= 10:
+			lack = miss
+			local = r
+	if sim.unlocked.size() > 1 and local >= 0 and sim.campaign_cost(local) <= (_free_money() - _saving) * tune.ads_share and sim.start_campaign(local):
+		return _say("ads", "Reklama: " + sim.world.regions[local].name, "Do celu gry brakuje tam klientów: %d. Koszt %s." % [lack, B.money_text(sim.campaign_cost(local))], sim.world.regions[local].center, "ads")
+	var cost: int = sim.campaign_cost()
 	var waiting: int = sim.open_requests()
 	if _cover.count[2] < 10 or waiting > sim.max_requests() / 2 or cost > (_free_money() - _saving) * tune.ads_share or not sim.start_campaign():
 		return false
