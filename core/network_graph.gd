@@ -22,6 +22,10 @@ var usage := 1.0
 var boost: Dictionary = {}
 ## Kolejnosc odwiedzania wezlow z ostatniej propagacji (od centrali w dol).
 var _order: Array = []
+## Rosnie przy kazdej zmianie ukladu albo sygnalu. Widok i autopilot trzymaja przy nim swoje podreczne listy.
+var version := 0
+## Stacje POP, ktore przy ostatnim przeliczeniu wzmacnialy jakas mufe.
+var boosting: Dictionary = {}
 
 
 func add_node(kind: int, pos: Vector2, props: Dictionary = {}) -> int:
@@ -246,13 +250,13 @@ func pops_for(id: int) -> Array:
 
 
 ## Mufy, ktore wzmacnia ta stacja POP.
-func boosted_by(pop: int) -> Array:
+func boosted_by(pop: int, among := nodes.values()) -> Array:
 	var out: Array = []
 	var p: Dictionary = nodes[pop]
 	if p.down:
 		return out
-	for n in nodes.values():
-		if B.SPLIT_PORTS.has(int(n.kind)) and n.pos.distance_to(p.pos) <= B.POP_RANGE_M:
+	for n in among:
+		if (n.kind == B.Kind.SPLIT8 or n.kind == B.Kind.SPLIT16) and n.pos.distance_to(p.pos) <= B.POP_RANGE_M:
 			out.append(n.id)
 	for eid in adjacency[pop]:
 		var o := other_end(edges[eid], pop)
@@ -317,11 +321,15 @@ func recompute() -> void:
 	for n in nodes.values():
 		if n.kind == B.Kind.HUB:
 			_heap_push(heap, [0.0, n.id, 0, false])
+	version += 1
 	var boosted := {}
+	boosting = {}
+	var mufas: Array = nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == B.Kind.SPLIT8 or n.kind == B.Kind.SPLIT16)
 	for n in nodes.values():
 		if n.kind == B.Kind.POP:
-			for id in boosted_by(n.id):
+			for id in boosted_by(n.id, mufas):
 				boosted[id] = true
+				boosting[n.id] = true
 	var done := {}
 	while not heap.is_empty():
 		var item: Array = _heap_pop(heap)
@@ -346,7 +354,14 @@ func recompute() -> void:
 			var o := other_end(e, id)
 			if done.has(o) or not is_passable(e):
 				continue
-			_heap_push(heap, [_out_loss(n, nodes[o].kind == B.Kind.CLIENT) + edge_loss_db(e.length) + e.splice_db, o, eid, n.rerouted or e.activated])
+			var home: bool = nodes[o].kind == B.Kind.CLIENT
+			# Prawie wszystkie wezly to domy z jednym kablem. Maja tylko jedna droge, wiec omijaja kolejke.
+			if home and adjacency[o].size() == 1:
+				done[o] = true
+				_light_leaf(n, nodes[o], e)
+				_order.append(o)
+				continue
+			_heap_push(heap, [_out_loss(n, home) + edge_loss_db(e.length) + e.splice_db, o, eid, n.rerouted or e.activated])
 	for e in edges.values():
 		e.load = 0.0
 	for i in range(_order.size() - 1, -1, -1):
@@ -365,6 +380,55 @@ func recompute() -> void:
 			up.clients += n.clients
 	for e in edges.values():
 		e.signal = _edge_signal(e)
+	topology_changed.emit()
+
+
+func _light_leaf(from: Dictionary, n: Dictionary, e: Dictionary) -> void:
+	n.loss = _out_loss(from, true) + edge_loss_db(e.length) + e.splice_db
+	n.feed = e.id
+	n.rerouted = from.rerouted or e.activated
+	n.margin = budget_db() - n.loss
+	n.online = n.margin >= 0.0 and not n.down
+
+
+## Gotowe przylacze nowego domu. Reszta sieci sie nie zmienia, wiec wystarczy dolozyc ten jeden wezel.
+func attach_home(id: int) -> bool:
+	var n: Dictionary = nodes[id]
+	if n.kind != B.Kind.CLIENT or n.feed != 0 or adjacency[id].size() != 1:
+		return false
+	var e: Dictionary = edges[adjacency[id][0]]
+	var from: Dictionary = nodes[other_end(e, id)]
+	if not is_passable(e) or not from.online:
+		return false
+	_light_leaf(from, n, e)
+	_order.append(id)
+	e.flow = 1 if e.a == from.id else -1
+	update_home(id)
+	e.signal = _edge_signal(e)
+	changed()
+	return true
+
+
+## Zmiana ruchu jednego klienta (pakiet, telewizja, nowe mieszkanie): dolicza roznice w gore, az do centrali.
+func update_home(id: int) -> void:
+	var n: Dictionary = nodes[id]
+	if not n.online:
+		return
+	var more: float = float(demand.get(id, 0.0)) / 1000.0 * usage * float(boost.get(id, 1.0)) - n.load
+	var heads: int = n.weight - n.clients
+	for i in 100:
+		n.load += more
+		n.clients += heads
+		if n.feed == 0:
+			return
+		var e: Dictionary = edges[n.feed]
+		e.load += more
+		n = nodes[other_end(e, n.id)]
+
+
+## Uklad sie zmienil, ale sygnal w gotowej sieci nie (np. dopiero zaczyna sie budowa kabla).
+func changed() -> void:
+	version += 1
 	topology_changed.emit()
 
 
@@ -441,18 +505,21 @@ func total_length_km() -> float:
 func best_backup_for_outage() -> Dictionary:
 	var before := online_clients()
 	var best := {"edge": 0, "gain": 0}
+	var tried := false
 	for e in edges.values():
 		if not e.standby or e.activated or e.state != EdgeState.OK:
 			continue
 		if nodes[e.a].online == nodes[e.b].online:
 			continue
 		e.activated = true
+		tried = true
 		_silent_recompute()
 		var gain := online_clients() - before
 		e.activated = false
 		if gain > best.gain:
 			best = {"edge": e.id, "gain": gain}
-	_silent_recompute()
+	if tried:
+		_silent_recompute()
 	return best
 
 

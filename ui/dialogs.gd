@@ -1877,7 +1877,17 @@ func training() -> void:
 	_open("training", "Trening Autopilota", "tree", true, 860, true)
 	if not game.training():
 		_body.add_child(S.wrap("Komputer rozegra wiele gier naraz, bez grafiki. W każdej zmienia kilka ustawień i zostawia te, z którymi firma jest po %d miesiącach warta najwięcej. Im dłużej trwa, tym lepszy wynik, możesz zostawić na noc." % game.Learner.JUDGE_MONTH, 20, S.TEXT))
-		_body.add_child(S.wrap("Wartość firmy to gotówka, kupione obszary i roczny zysk. Pracuje procesor, gier naraz: %d. Wyłącz usypianie komputera i nie zamykaj gry." % game.Trainer.cores(), 19))
+		_body.add_child(S.wrap("Wartość firmy to gotówka, kupione obszary i roczny zysk. Pracuje procesor. Wyłącz usypianie komputera i nie zamykaj gry.", 19))
+		var many: int = game.train_many()
+		var less := S.button("−", func() -> void:
+			game.set_option("train_many", maxi(1, many - 1))
+			training(), 50)
+		var more := S.button("+", func() -> void:
+			game.set_option("train_many", mini(game.Trainer.most(), many + 1))
+			training(), 50)
+		for b in [less, more]:
+			b.custom_minimum_size.x = 70
+		_body.add_child(S.row([S.label("Gier naraz: %d (najwięcej %d)" % [many, game.Trainer.most()], 21, S.TEXT, S.F_SEMI), S.spacer(), less, more], 8))
 	var modes: Array = [game.trainer.mode] if game.training() else [B.Mode.CALM, B.Mode.HARD]
 	for m in modes:
 		var d: Dictionary = game.learner.mode_data(m)

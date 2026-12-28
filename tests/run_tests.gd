@@ -72,6 +72,7 @@ func _init() -> void:
 	test_requests()
 	test_modes()
 	test_save()
+	test_quick_graph()
 	test_learner()
 	test_autopilot()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
@@ -1017,6 +1018,41 @@ func test_block_prices() -> void:
 			cab += 1
 		var months: float = cost / (flats * B.FLAT_PRICE[1] - cab * B.CABINET_UPKEEP)
 		ok(months > 12.0 and months < 26.0, "blok %d mieszkań: %d zł, zwrot po %.1f mies." % [flats, cost, months])
+
+
+## Szybkie doliczanie jednego domu musi dac to samo co pelne przeliczenie sieci.
+func test_quick_graph() -> void:
+	const Autopilot := preload("res://core/autopilot.gd")
+	var s := new_sim(B.Mode.HARD)
+	s.jobs.path_finder = planner.crew_path
+	s.money = 400000.0
+	var p := Autopilot.new(s, planner)
+	p.rng.seed = 8
+	var worst := 0.0
+	var wrong := 0
+	for i in 5000:
+		s.tick(0.5)
+		p.tick(0.5)
+		if i % 250 == 249:
+			var before := {}
+			for n in s.graph.nodes.values():
+				before[n.id] = [n.online, n.loss, n.margin, n.feed, n.load, n.rerouted, n.clients]
+			var lit := {}
+			for e in s.graph.edges.values():
+				lit[e.id] = [e.signal, e.flow]
+			s.graph.recompute()
+			for n in s.graph.nodes.values():
+				var b: Array = before[n.id]
+				worst = maxf(worst, absf(b[1] - n.loss) + absf(b[2] - n.margin) + absf(b[4] - n.load))
+				wrong += int(b[0] != n.online or b[3] != n.feed or b[5] != n.rerouted or b[6] != n.clients)
+			for e in s.graph.edges.values():
+				wrong += int(lit[e.id][0] != e.signal or lit[e.id][1] != e.flow)
+	var split: Dictionary = s.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == B.Kind.SPLIT8 and n.online)[-1]
+	s.level = 9
+	s.money = 400000.0
+	s.place_node(B.Kind.POP, split.pos + Vector2(20, 0), split.region)
+	ok(is_equal_approx(split.margin, s.graph.budget_db() - B.CONNECTOR_DB), "POP od razu wzmacnia mufę obok")
+	ok(wrong == 0 and worst < 0.001, "szybkie doliczanie = pełne przeliczenie (klienci %d, różnic %d, %.6f)" % [s.client_units, wrong, worst])
 
 
 func test_learner() -> void:

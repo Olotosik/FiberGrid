@@ -40,7 +40,13 @@ var _plan: Dictionary = {}
 var _ban: Dictionary = {}
 var _cover: Dictionary = {}
 var _old := true
+var _cover_at := -1e9
 var _wanted: Dictionary = {}
+var _fed: Array = []
+## Gra na ekranie: mysli po kawalku. W treningu liczy sie tylko czas calosci.
+var smooth := false
+var _left: Array = []
+var _sources_at := -1
 var _next: Dictionary = {}
 var _uncovered: Array = []
 ## Rozbudowa, na ktora brakuje pieniedzy: wtedy odklada na nia zamiast wydawac na wieksze rzeczy.
@@ -68,9 +74,20 @@ func tick(dt: float) -> void:
 				if clean_run and not entry.is_empty():
 					scored.emit(Learner.score(sim))
 		_month = sim.month()
-	if not on or sim.over or _t < THINK_S:
+	if not on or sim.over:
+		_left = []
+		return
+	if not _left.is_empty():
+		_think_on()
+		return
+	if _t < THINK_S:
 		return
 	_t = 0.0
+	if smooth:
+		_check_load()
+		_left = _steps()
+		_think_on()
+		return
 	think()
 
 
@@ -98,9 +115,23 @@ func results_text() -> String:
 	return out
 
 
+func _steps() -> Array:
+	return [_first_hub, _disaster, _incidents, _continue_plan, _flats, _contracts, _orders, _connect, _skills, _upgrades, _crews, _shop, _expand, _new_hub, _new_region, _campaign, _care, _rival]
+
+
+## Na ekranie jedna mysl rozklada sie na kilka klatek, zeby obraz sie nie zacinal.
+func _think_on() -> void:
+	var from := Time.get_ticks_usec()
+	while not _left.is_empty():
+		if (_left.pop_front() as Callable).call():
+			_left = []
+		if Time.get_ticks_usec() - from > 3000:
+			return
+
+
 func think() -> bool:
 	_check_load()
-	for step in [_first_hub, _disaster, _incidents, _continue_plan, _flats, _contracts, _orders, _connect, _skills, _upgrades, _crews, _shop, _expand, _new_hub, _new_region, _campaign, _care, _rival]:
+	for step in _steps():
 		if step.call():
 			return true
 	return false
@@ -141,12 +172,21 @@ func _block(key: Variant, time := 200.0) -> void:
 
 
 func _sources() -> Array:
+	if _sources_at != sim.graph.version:
+		_sources_at = sim.graph.version
+		_fed = _find_sources()
+	return _fed
+
+
+func _find_sources() -> Array:
 	return sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT and n.online and sim.graph.ports_free(n.id) > 0)
 
 
 func _refresh() -> void:
-	if not _old and not _due("cover", 60.0):
+	# Zasieg zmienia sie powoli, a liczy dlugo.
+	if not _cover.is_empty() and sim.time_s < _cover_at + (15.0 if _old else 60.0):
 		return
+	_cover_at = sim.time_s
 	_old = false
 	_cover = Coverage.compute(sim)
 	_uncovered = _cover.state.keys().filter(func(id: int) -> bool: return _cover.state[id] == 0 and not sim.pending.has(id) and not sim.rival.homes.has(id))
@@ -373,7 +413,7 @@ func _incidents() -> bool:
 			var cost: int = sim.upgrade_cost(i.node)
 			if cost > 0 and not sim.growing.has(i.node) and _free_money() > cost and _upgrade(i.node, "Węzeł nie nadąża z ruchem, klienci narzekają."):
 				return true
-		var opt: Dictionary = sim.incidents.reroute_option(id)
+		var opt: Dictionary = sim.incidents.reroute_option(id) if _due("reroute%d" % id, 12.0) else {"edge": 0, "gain": 0}
 		if opt.edge != 0 and opt.gain >= 3 and sim.money > B.REROUTE_COST + 1500 and sim.incidents.reroute(id):
 			return _say("reroute", "Przełączam ruch na linię zapasową", "Klienci (%d) nie muszą czekać na ekipę." % opt.gain, i.pos, "cable")
 		# Przeciazenia nie da sie naprawic serwisem, gdy brakuje mocy. Lepiej odlozyc na rozbudowe.
@@ -653,19 +693,35 @@ func _expand() -> bool:
 	var ready: int = _cover.count[2]
 	var target := int(tune.ready + minf(sim.client_units * tune.ready_grow, 200.0))
 	var spare: float = _free_money() - _saving
-	if ready >= target and (_wanted.is_empty() or spare < 9000.0) or spare < 1800.0:
+	# Swiezo kupiony obszar, w ktorym prawie nikt nie ma jeszcze dokad sie podlaczyc.
+	var poor := -1
+	for r in sim.unlocked:
+		if int(sim.region_units.get(r, 0)) < 40 and _cover.regions.get(r, [0, 0, 0])[2] < 25:
+			poor = r
+	if poor < 0 and ready >= target and (_wanted.is_empty() or spare < 9000.0) or spare < 1800.0:
 		goal = "Czekam na zgłoszenia, w zasięgu mam %d wolnych domów" % ready if spare >= 1800.0 else goal if _saving > 0.0 else "Zbieram pieniądze na kolejną mufę"
 		return false
 	var fed: Array = _sources()
 	if fed.is_empty() or _uncovered.is_empty():
 		return false
 	var tries: Array = _wanted.keys()
-	for i in mini(70, _uncovered.size()):
-		tries.append(_uncovered[rng.randi() % _uncovered.size()])
+	var pool: Array = _uncovered
+	if poor >= 0:
+		pool = _uncovered.filter(func(id: int) -> bool: return sim.world.clients[id].region == poor)
+		if pool.is_empty():
+			pool = _uncovered
+	for i in mini(70, pool.size()):
+		tries.append(pool[rng.randi() % pool.size()])
 	var found: Array = []
 	var seen := {}
+	var fresh := 0
 	for id in tries:
 		var c: Dictionary = sim.world.clients[id]
+		# Wczytanie nowego kawalka mapy trwa kilkadziesiat ms, wiec najwyzej jeden na raz.
+		if not sim.world.is_known(c.pos, 75.0):
+			fresh += 1
+			if fresh > 1:
+				continue
 		var pole: Dictionary = sim.world.nearest_pole(c.pos, 75.0)
 		if pole.is_empty() or seen.has(pole.pos) or _banned(pole.pos):
 			continue
@@ -728,6 +784,7 @@ func _pop(fed: Array) -> bool:
 		return false
 	var best := {}
 	var top := 14
+	var devices: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT)
 	for i in 30:
 		var id: int = _uncovered[rng.randi() % _uncovered.size()]
 		var c: Dictionary = sim.world.clients[id]
@@ -744,7 +801,7 @@ func _pop(fed: Array) -> bool:
 		var side: Vector2 = (c.pos - road.point).normalized()
 		for k in [6.0, -6.0, 11.0, -11.0]:
 			var pos: Vector2 = road.point + side * k
-			if not sim.world.clients_near(pos, 9.0).is_empty() or sim.graph.nodes.values().any(func(n: Dictionary) -> bool: return n.pos.distance_to(pos) < 15.0):
+			if not sim.world.clients_near(pos, 9.0).is_empty() or devices.any(func(n: Dictionary) -> bool: return n.pos.distance_to(pos) < 15.0):
 				continue
 			for n in fed:
 				var d: float = n.pos.distance_to(pos)

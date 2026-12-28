@@ -110,6 +110,7 @@ var _acc := 0.0
 var _request_t := 3.0
 var _slice := 0
 var _flat_t := 6.0
+var _economy_wait := 0.0
 var _dirty := true
 var _season := 0
 
@@ -173,7 +174,10 @@ func _step(dt: float) -> void:
 	_tick_growing()
 	_tick_requests(dt)
 	_tick_satisfaction(dt)
-	if _dirty:
+	# Przy duzej sieci przeliczenie trwa, a kilka zlotych roznicy przez 2 s nikomu nie zaszkodzi.
+	_economy_wait -= dt
+	if _dirty and (subscribers.size() < 300 or _economy_wait <= 0.0):
+		_economy_wait = clampf(subscribers.size() / 250.0, 1.5, 6.0)
 		refresh_economy()
 	var net := (income_month - upkeep_month) * dt / B.MONTH_S
 	money += net
@@ -548,7 +552,7 @@ func _sync_block(s: Dictionary) -> void:
 		mbps += plan_demand_mbps(i, s.flats[i])
 	graph.demand[s.node] = mbps + Services.demand_mbps(s)
 	graph.nodes[s.node].weight = s.units
-	graph.recompute()
+	graph.update_home(s.node)
 
 
 ## Przelicza ruch klienta po zmianie jego uslug.
@@ -557,7 +561,7 @@ func sync_demand(s: Dictionary) -> void:
 		_sync_block(s)
 	elif not s.has("big"):
 		graph.demand[s.node] = plan_demand_mbps(s.plan, s.units) + Services.demand_mbps(s)
-		graph.recompute()
+		graph.update_home(s.node)
 
 
 ## Zwykle zgloszenia. Nowe budowy maja wlasne tempo i nie blokuja innych klientow.
@@ -723,7 +727,11 @@ func place_node(kind: int, pos: Vector2, region: int, site := {}) -> int:
 		jobs.base_pos = pos
 		for c in jobs.crews:
 			c.pos = pos
-	graph.recompute()
+	# POP wzmacnia mufy obok od razu, bez kabla.
+	if kind in [B.Kind.HUB, B.Kind.POP]:
+		graph.recompute()
+	else:
+		graph.changed()
 	add_xp(5)
 	node_added.emit(id)
 	return id
@@ -898,7 +906,7 @@ func build_edge(x: int, y: int, route: Dictionary) -> int:
 		"standby": plan.standby, "poles": route.poles, "own_poles": route.own_poles,
 	})
 	jobs.add_job("aerial" if route.medium == B.Medium.AERIAL else "ground", "edge", id, path[0], build_time(route), path, not route.drop)
-	graph.recompute()
+	graph.changed()
 	edge_added.emit(id)
 	return id
 
@@ -965,7 +973,8 @@ func _on_job_finished(job: Dictionary) -> void:
 		add_xp(4)
 		if e.standby:
 			message.emit("Linia zapasowa gotowa. Użyjesz jej przy awarii.", "good")
-	graph.recompute()
+	if not graph.attach_home(n.id):
+		graph.recompute()
 
 
 func _activate_client(n: Dictionary) -> void:

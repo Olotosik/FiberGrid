@@ -37,7 +37,7 @@ const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 var _cover: Dictionary = {}
 var _cover_old := true
 
-var config := {"fps": 60, "sound_vol": 0.8, "music_vol": 0.5, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true, "pilot_try": true}
+var config := {"fps": 60, "sound_vol": 0.8, "music_vol": 0.5, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true, "pilot_try": true, "train_many": 0}
 var sim := Simulation.new()
 var save := SaveSystem.new()
 var diary := Diary.new()
@@ -217,6 +217,7 @@ static func on_computer() -> bool:
 func begin_pilot(mode: int) -> void:
 	save.path = PILOT_SAVE
 	pilot = Autopilot.new(sim, planner)
+	pilot.smooth = true
 	if mode < 0 and FileAccess.file_exists(PILOT_LOG):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(PILOT_LOG))
 		if d is Dictionary:
@@ -258,12 +259,16 @@ func start_training(mode: int) -> bool:
 	if trainer == null:
 		trainer = Trainer.new()
 		add_child(trainer)
-	return trainer.start(learner, mode, Trainer.cores())
+	return trainer.start(learner, mode, train_many())
 
 
 ## Program sprzed wersji z nauka ma stary boot.gd, ktory nie umie uruchomic treningu (patrz boot.gd).
 func can_train() -> bool:
 	return get_tree().root.has_meta("trening")
+
+
+func train_many() -> int:
+	return clampi(config.train_many, 1, Trainer.most()) if config.train_many > 0 else Trainer.cores()
 
 
 func training() -> bool:

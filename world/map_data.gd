@@ -258,6 +258,15 @@ func region_at(pos: Vector2) -> int:
 
 
 ## Dzialki kafla: Array slownikow {id, public, points, rect}.
+## Czy kafle wokol punktu sa juz wczytane.
+func is_known(pos: Vector2, reach: float) -> bool:
+	for x in [-reach, reach]:
+		for y in [-reach, reach]:
+			if not _parcel_cache.has(Vector2i(((pos + Vector2(x, y)) / chunk_m).floor())):
+				return false
+	return true
+
+
 func parcels_in_chunk(c: Vector2i) -> Array:
 	if not _parcel_cache.has(c):
 		var d = null

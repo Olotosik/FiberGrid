@@ -283,8 +283,8 @@ func _initialize() -> void:
 			g.sim.subscribers[blok].wait.append(0)
 		g.sim.flats_changed.emit(blok)
 		await wait(8)
-		await press("Podłącz 120")
-		await press("Podłącz 120")
+		await press("Podłącz %d" % B.FLAT_COST)
+		await press("Podłącz %d" % B.FLAT_COST)
 		ok(g.sim.subscribers[blok].units >= 2, "mieszkania podłączone")
 		await wait(20)
 		await shot("21_blok")
@@ -482,6 +482,7 @@ func _initialize() -> void:
 	# Drzemka.
 	g.dialogs.close()
 	g.set_option("fps", 60)
+	g.nap.configure(true, 60)
 	g.nap.idle = g.nap.SLOW_S
 	await wait(3)
 	ok(Engine.max_fps == 30 and not g.nap.asleep, "po 3 minutach 30 kl./s")
@@ -1265,7 +1266,7 @@ func pilot_things() -> void:
 	await shot("t1_trening")
 	await press("Trenuj spokojny")
 	g.trainer.months = 6
-	for w in g.trainer.workers:
+	for w in g.trainer.workers.keys():
 		g.trainer._give(w)
 	for i in 600:
 		OS.delay_msec(50)

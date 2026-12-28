@@ -1,5 +1,15 @@
 [
   {
+    "id": 30,
+    "date": "28 grudnia 2026",
+    "title": "Płynniejsza gra przy dużej sieci",
+    "items": [
+      "Przy setkach klientów gra działa wyraźnie płynniej, na telefonie i na komputerze.",
+      "Komputer: w treningu Autopilota sam wybierasz, ile gier ma iść naraz.",
+      "Komputer: Autopilot szybciej buduje w nowo kupionych obszarach."
+    ]
+  },
+  {
     "id": 29,
     "date": "27 grudnia 2026",
     "title": "Autopilot uczy się z gier",

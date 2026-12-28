@@ -22,6 +22,9 @@ var picked_cable := 0
 var net: Node2D
 ## Wolne dzialki pod HUB, widoczne przy wybranym narzedziu.
 var plots: Array = []
+## Urzadzenia od najwazniejszych, odswiezane razem z siecia (graph.version).
+var _devices: Array = []
+var _listed := -1
 ## Wezly wyroznione razem z kablami; pusty slownik: bez wyroznienia.
 var focus_nodes := {}
 var focus_on := false
@@ -206,9 +209,14 @@ func _draw_clients(screen: Rect2) -> void:
 
 
 func _draw_devices(screen: Rect2) -> void:
-	var list: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT)
-	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.kind < b.kind)
-	for n in list:
+	if _listed != sim.graph.version:
+		_listed = sim.graph.version
+		_devices = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind != B.Kind.CLIENT)
+		_devices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.kind < b.kind)
+	var wide := screen.grow(400.0)
+	for n in _devices:
+		if not wide.has_point(to_screen(n.pos)):
+			continue
 		var tall: float = {B.Kind.HUB: net.hub_height(n) if net != null else 25.0, B.Kind.POP: 19.0}.get(n.kind, 14.0)
 		var p := to_screen(n.pos, tall)
 		if not screen.has_point(p):
@@ -221,7 +229,7 @@ func _draw_devices(screen: Rect2) -> void:
 		var used: int = sim.graph.ports_used(n.id)
 		var label: String = n.name if big else "%s   %d/%d" % [n.name, used, total]
 		var border := S.LINE
-		var boosts: bool = n.kind == B.Kind.POP and not n.down and not sim.graph.boosted_by(n.id).is_empty()
+		var boosts: bool = n.kind == B.Kind.POP and not n.down and sim.graph.boosting.has(n.id)
 		if not n.online and not boosts:
 			border = S.RED
 		elif picked == n.id:

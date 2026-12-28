@@ -21,8 +21,13 @@ var _acc := 0.0
 var _serial := 0
 
 
+static func most() -> int:
+	return clampi(OS.get_processor_count(), 1, 32)
+
+
+## Dwa watki zostaja dla systemu i okna gry.
 static func cores() -> int:
-	return clampi(OS.get_processor_count() / 2, 1, 8)
+	return maxi(1, most() - 2)
 
 
 func start(learner_: RefCounted, mode_: int, many: int) -> bool:

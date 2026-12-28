@@ -49,6 +49,9 @@ var ghost := {}
 var pole_marks: Array = []
 ## Wolne dzialki pod HUB (map_data.hub_sites) przy wybranym narzedziu.
 var plots: Array = []
+## Miejsce -> czy to dzialka pod siedzibe. Przegladanie calej listy w kazdej klatce kosztowalo kilkadziesiat ms.
+var _plot_known: Dictionary = {}
+var _stale := false
 var snow := false:
 	set(v):
 		if v != snow:
@@ -89,7 +92,8 @@ func setup(simulation: RefCounted, map_data: RefCounted) -> void:
 	_actors.draw.connect(_draw_actors)
 	_actors.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	Sprites.load_work()
-	sim.graph.topology_changed.connect(refresh)
+	# Kilka zmian w jednej klatce odswieza widok raz.
+	sim.graph.topology_changed.connect(func() -> void: _stale = true)
 	sim.edge_added.connect(func(_id: int) -> void: refresh())
 	sim.edge_removed.connect(_drop_edge)
 	sim.poles_changed.connect(_refresh_masts)
@@ -135,6 +139,7 @@ func _drop_edge(id: int) -> void:
 
 
 func refresh() -> void:
+	_stale = false
 	for id in _edges.keys():
 		if not sim.graph.edges.has(id):
 			_drop_edge(id)
@@ -409,6 +414,8 @@ func _fiber_arrays(p: PackedVector2Array, spans := PackedInt32Array(), lanes := 
 
 
 func _process(delta: float) -> void:
+	if _stale and sim != null:
+		refresh()
 	_time += delta
 	_work_t += delta * minf(speed, 2.0)
 	_delta = delta
@@ -432,7 +439,7 @@ func set_focus(f: Dictionary) -> void:
 
 
 func signal_color(n: Dictionary) -> Color:
-	if n.kind == B.Kind.POP and not n.down and not sim.graph.boosted_by(n.id).is_empty():
+	if n.kind == B.Kind.POP and not n.down and sim.graph.boosting.has(n.id):
 		return TINT.ok
 	if not n.online:
 		return TINT.bad
@@ -453,6 +460,12 @@ func _hub_sprite(n: Dictionary) -> String:
 
 ## Stara gra mogla miec HUB przy drodze, gdzie duza siedziba by sie nie zmiescila.
 func _on_plot(pos: Vector2) -> bool:
+	if not _plot_known.has(pos):
+		_plot_known[pos] = _find_plot(pos)
+	return _plot_known[pos]
+
+
+func _find_plot(pos: Vector2) -> bool:
 	return map != null and Sprites.near.has("hub10") and not map.hub_site_near(pos, 1.0, range(map.regions.size())).is_empty()
 
 
