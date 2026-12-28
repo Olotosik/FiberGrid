@@ -166,6 +166,11 @@ func _initialize() -> void:
 		print("UI: %d błędów" % fails)
 		quit(1 if fails > 0 else 0)
 		return
+	if a.size() > 1 and a[1] == "blok":
+		await block_things()
+		print("UI: %d błędów" % fails)
+		quit(1 if fails > 0 else 0)
+		return
 	if a.size() > 1 and a[1] == "nowe":
 		await new_things()
 		print("UI: %d błędów" % fails)
@@ -283,8 +288,11 @@ func _initialize() -> void:
 			g.sim.subscribers[blok].wait.append(0)
 		g.sim.flats_changed.emit(blok)
 		await wait(8)
-		await press("Podłącz %d" % B.FLAT_COST)
-		await press("Podłącz %d" % B.FLAT_COST)
+		await press("Podłącz ")
+		for t in 60:
+			if g.sim.subscribers[blok].units >= 2:
+				break
+			await sim_run(5)
 		ok(g.sim.subscribers[blok].units >= 2, "mieszkania podłączone")
 		await wait(20)
 		await shot("21_blok")
@@ -382,7 +390,7 @@ func _initialize() -> void:
 		await wait(5)
 		await shot("12_przekierowanie")
 		ok(g.sim.graph.edges.values().any(func(e: Dictionary) -> bool: return e.signal == "reroute"), "bursztynowa trasa")
-	await press("Wyślij ekipę")
+	await press("Podłącz ")
 	await sim_run(9)
 	await wait(45)
 	await shot("13_ekipa")
@@ -1313,3 +1321,44 @@ func pilot_things() -> void:
 	await wait(5)
 	await press("Oddaj grę")
 	ok(g.pilot.on, "gra oddana")
+
+
+## Montaz w bloku: ekipa dojezdza, pracuje i dopiero wtedy mieszkania maja internet.
+func block_things() -> void:
+	g.sim.money = 90000.0
+	g.sim.level = 5
+	var id: int = g.map.clients.keys().filter(func(i: int) -> bool: return g.map.clients[i].kind == 1 and g.map.clients[i].region == 0)[0]
+	var c: Dictionary = g.map.clients[id]
+	var hub: int = g.sim.place_node(0, g._road_spot(0, c.pos + Vector2(120, 80)).pos, 0)
+	var n: int = g.sim.graph.add_node(B.Kind.CLIENT, c.pos, {"ref": id, "region": 0})
+	g.sim.graph.edges[g.sim.graph.add_edge(hub, n, 0, PackedVector2Array([g.sim.graph.nodes[hub].pos, c.pos]))].state = 1
+	g.sim.graph.recompute()
+	g.sim.pending[id] = {"plan": 0, "free": false}
+	g.sim._activate_client(g.sim.graph.nodes[n])
+	g.sim.subscribers[id].wait = [0, 1, 2]
+	g.fly_to(c.pos, 4.0)
+	await settle()
+	g.dialogs.client(id)
+	await wait(8)
+	await shot("blok1")
+	await press("Podłącz ")
+	await wait(8)
+	var s: Dictionary = g.sim.subscribers[id]
+	ok(s.units == 0 and g.sim.flats_going(s) == 3, "trzy mieszkania czekają na ekipę")
+	await press("Szafa ")
+	await wait(8)
+	await shot("blok2")
+	g.dialogs.close()
+	var seen := false
+	for t in 60:
+		await sim_run(2)
+		if not seen and g.sim.jobs.crews.any(func(x: Dictionary) -> bool: return x.state == "work" and x.job.kind == "flats"):
+			seen = true
+			await wait(4)
+			await shot("blok3")
+		if s.units == 3 and s.cab == 2:
+			break
+	ok(seen and s.units == 3 and s.cab == 2, "ekipa podłączyła 3 mieszkania i większą szafę")
+	g.dialogs.client(id)
+	await wait(8)
+	await shot("blok4")

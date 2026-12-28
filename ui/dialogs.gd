@@ -548,14 +548,17 @@ func block(id: int) -> void:
 	_open("block", "Blok, działka " + str(c.parcel).get_slice(".", 2), "block")
 	_line("Mieszkania", "%d z %d" % [s.units, s.total])
 	_line("Porty szafy", "%d z %d" % [s.units, sim.cabinet_ports(s)])
+	if sim.flats_going(s) > 0:
+		_line("Montaż w toku", "%d %s" % [sim.flats_going(s), S.plural(sim.flats_going(s), "mieszkanie", "mieszkania", "mieszkań")], S.CYAN)
 	_service_lines(s)
 	_line("Płacą razem", B.money_text(sim.price_of(s)) + " / mies.", S.GREEN)
 	var sat := _line("Zadowolenie", "")
 	var sig := _line("Sygnał w piwnicy", "")
-	var seen: int = s.units * 100 + s.wait.size() * 10 + s.cab
+	var print_of := func(x: Dictionary) -> String: return str([x.units, x.wait.size(), x.cab, sim.flats_going(x), sim.jobs.find("szafa", id).is_empty()])
+	var seen: String = print_of.call(s)
 	_live = func() -> void:
 		var now: Dictionary = sim.subscribers[id]
-		if now.units * 100 + now.wait.size() * 10 + now.cab != seen:
+		if print_of.call(now) != seen:
 			block(id)
 			return
 		var n: Dictionary = sim.graph.nodes[now.node]
@@ -568,26 +571,31 @@ func block(id: int) -> void:
 		_body.add_child(S.wrap("Wszystkie mieszkania mają już internet.", 20, S.GREEN))
 	elif s.wait.is_empty():
 		_body.add_child(S.wrap("Na razie nikt. Kolejni mieszkańcy zgłoszą się wkrótce.", 20))
-	var full: bool = s.units >= sim.cabinet_ports(s)
-	for i in s.wait.size():
-		var p: Dictionary = B.PLANS[s.wait[i]]
-		var v := S.label("Mieszkanie: %s, %d zł" % [p.name, B.FLAT_PRICE[s.wait[i]]], 21, S.TEXT, S.F_SEMI)
-		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var items: Array = [v]
-		if i == 0:
-			items.append(_primary("Podłącz %s" % B.money_text(B.FLAT_COST), func() -> void:
-				if sim.connect_flat(id):
-					game.play("connect")
-				block(id), not full and sim.money >= B.FLAT_COST))
-		_body.add_child(S.row(items))
-	var foot: Array = [S.button("Druga linia", func() -> void: game.start_cable_from(s.node), 68)]
+	var free: int = sim.cabinet_ports(s) - s.units - sim.flats_going(s)
+	if not s.wait.is_empty():
+		_body.add_child(S.wrap(", ".join(s.wait.map(func(p: int) -> String: return "%s za %d zł" % [B.PLANS[p].name, B.FLAT_PRICE[p]])), 20))
+	var foot: Array = []
 	var cost: int = sim.cabinet_upgrade_cost(s)
-	if cost > 0:
-		_body.add_child(S.wrap("Rozbudowa szafy: %d portów." % B.CABINET_PORTS[s.cab], 20, S.AMBER if full else S.MUTED))
-		foot.append(_primary("Rozbuduj szafę %s" % B.money_text(cost), func() -> void:
+	if not sim.jobs.find("szafa", id).is_empty():
+		_body.add_child(S.wrap("Ekipa serwisowa ma zlecenie na większą szafę: %d portów." % B.CABINET_PORTS[mini(s.cab, B.CABINET_PORTS.size() - 1)], 20, S.CYAN))
+	elif cost > 0:
+		_body.add_child(S.wrap("Brakuje portów, rozbuduj szafę do %d." % B.CABINET_PORTS[s.cab] if free <= 0 else "Większa szafa: %d portów." % B.CABINET_PORTS[s.cab], 20, S.AMBER if free <= 0 else S.MUTED))
+		var up := func() -> void:
 			if sim.upgrade_cabinet(id):
 				game.play("level")
-			block(id), sim.money >= cost))
+			block(id)
+		foot.append(_primary("Szafa %s" % B.money_text(cost), up, sim.money >= cost) if free <= 0 else S.button("Szafa %s" % B.money_text(cost), up, 68))
+		foot[0].disabled = sim.money < cost
+	if not s.wait.is_empty() and free > 0:
+		var n: int = mini(mini(s.wait.size(), free), int(maxf(sim.money, 0.0) / B.FLAT_COST))
+		foot.append(_primary("Podłącz %d: %s" % [maxi(n, 1), B.money_text(maxi(n, 1) * B.FLAT_COST)], func() -> void:
+			for k in n:
+				sim.connect_flat(id)
+			game.play("connect")
+			block(id), n > 0))
+	_body.add_child(S.button("Druga linia", func() -> void: game.start_cable_from(s.node), 58))
+	if foot.is_empty():
+		foot.append(S.button("Zamknij", close, 64))
 	_footer(foot)
 
 

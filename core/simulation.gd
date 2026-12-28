@@ -515,8 +515,8 @@ func _tick_flats(dt: float) -> void:
 		return
 	var blocks: Array = subscribers.keys().filter(func(id: int) -> bool:
 		var s: Dictionary = subscribers[id]
-		return s.has("flats") and graph.nodes[s.node].online and s.wait.size() < B.FLAT_WAITING \
-			and s.units + s.wait.size() < s.total)
+		return s.has("flats") and graph.nodes[s.node].online and s.wait.size() < flats_limit(s) \
+			and s.units + flats_going(s) + s.wait.size() < s.total)
 	_flat_t = B.FLAT_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + blocks.size() * 0.35)
 	if not blocks.is_empty():
 		var id: int = blocks[rng.randi() % blocks.size()]
@@ -528,37 +528,85 @@ func cabinet_ports(s: Dictionary) -> int:
 	return B.CABINET_PORTS[s.cab - 1]
 
 
+## Mieszkania, do ktorych ekipa juz jedzie albo wlasnie je podlacza.
+static func flats_going(s: Dictionary) -> int:
+	return s.get("going", []).reduce(func(a: int, b: Array) -> int: return a + b.size(), 0)
+
+
+## Im wiekszy blok, tym wiecej osob czeka naraz, zeby jeden wyjazd ekipy mial sens.
+static func flats_limit(s: Dictionary) -> int:
+	return clampi(int(s.total) / 10, B.FLAT_WAITING, 8)
+
+
+## Zamawia montaz w mieszkaniu. Dopoki ekipa nie zaczela pracy w tym bloku, kolejne mieszkania dolaczaja do wyjazdu.
 func connect_flat(building: int) -> bool:
 	var s: Dictionary = subscribers[building]
 	if s.wait.is_empty():
 		return false
-	if s.units >= cabinet_ports(s):
+	if s.units + flats_going(s) >= cabinet_ports(s):
 		message.emit("Szafa w piwnicy nie ma wolnych portów. Rozbuduj ją.", "bad")
 		return false
 	if not spend(B.FLAT_COST, "Podłączenie mieszkania"):
 		return false
-	s.flats[s.wait.pop_front()] += 1
-	s.units += 1
-	_sync_block(s)
-	earn(B.ACTIVATION_FEE, "Aktywacja")
-	add_xp(8)
+	if not s.has("going"):
+		s.going = []
+	var plan: int = s.wait.pop_front()
+	var job: Dictionary = jobs.find_waiting("flats", building)
+	if job.is_empty() or s.going.is_empty():
+		s.going.append([plan])
+		jobs.add_job("service", "flats", building, graph.nodes[s.node].pos, B.FLAT_WORK_S)
+	else:
+		s.going.back().append(plan)
+		job.work += B.FLAT_WORK_S
 	flats_changed.emit(building)
 	return true
+
+
+func _flats_done(building: int) -> void:
+	if not subscribers.has(building) or subscribers[building].get("going", []).is_empty():
+		return
+	var s: Dictionary = subscribers[building]
+	var plans: Array = s.going.pop_front()
+	for p in plans:
+		s.flats[p] += 1
+		s.units += 1
+		earn(B.ACTIVATION_FEE, "Aktywacja")
+		add_xp(8)
+	_dirty = true
+	_sync_block(s)
+	message.emit("Montaż w bloku skończony. Podłączone mieszkania: %d." % plans.size(), "good")
+	flats_changed.emit(building)
 
 
 func cabinet_upgrade_cost(s: Dictionary) -> int:
 	return B.CABINET_COST[s.cab] if s.cab < B.CABINET_PORTS.size() and cabinet_ports(s) < s.total else 0
 
 
+## Wieksza szafe tez montuje ekipa serwisowa, jedna naraz.
 func upgrade_cabinet(building: int) -> bool:
 	var s: Dictionary = subscribers[building]
 	var cost := cabinet_upgrade_cost(s)
-	if cost == 0 or not spend(cost, "Rozbudowa szafy"):
+	if cost == 0 or not jobs.find("szafa", building).is_empty() or not spend(cost, "Rozbudowa szafy"):
 		return false
-	s.cab += 1
-	_dirty = true
+	jobs.add_job("service", "szafa", building, graph.nodes[s.node].pos, B.CABINET_WORK_S)
 	flats_changed.emit(building)
 	return true
+
+
+func _cabinet_done(building: int) -> void:
+	if not subscribers.has(building) or not subscribers[building].has("flats"):
+		return
+	var s: Dictionary = subscribers[building]
+	if cabinet_upgrade_cost(s) > 0:
+		s.cab += 1
+	_dirty = true
+	message.emit("Szafa w bloku ma teraz %d portów." % cabinet_ports(s), "good")
+	flats_changed.emit(building)
+
+
+func _cancel_block_jobs(building: int) -> void:
+	jobs.cancel("flats", building)
+	jobs.cancel("szafa", building)
 
 
 func _sync_block(s: Dictionary) -> void:
@@ -681,6 +729,7 @@ func _lose_flat(s: Dictionary) -> void:
 func lose_client(id: int, why := "") -> void:
 	var s: Dictionary = subscribers[id]
 	subscribers.erase(id)
+	_cancel_block_jobs(id)
 	for eid in graph.adjacency[s.node].duplicate():
 		incidents.forget_edge(eid)
 		graph.remove_edge(eid)
@@ -961,6 +1010,12 @@ func _on_job_finished(job: Dictionary) -> void:
 		return
 	if job.kind == "guard":
 		return
+	if job.kind == "flats":
+		_flats_done(job.ref)
+		return
+	if job.kind == "szafa":
+		_cabinet_done(job.ref)
+		return
 	if job.kind == "review":
 		maintenance.done(job.ref, self)
 		return
@@ -1122,6 +1177,7 @@ func _release_client(n: Dictionary) -> void:
 			add_request(n.ref, int(p.plan), bool(p.free))
 	elif subscribers.has(n.ref):
 		subscribers.erase(n.ref)
+		_cancel_block_jobs(n.ref)
 		client_lost.emit(n.ref)
 	graph.remove_node(n.id)
 	requests_changed.emit()
@@ -1327,7 +1383,8 @@ func set_cable_factor(v: float) -> void:
 
 
 func hire_cost(type: String) -> int:
-	return int(B.CREW_HIRE_COST[type] * pow(1.7, jobs.count(type) - 1))
+	var n: int = jobs.count(type) - 1
+	return int(B.CREW_HIRE_COST[type] * pow(B.CREW_RISE, mini(n, B.CREW_STEEP)) * pow(B.CREW_RISE_LATE, maxi(0, n - B.CREW_STEEP)))
 
 
 ## Kandydaci do pracy na ten miesiac.
@@ -1468,6 +1525,8 @@ func from_dict(d: Dictionary) -> void:
 		for k in ["flats", "wait", "tv", "tel"]:
 			if s.has(k):
 				s[k] = (s[k] as Array).map(func(v: Variant) -> int: return int(v))
+		if s.has("going"):
+			s.going = (s.going as Array).map(func(b: Array) -> Array: return b.map(func(v: Variant) -> int: return int(v)))
 	requests = _keys_in(d.requests, ["plan"])
 	pending = _keys_in(d.pending, ["plan"])
 	dispatcher = bool(d.dispatcher)

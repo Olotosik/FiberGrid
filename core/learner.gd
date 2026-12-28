@@ -4,7 +4,7 @@ extends RefCounted
 
 const FILE := "user://autopilot_nauka.json"
 ## Zmienia sie po wiekszych zmianach cen albo zasad: stare wyniki przestaja byc porownywalne.
-const RULES := 2
+const RULES := 3
 const KEEP := 60
 const PROVEN := 3
 ## Wynik liczony po tylu miesiacach, zeby gry dalo sie porownac.

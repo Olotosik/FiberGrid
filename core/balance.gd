@@ -83,6 +83,9 @@ const FLAT_COST := 250
 const FLAT_PRICE := [35, 42, 49, 69]
 const FLAT_EVERY_S := 19.0
 const FLAT_WAITING := 3
+## Montaz przez ekipe serwisowa: jeden wyjazd obejmuje wszystkie zamowione mieszkania w bloku.
+const FLAT_WORK_S := 8.0
+const CABINET_WORK_S := 24.0
 const PEAK_USAGE := 0.09
 const REQUEST_RANGE_M := 420.0
 const REQUEST_EVERY_S := 42.0
@@ -141,6 +144,10 @@ const CREW_DRIVE_MIN_S := 2.0
 const CREW_DRIVE_MAX_S := 38.0
 const JOB_TRAVEL_S := 11.0
 const CREW_MAX := 10
+## Kazda kolejna osoba w ekipie kosztuje wiecej: do CREW_STEEP osob szybko, potem lagodnie.
+const CREW_RISE := 1.7
+const CREW_STEEP := 4
+const CREW_RISE_LATE := 1.25
 
 # --- obsluga klientow i lacze do internetu ---
 ## Czesc przychodu, rosnie z wielkoscia firmy: przy SERVE_HALF klientach polowa najwyzszej stawki.

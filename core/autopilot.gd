@@ -480,17 +480,19 @@ func _flats() -> bool:
 		if not s.has("flats") or s.wait.is_empty():
 			continue
 		var pos: Vector2 = sim.world.clients[id].pos
-		if s.units >= sim.cabinet_ports(s):
+		var busy: int = sim.flats_going(s)
+		if s.units + busy >= sim.cabinet_ports(s):
 			var cost: int = sim.cabinet_upgrade_cost(s)
 			if cost > 0 and _free_money() > cost * 1.3 and sim.upgrade_cabinet(id):
 				return _say("cabinet", "Rozbudowuję szafę w bloku", "Zajęte są wszystkie porty, a czekają następni mieszkańcy. Koszt %s." % B.money_text(cost), pos, "block")
 			continue
-		if _free_money() > B.FLAT_COST:
+		# Jeden wyjazd na kilka mieszkan, chyba ze wiecej juz sie nie zglosi.
+		if _free_money() > B.FLAT_COST and s.wait.size() >= mini(B.FLAT_WAITING, s.total - s.units - busy):
 			var n := 0
-			while n < 3 and not s.wait.is_empty() and s.units < sim.cabinet_ports(s) and _free_money() > B.FLAT_COST and sim.connect_flat(id):
+			while not s.wait.is_empty() and s.units + sim.flats_going(s) < sim.cabinet_ports(s) and _free_money() > B.FLAT_COST and sim.connect_flat(id):
 				n += 1
 			if n > 0:
-				return _say("flat", "Podłączam mieszkania: %d" % n, "W tym bloku mam już %d z %d mieszkań." % [s.units, s.total], pos, "block")
+				return _say("flat", "Wysyłam ekipę do bloku, mieszkania: %d" % n, "W tym bloku mam już %d z %d mieszkań." % [s.units, s.total], pos, "block")
 	return false
 
 
@@ -859,7 +861,7 @@ func _new_hub() -> bool:
 
 
 func _new_region() -> bool:
-	if _saving > 0.0 or not _due("region", 20.0):
+	if not _due("region", 20.0):
 		return false
 	var pick := -1
 	for i in sim.world.regions.size():
@@ -869,8 +871,9 @@ func _new_region() -> bool:
 		return false
 	var r: Dictionary = sim.world.regions[pick]
 	var need: float = r.cost + sim.node_cost(B.Kind.HUB) + tune.region_spare + r.cost * 0.05
-	if _free_money() < need:
-		if _cover.is_empty() or _cover.count[0] < 60:
+	# Odkladanie na pracownika nie moze w nieskonczonosc blokowac nowego obszaru.
+	if _free_money() - _saving < need:
+		if _saving == 0.0 and (_cover.is_empty() or _cover.count[0] < 60):
 			goal = "Odkładam %s na nowy obszar: %s" % [B.money_text(need), r.name]
 		return false
 	if not sim.unlock_region(pick):

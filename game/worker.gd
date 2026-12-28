@@ -7,7 +7,10 @@ const Simulation := preload("res://core/simulation.gd")
 const MapData := preload("res://world/map_data.gd")
 const Planner := preload("res://world/route_planner.gd")
 const Autopilot := preload("res://core/autopilot.gd")
+const Release := preload("res://core/release.gd")
 const STEP := 0.5
+## Na wszelki wypadek proces co tyle gier zaczyna od nowa z pusta pamiecia.
+const GAMES := 30
 
 var _slot := 0
 var _last := 0
@@ -15,6 +18,7 @@ var _sim: RefCounted
 var _pilot: RefCounted
 var _job: Dictionary = {}
 var _month := 0
+var _games := 0
 
 
 func _ready() -> void:
@@ -49,8 +53,12 @@ func _process(_delta: float) -> void:
 		if _sim.over or _sim.month() > int(_job.months):
 			Trainer.put(Trainer.DIR + "wynik_%d.json" % _slot, {"serial": _job.serial, "score": Learner.score(_sim), "finish": _sim.finished_month})
 			_last = int(_job.serial)
+			Release.all([_pilot, _sim])
 			_sim = null
 			_pilot = null
+			_games += 1
+			if _games >= GAMES:
+				get_tree().quit()
 			return
 	if _sim.month() != _month:
 		_month = _sim.month()

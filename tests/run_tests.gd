@@ -1,6 +1,7 @@
 extends SceneTree
 ## Testy logiki na prawdziwej mapie: godot --headless --path . -s tests/run_tests.gd
 
+const Release := preload("res://core/release.gd")
 const B := preload("res://core/balance.gd")
 const Graph := preload("res://core/network_graph.gd")
 const Simulation := preload("res://core/simulation.gd")
@@ -74,6 +75,7 @@ func _init() -> void:
 	test_save()
 	test_quick_graph()
 	test_growing_costs()
+	test_release()
 	test_learner()
 	test_autopilot()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
@@ -399,12 +401,30 @@ func test_block_and_vat() -> void:
 	for k in s.incidents.active.keys():
 		s.incidents.resolve(k)
 	ok(s.subscribers.has(block) and s.subscribers[block].wait.size() >= 2, "mieszkańcy czekają")
-	while s.subscribers[block].units < 8:
+	var idle := func() -> void:
+		for i in 400:
+			for k in s.incidents.active.keys():
+				s.incidents.resolve(k)
+			if s.jobs.find("flats", block).is_empty() and s.jobs.find("szafa", block).is_empty():
+				return
+			s.tick(1.0)
+	while s.subscribers[block].units + s.flats_going(s.subscribers[block]) < 8:
 		s.subscribers[block].wait.append(1)
 		s.connect_flat(block)
+	ok(s.subscribers[block].units == 0 and s.jobs.queue.size() + s.jobs.crews.filter(func(c: Dictionary) -> bool: return not c.job.is_empty() and c.job.kind == "flats").size() >= 1, "najpierw ekipa musi dojechać")
+	var mid := new_sim(B.Mode.CALM)
+	mid.from_dict(JSON.parse_string(JSON.stringify(s.to_dict())))
+	ok(mid.flats_going(mid.subscribers[block]) == 8 and not mid.jobs.find("flats", block).is_empty(), "montaż przetrwa zapis")
+	idle.call()
+	ok(s.subscribers[block].units == 8 and s.flats_going(s.subscribers[block]) == 0, "jeden wyjazd podłącza osiem mieszkań")
 	s.subscribers[block].wait.append(1)
 	ok(not s.connect_flat(block), "szafa ma 8 portów")
-	ok(s.upgrade_cabinet(block) and s.connect_flat(block), "po rozbudowie wchodzi dziewiąte mieszkanie")
+	ok(s.upgrade_cabinet(block) and not s.upgrade_cabinet(block) and s.subscribers[block].cab == 1, "szafę też montuje ekipa")
+	idle.call()
+	s.subscribers[block].wait.append(1)
+	ok(s.connect_flat(block), "po rozbudowie są porty")
+	idle.call()
+	ok(s.subscribers[block].cab == 2 and s.subscribers[block].units == 9, "po rozbudowie wchodzi dziewiąte mieszkanie")
 	ok(s.graph.online_clients() == 9, "9 mieszkań online: %d" % s.graph.online_clients())
 	s.refresh_economy()
 	ok(s.income_month > 9 * B.FLAT_PRICE[0] - 1 and s.income_month < 9 * B.PLANS[1].price, "mieszkania płacą mniej niż domy: %d" % s.income_month)
@@ -1074,6 +1094,18 @@ func test_growing_costs() -> void:
 	var one: int = s.max_requests()
 	s.unlocked = range(9)
 	ok(s.max_requests() > one * 2, "więcej obszarów, więcej zgłoszeń: %d, było %d" % [s.max_requests(), one])
+
+
+func test_release() -> void:
+	var s := new_sim(B.Mode.CALM)
+	const Autopilot := preload("res://core/autopilot.gd")
+	var a := Autopilot.new(s, null)
+	s.tick(0.5)
+	var refs := [weakref(s), weakref(a), weakref(s.graph), weakref(s.jobs)]
+	Release.all([a, s])
+	s = null
+	a = null
+	ok(refs.all(func(r: WeakRef) -> bool: return r.get_ref() == null), "skończona gra znika z pamięci")
 
 
 func test_learner() -> void:

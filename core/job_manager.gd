@@ -72,7 +72,7 @@ func add_job(crew_type: String, kind: String, ref: int, pos: Vector2, work_s: fl
 	elif kind == "incident":
 		# Awaria wyprzedza zwykle przeglady.
 		var at := 0
-		while at < queue.size() and not queue[at].kind in ["review", "guard"]:
+		while at < queue.size() and not queue[at].kind in ["review", "guard", "flats", "szafa"]:
 			at += 1
 		queue.insert(at, j)
 	else:
@@ -120,6 +120,14 @@ func find(kind: String, ref: int) -> Dictionary:
 			return c.job
 	for j in queue:
 		if j.kind == kind and j.ref == ref:
+			return j
+	return {}
+
+
+## Zlecenie, przy ktorym praca jeszcze sie nie zaczela, wiec mozna do niego cos dolozyc.
+func find_waiting(kind: String, ref: int) -> Dictionary:
+	for j in queue + crews.filter(func(c: Dictionary) -> bool: return c.state == "travel").map(func(c: Dictionary) -> Dictionary: return c.job):
+		if not j.is_empty() and j.kind == kind and j.ref == ref:
 			return j
 	return {}
 
