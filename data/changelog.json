@@ -1,5 +1,17 @@
 [
   {
+    "id": 31,
+    "date": "28 grudnia 2026",
+    "title": "Trudniej o wielkie pieniądze",
+    "items": [
+      "Obsługa klientów i łącze do internetu kosztują część przychodu. Mała firma prawie tego nie poczuje, przy tysiącach klientów to ponad jedna czwarta.",
+      "Nowe umowy z dużymi klientami są tańsze o ok. 25%, a przedłużenie daje 3% podwyżki zamiast 10%.",
+      "Każdy kupiony obszar daje więcej zgłoszeń. W każdej ekipie może pracować do 10 osób.",
+      "Cel gry: 100 klientów w każdym obszarze zamiast 10, a w małych co czwarty lokal. Brakujące obszary widać w Statystykach.",
+      "Komputer: Autopilot uczy się od nowa, bo zmieniły się zasady. W większej firmie pracuje szybciej."
+    ]
+  },
+  {
     "id": 30,
     "date": "28 grudnia 2026",
     "title": "Płynniejsza gra przy dużej sieci",

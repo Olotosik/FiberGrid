@@ -111,6 +111,8 @@ var _request_t := 3.0
 var _slice := 0
 var _flat_t := 6.0
 var _economy_wait := 0.0
+## Obsluga klientow i lacze do internetu, czesc upkeep_month.
+var serve_month := 0.0
 var _dirty := true
 var _season := 0
 
@@ -360,10 +362,17 @@ func _tick_finish() -> void:
 
 func covered_regions() -> int:
 	var c := 0
-	for v in region_units.values():
-		if v >= B.COVERED_CLIENTS:
+	for r in region_units:
+		if region_units[r] >= region_goal(r):
 			c += 1
 	return c
+
+
+## Ilu klientow trzeba w obszarze, zeby liczyl sie do celu gry.
+func region_goal(region: int) -> int:
+	if world == null or region < 0 or region >= world.regions.size():
+		return B.COVERED_CLIENTS
+	return mini(B.COVERED_CLIENTS, int(world.regions[region].units * B.COVERED_SHARE))
 
 
 ## Ile budynkow w obszarze ma juz lacze, a ile jest ich wszystkich.
@@ -454,7 +463,13 @@ func refresh_economy() -> void:
 			up += B.CABINET_UPKEEP * s.cab
 	for e in graph.edges.values():
 		up += e.poles * B.POLE_RENT_MONTH
-	upkeep_month = up
+	serve_month = inc * serve_share()
+	upkeep_month = up + serve_month
+
+
+## Jaka czesc przychodu kosztuje obsluga klientow i lacze do internetu.
+func serve_share() -> float:
+	return B.SERVE_SHARE * client_units / (client_units + B.SERVE_HALF)
 
 
 func services_price(s: Dictionary) -> float:
@@ -488,7 +503,7 @@ func _tick_requests(dt: float) -> void:
 	_request_t -= dt * (B.CAMPAIGN_SPEED if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3) * rival.demand_factor(self) * skills.mult("demand", 1.2)
 	if _request_t > 0.0:
 		return
-	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.06 + client_units / 200.0)
+	_request_t = B.REQUEST_EVERY_S * rng.randf_range(0.6, 1.4) / (1.0 + level * 0.06 + client_units / 200.0) / (1.0 + (unlocked.size() - 1) * B.REGION_SPEED)
 	if open_requests() < max_requests():
 		spawn_request()
 
@@ -570,7 +585,8 @@ func open_requests() -> int:
 
 
 func max_requests() -> int:
-	var base := mini(B.MAX_REQUESTS + level / 3 + client_units / B.REQUESTS_PER_CLIENTS, B.REQUESTS_CAP)
+	var more: int = unlocked.size() - 1
+	var base := mini(B.MAX_REQUESTS + level / 3 + client_units / B.REQUESTS_PER_CLIENTS + more * B.REGION_REQUESTS, B.REQUESTS_CAP + more * B.REGION_CAP)
 	return base + (B.CAMPAIGN_EXTRA if time_s < campaign_until else 0)
 
 

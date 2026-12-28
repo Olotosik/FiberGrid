@@ -56,7 +56,7 @@ func _spawn(sim: RefCounted) -> void:
 func offer(id: int, sim: RefCounted) -> void:
 	var name: String = sim.world.big_places[id]
 	var p: Array = PLACES[name]
-	offers[id] = {"name": name, "mbps": float(p[0]), "pay": snappedf(p[1] * rng.randf_range(0.9, 1.2) * sim.skills.mult("big", 1.12), 10.0),
+	offers[id] = {"name": name, "mbps": float(p[0]), "pay": snappedf(p[1] * rng.randf_range(0.9, 1.2) * B.BIG_PAY * sim.skills.mult("big", 1.12), 10.0),
 		"state": "new", "until": sim.time_s + B.BIG_OFFER_S}
 	sim.requests.erase(id)
 	offered.emit(id)
@@ -120,8 +120,8 @@ func _serve(dt: float, sim: RefCounted, s: Dictionary) -> void:
 	if sim.time_s >= b.ends:
 		b.ends = sim.time_s + B.BIG_TERM_MONTHS * B.MONTH_S
 		if s.sat >= 70.0:
-			b.pay = snappedf(b.pay * 1.1, 10.0)
-			sim.message.emit("%s przedłuża umowę i płaci o 10%% więcej." % b.name, "good")
+			b.pay = snappedf(b.pay * B.BIG_RAISE, 1.0)
+			sim.message.emit("%s przedłuża umowę i płaci o %d%% więcej." % [b.name, roundi((B.BIG_RAISE - 1.0) * 100.0)], "good")
 		else:
 			b.pay = snappedf(b.pay * 0.85, 10.0)
 			sim.message.emit("%s przedłuża umowę, ale za niższą cenę." % b.name, "warn")

@@ -125,6 +125,10 @@ const RIVAL_PROMO_DEMAND := 0.55
 const MAX_REQUESTS := 2
 const REQUESTS_PER_CLIENTS := 150
 const REQUESTS_CAP := 12
+## Kazdy kolejny obszar to wiecej zgloszen: naraz na mapie, w limicie i ich tempo.
+const REGION_REQUESTS := 2
+const REGION_CAP := 3
+const REGION_SPEED := 0.15
 const CHURN_BELOW := 22.0
 
 # --- ekipy ---
@@ -136,7 +140,12 @@ const CREW_SPEED_MPS := 24.0
 const CREW_DRIVE_MIN_S := 2.0
 const CREW_DRIVE_MAX_S := 38.0
 const JOB_TRAVEL_S := 11.0
-const CREW_MAX := 6
+const CREW_MAX := 10
+
+# --- obsluga klientow i lacze do internetu ---
+## Czesc przychodu, rosnie z wielkoscia firmy: przy SERVE_HALF klientach polowa najwyzszej stawki.
+const SERVE_SHARE := 0.3
+const SERVE_HALF := 400.0
 ## Ekipa jest przeciazona, gdy na jednego pracownika czeka tyle zlecen (i co najmniej tyle razem).
 const CREW_BUSY_PER_WORKER := 2.0
 const CREW_BUSY_MIN := 3
@@ -167,7 +176,9 @@ const SERVICE_WANT_FROM := 70.0
 const SERVICE_QUIT_BELOW := 45.0
 
 # --- cel gry ---
-const COVERED_CLIENTS := 10
+## Tylu klientow trzeba w kazdym obszarze, a w malych co czwarty lokal (Simulation.region_goal).
+const COVERED_CLIENTS := 100
+const COVERED_SHARE := 0.25
 const DISPATCHER_LEVEL := 5
 const DISPATCHER_COST := 40000
 
@@ -255,6 +266,9 @@ const BIG_EVERY_S := [260.0, 480.0]
 const BIG_OFFER_S := 300.0
 const BIG_BUILD_S := 900.0
 const BIG_TERM_MONTHS := 12.0
+## Umowy wzgledem cennika z contracts.gd i podwyzka przy przedluzeniu.
+const BIG_PAY := 0.75
+const BIG_RAISE := 1.03
 const BIG_SIGN_BONUS := 1.5
 ## Kara w trybie trudnym, gdy lacze nie dziala dluzej niz tyle sekund w miesiacu.
 const BIG_DOWN_S := 15.0

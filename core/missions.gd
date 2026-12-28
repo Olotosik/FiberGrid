@@ -23,7 +23,7 @@ const LIST := [
 	{"id": "jaslo", "text": "Wejdź do Jasła", "kind": "regions", "goal": 6, "reward": 250000},
 	{"id": "c1500", "text": "Obsługuj 1500 klientów", "kind": "clients", "goal": 1500, "reward": 600000},
 	{"id": "all", "text": "Połącz całą mapę: 9 obszarów", "kind": "regions", "goal": 9, "reward": 2000000},
-	{"id": "finish", "text": "Miej po 10 klientów w każdym z 9 obszarów", "kind": "covered", "goal": 9, "reward": 1000000},
+	{"id": "finish", "text": "Miej 100 klientów w każdym z 9 obszarów", "kind": "covered", "goal": 9, "reward": 1000000},
 ]
 
 

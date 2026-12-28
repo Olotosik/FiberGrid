@@ -80,7 +80,8 @@ func tick(dt: float) -> void:
 	if not _left.is_empty():
 		_think_on()
 		return
-	if _t < THINK_S:
+	# Wieksza firma ma wiecej rak do pracy, inaczej duza siec roslaby tak samo wolno jak mala.
+	if _t < maxf(0.8, THINK_S / (1.0 + sim.client_units / 700.0)):
 		return
 	_t = 0.0
 	if smooth:
@@ -92,7 +93,7 @@ func tick(dt: float) -> void:
 
 
 func _note_month() -> void:
-	var part := [0.0, 0.0, 0.0, 0.0, 0.0]
+	var part := [0.0, 0.0, 0.0, 0.0, 0.0, sim.serve_month]
 	for c in sim.subscribers.values():
 		part[3 if c.has("big") else 2 if c.has("flats") else 1 if c.kind >= 2 else 0] += sim.internet_price(c)
 		part[4] += sim.services_price(c)
@@ -105,8 +106,8 @@ func _note_month() -> void:
 
 ## Tekst do skopiowania: tabela miesiecy, liczniki i ostatnie decyzje.
 func results_text() -> String:
-	var out := "FiberGrid Autopilot, tryb %s, miesiąc %d, cel gry: %s\n" % ["trudny" if sim.mode == B.Mode.HARD else "spokojny", sim.month(), "miesiąc %d" % sim.finished_month if sim.finished_month > 0 else "jeszcze nie"]
-	out += "mies;kasa;przychod;koszty;klienci;poziom;hub;pop;mufy;obszary;zadow;ekipy;kolejka;domy;firmy;bloki;duzi;tv_tel;autopilot\n"
+	var out := "FiberGrid Autopilot, zasady %d, tryb %s, miesiąc %d, cel gry: %s\n" % [Learner.RULES, "trudny" if sim.mode == B.Mode.HARD else "spokojny", sim.month(), "miesiąc %d" % sim.finished_month if sim.finished_month > 0 else "jeszcze nie"]
+	out += "mies;kasa;przychod;koszty;klienci;poziom;hub;pop;mufy;obszary;zadow;ekipy;kolejka;domy;firmy;bloki;duzi;tv_tel;obsluga;autopilot\n"
 	for m in months:
 		out += ";".join(m.map(func(v: Variant) -> String: return str(int(v)))) + "\n"
 	out += "akcje: %s\nteraz: %s\n" % [JSON.stringify(counts), goal]
@@ -696,7 +697,7 @@ func _expand() -> bool:
 	# Swiezo kupiony obszar, w ktorym prawie nikt nie ma jeszcze dokad sie podlaczyc.
 	var poor := -1
 	for r in sim.unlocked:
-		if int(sim.region_units.get(r, 0)) < 40 and _cover.regions.get(r, [0, 0, 0])[2] < 25:
+		if int(sim.region_units.get(r, 0)) < sim.region_goal(r) + 10 and _cover.regions.get(r, [0, 0, 0])[2] < 25:
 			poor = r
 	if poor < 0 and ready >= target and (_wanted.is_empty() or spare < 9000.0) or spare < 1800.0:
 		goal = "Czekam na zgłoszenia, w zasięgu mam %d wolnych domów" % ready if spare >= 1800.0 else goal if _saving > 0.0 else "Zbieram pieniądze na kolejną mufę"

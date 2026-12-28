@@ -73,6 +73,7 @@ func _init() -> void:
 	test_modes()
 	test_save()
 	test_quick_graph()
+	test_growing_costs()
 	test_learner()
 	test_autopilot()
 	print("%d sprawdzeń, %d błędów" % [checks, fails])
@@ -1055,6 +1056,26 @@ func test_quick_graph() -> void:
 	ok(wrong == 0 and worst < 0.001, "szybkie doliczanie = pełne przeliczenie (klienci %d, różnic %d, %.6f)" % [s.client_units, wrong, worst])
 
 
+func test_growing_costs() -> void:
+	var s := new_sim(B.Mode.CALM)
+	s.client_units = 0
+	ok(s.serve_share() == 0.0, "na początku obsługa nic nie kosztuje")
+	var last := 0.0
+	for n in [30, 250, 700, 3000]:
+		s.client_units = n
+		ok(s.serve_share() > last and s.serve_share() < B.SERVE_SHARE, "obsługa przy %d klientach: %.1f%%" % [n, s.serve_share() * 100.0])
+		last = s.serve_share()
+		# Nawet najtanszy klient musi sie oplacac.
+		var income: float = n * 150.0
+		var after: float = (income + B.FLAT_PRICE[0]) * (1.0 - B.SERVE_SHARE * (n + 1) / (n + 1 + B.SERVE_HALF))
+		ok(after > income * (1.0 - s.serve_share()), "kolejne mieszkanie daje zysk")
+	s.client_units = 3000
+	s.level = 15
+	var one: int = s.max_requests()
+	s.unlocked = range(9)
+	ok(s.max_requests() > one * 2, "więcej obszarów, więcej zgłoszeń: %d, było %d" % [s.max_requests(), one])
+
+
 func test_learner() -> void:
 	const Learner := preload("res://core/learner.gd")
 	var file := "user://test_nauka.json"
@@ -1490,8 +1511,8 @@ func test_goals() -> void:
 	var ends := [0]
 	s.finished.connect(func() -> void: ends[0] += 1)
 	for r in map.regions.size():
-		var ids: Array = map.clients.keys().filter(func(i: int) -> bool: return map.clients[i].region == r and map.clients[i].kind == 0).slice(0, 10)
-		ok(ids.size() == 10, "obszar %d ma dość domów" % r)
+		var ids: Array = map.clients.keys().filter(func(i: int) -> bool: return map.clients[i].region == r and map.clients[i].kind == 0).slice(0, s.region_goal(r))
+		ok(ids.size() == s.region_goal(r) and ids.size() >= 50, "obszar %d ma dość domów" % r)
 		if r == 8:
 			s._dirty = true
 			s.tick(1.0)

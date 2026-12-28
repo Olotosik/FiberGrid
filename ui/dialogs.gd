@@ -1361,7 +1361,9 @@ func stats() -> void:
 		else:
 			plans[s.plan] += s.units
 	_line("Przychód", B.money_text(sim.income_month) + " / mies.", S.GREEN)
-	_line("Utrzymanie", B.money_text(sim.upkeep_month) + " / mies.")
+	_line("Koszty", B.money_text(sim.upkeep_month) + " / mies.")
+	if sim.serve_month >= 1.0:
+		_line("   w tym obsługa i łącze (%d%%)" % roundi(sim.serve_share() * 100.0), B.money_text(sim.serve_month) + " / mies.", S.MUTED)
 	if sim.rival.active:
 		var all := 0
 		for r in sim.unlocked:
@@ -1384,7 +1386,11 @@ func stats() -> void:
 		if sim.services.owned[k]:
 			var t: Dictionary = sim.services.totals(k, sim.subscribers)
 			_line(B.SERVICES[k].name, "%d, %s / mies." % [t.units[0] + t.units[1] + t.units[2], B.money_text(t.income)])
-	_line("Cel gry: obszary z %d klientami" % B.COVERED_CLIENTS, "%d z %d" % [sim.covered_regions(), sim.world.regions.size()], S.CYAN)
+	_line("Cel gry: zaliczone obszary", "%d z %d" % [sim.covered_regions(), sim.world.regions.size()], S.CYAN)
+	for r in sim.unlocked:
+		var have := int(sim.region_units.get(r, 0))
+		if have < sim.region_goal(r):
+			_line("   " + sim.world.regions[r].name, "%d z %d klientów" % [have, sim.region_goal(r)], S.MUTED)
 	var foot: Array = [_primary("Osiągnięcia: %d z %d" % [sim.achievements.done.size(), Achievements.LIST.size()], achievements)]
 	foot.push_front(S.button("Historia firmy", history, 68))
 	_footer(foot)

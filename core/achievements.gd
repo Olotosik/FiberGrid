@@ -31,7 +31,7 @@ const LIST := [
 	{"id": "km", "name": "Kilometry szkła", "text": "Miej 25 km kabli", "kind": "km", "goal": 25, "reward": 15000},
 	{"id": "million", "name": "Milioner", "text": "Miej na koncie milion złotych", "kind": "money", "goal": 1000000, "reward": 40000},
 	{"id": "c1000", "name": "Tysiąc domów", "text": "Obsługuj 1000 klientów", "kind": "clients", "goal": 1000, "reward": 75000},
-	{"id": "map", "name": "Od Skołyszyna po Jasło", "text": "Miej po 10 klientów w każdym z 9 obszarów", "kind": "covered", "goal": 9, "reward": 200000},
+	{"id": "map", "name": "Od Skołyszyna po Jasło", "text": "Miej 100 klientów w każdym z 9 obszarów", "kind": "covered", "goal": 9, "reward": 200000},
 ]
 
 ## id -> miesiac zdobycia
