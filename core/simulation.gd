@@ -88,6 +88,8 @@ var dispatcher := false
 var campaign_until := 0.0
 ## Obszar, w ktorym trwa reklama, albo -1 dla calej sieci.
 var campaign_region := -1
+## Stan samouczka (ui/tutor.gd). Pusty w starych zapisach i u Autopilota.
+var lesson := {}
 var mission_index := 0
 var weather := "clear"
 var weather_until := 150.0
@@ -166,10 +168,11 @@ func _step(dt: float) -> void:
 	orders.tick(dt, self)
 	rival.tick(dt, self)
 	homes.tick(dt, self)
-	incidents.tick(dt, {
-		"age": time_s, "clients": subscribers.size(), "storm": weather == "storm",
-		"blizzard": weather == "blizzard", "frost": season() == 3, "disaster": disaster.current.get("phase", "") == "hit",
-	})
+	if not learning():
+		incidents.tick(dt, {
+			"age": time_s, "clients": subscribers.size(), "storm": weather == "storm",
+			"blizzard": weather == "blizzard", "frost": season() == 3, "disaster": disaster.current.get("phase", "") == "hit",
+		})
 	if dispatcher:
 		_auto_dispatch()
 	maintenance.tick(dt, self)
@@ -191,6 +194,11 @@ func _step(dt: float) -> void:
 	achievements.tick(dt, self)
 	_tick_finish()
 	history.tick(dt, self)
+
+
+## Pierwsze kroki samouczka: bez awarii, a zgloszenia nie przepadaja.
+func learning() -> bool:
+	return lesson.get("on", false) and subscribers.size() < 5
 
 
 ## Czas, ktory uplynal od ostatniego kroku. Widok uzywa go do plynnego ruchu miedzy krokami.
@@ -499,7 +507,7 @@ func internet_price(s: Dictionary) -> float:
 func _tick_requests(dt: float) -> void:
 	_tick_flats(dt)
 	for id in requests.keys():
-		if time_s > requests[id].expires:
+		if time_s > requests[id].expires and not learning():
 			requests.erase(id)
 			requests_changed.emit()
 	_request_t -= dt * (B.CAMPAIGN_SPEED if time_s < campaign_until else 1.0) * clampf(satisfaction / 75.0, 0.3, 1.3) * rival.demand_factor(self) * skills.mult("demand", 1.2)
@@ -1501,7 +1509,7 @@ func to_dict() -> Dictionary:
 	return {
 		"mode": mode, "company": company, "money": money, "xp": xp, "level": level, "time": time_s,
 		"unlocked": unlocked, "subs": _keys_out(subscribers), "requests": _keys_out(requests),
-		"pending": _keys_out(pending), "dispatcher": dispatcher, "campaign": campaign_until, "campaign_region": campaign_region,
+		"pending": _keys_out(pending), "dispatcher": dispatcher, "campaign": campaign_until, "campaign_region": campaign_region, "lesson": lesson,
 		"mission": mission_index, "mission_id": Missions.LIST[mission_index].id if mission_index < Missions.LIST.size() else "end", "weather": weather, "weather_until": weather_until, "debt": debt_s, "grant": grant_at,
 		"over": over, "stats": stats, "graph": graph.to_dict(), "jobs": jobs.to_dict(),
 		"incidents": incidents.to_dict(), "consents": consents.records, "events": events.to_dict(), "contracts": contracts.to_dict(),
@@ -1580,6 +1588,7 @@ func from_dict(d: Dictionary) -> void:
 	dispatcher = bool(d.dispatcher)
 	campaign_until = float(d.campaign)
 	campaign_region = int(d.get("campaign_region", -1))
+	lesson = d.get("lesson", {})
 	var m: int = int(d.mission)
 	mission_index = Missions.index_of(d.get("mission_id", Missions.OLD_ORDER[m] if m < Missions.OLD_ORDER.size() else "end"))
 	weather = str(d.weather)

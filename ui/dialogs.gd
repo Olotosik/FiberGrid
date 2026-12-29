@@ -16,6 +16,7 @@ const Services := preload("res://core/services.gd")
 const Achievements := preload("res://core/achievements.gd")
 const Confetti := preload("res://ui/confetti.gd")
 const Chart := preload("res://ui/chart.gd")
+const Missions := preload("res://core/missions.gd")
 const Consent := preload("res://core/consent_service.gd")
 
 signal closed
@@ -40,6 +41,9 @@ var _body: VBoxContainer
 var _live := Callable()
 var _acc := 0.0
 var _right := 14.0
+## Glowny przycisk otwartego okna, wskazuje go samouczek.
+var _main: Button
+var _ask: Button
 
 
 func setup(g: Node, right_inset: float) -> void:
@@ -59,11 +63,22 @@ func close() -> void:
 		closed.emit()
 
 
+func ask_button() -> Button:
+	return _ask if _panel != null and is_instance_valid(_ask) and not _ask.is_queued_for_deletion() else null
+
+
+func main_button() -> Button:
+	return _main if _panel != null and is_instance_valid(_main) and not _main.is_queued_for_deletion() else null
+
+
 func is_open() -> bool:
 	return _panel != null
 
 
 func _process(delta: float) -> void:
+	# Okno przebudowane miedzy dotknieciem a puszczeniem palca zgubiloby przycisk.
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return
 	_acc += delta
 	if _acc > 0.3 and _live.is_valid():
 		_acc = 0.0
@@ -80,6 +95,8 @@ func _open(id: String, title: String, icon: String, center := false, width := 50
 		_panel.queue_free()
 		_panel = null
 	_live = Callable()
+	_main = null
+	_ask = null
 	kind = id
 	_panel = PanelContainer.new()
 	add_child(_panel)
@@ -168,6 +185,7 @@ func _primary(text: String, cb: Callable, enabled := true) -> Button:
 	if enabled:
 		S.tint_button(b, Color("e7a21f"), Color("1b1404"))
 	b.disabled = not enabled
+	_main = b
 	return b
 
 
@@ -343,11 +361,12 @@ func _consents(job: Dictionary, r: Dictionary, missing: Array) -> void:
 		_body.add_child(S.wrap("Wszyscy właściciele się zgodzili.", 20, S.GREEN))
 		return
 	if askable.size() > 1:
-		_body.add_child(S.button("Zapytaj wszystkich (%d)" % askable.size(), func() -> void:
+		_ask = S.button("Zapytaj wszystkich (%d)" % askable.size(), func() -> void:
 			for p in askable:
 				sim.ask_consent(p, r.medium)
 			game.play("tap")
-			game.show_route(job), 58))
+			game.show_route(job), 58)
+		_body.add_child(_ask)
 	var refused := 0
 	for p in missing.slice(0, 12):
 		var parcel: String = p
@@ -359,10 +378,13 @@ func _consents(job: Dictionary, r: Dictionary, missing: Array) -> void:
 		who.add_child(S.label("Działka %s" % p.get_slice(".", 2), 20, S.TEXT, S.F_SEMI))
 		who.add_child(S.label(Consent.owner_name(p) + (" odmawia" if no else ""), 18, Color("ff9d97") if no else S.MUTED))
 		if sim.consents.can_ask(p, r.medium, sim.time_s):
-			_body.add_child(S.row([who, S.button("Zapytaj ponownie" if no else "Zapytaj", func() -> void:
+			var ask := S.button("Zapytaj ponownie" if no else "Zapytaj", func() -> void:
 				var ok: bool = sim.ask_consent(parcel, r.medium)
 				game.play("coin" if ok else "error")
-				game.show_route(job), 54)]))
+				game.show_route(job), 54)
+			if _ask == null and not no:
+				_ask = ask
+			_body.add_child(S.row([who, ask]))
 		else:
 			var left: float = sim.consents.records[p].until - sim.time_s
 			_body.add_child(S.row([who, S.label("znów za " + S.time_text(left), 18, S.MUTED)]))
@@ -1019,12 +1041,38 @@ func guide(page := 0) -> void:
 			close(), 66)
 	var count := S.label("%d z %d" % [page + 1, GUIDE.size()], 20, S.MUTED)
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if page == 0 and game.playing and game.pilot == null:
+		_body.add_child(S.button("Samouczek krok po kroku", func() -> void:
+			close()
+			game.cancel_tool()
+			game.tutor.begin(), 58))
 	_footer([back, count, _primary("Do gry" if last else "Dalej", func() -> void:
 		game.play("tap")
 		if last:
 			close()
 		else:
 			guide(page + 1))])
+
+
+# --- zadanie ---
+
+func mission() -> void:
+	var m: Dictionary = sim.mission()
+	if m.is_empty():
+		return
+	_open("mission", "Zadanie", "task")
+	var how: Dictionary = Missions.HOW[m.kind]
+	_body.add_child(S.wrap(m.text, 23, S.TEXT))
+	_line("Postęp", "%d z %d" % [m.now, m.goal])
+	_line("Nagroda", B.money_text(m.reward), S.GREEN)
+	_body.add_child(S.label("Jak to zrobić", 21, S.CYAN, S.F_BOLD))
+	for i in how.steps.size():
+		var nr := S.label("%d." % (i + 1), 21, S.AMBER, S.F_BOLD)
+		nr.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		_body.add_child(S.row([nr, S.wrap(how.steps[i], 21, S.TEXT)], 8))
+	_body.add_child(S.label("Po co", 21, S.CYAN, S.F_BOLD))
+	_body.add_child(S.wrap(how.why, 21))
+	_footer([_primary("Pokaż", func() -> void: game.tutor.show_me(m.kind))])
 
 
 # --- menu ---

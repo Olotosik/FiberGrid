@@ -1,5 +1,17 @@
 [
   {
+    "id": 35,
+    "date": "29 grudnia 2026",
+    "title": "Samouczek krok po kroku",
+    "items": [
+      "Nowa gra zaczyna się samouczkiem: strzałka pokazuje, co dotknąć, a pod spodem jest wyjaśnienie, po co to robisz. Można go pominąć.",
+      "Podpowiedzi, gdy coś zdarza się pierwszy raz: awaria, zgoda sąsiada, brak portów, słaby sygnał, blok, duży klient.",
+      "Dotknij karty zadania po lewej, a zobaczysz, jak je zrobić, po co i gdzie.",
+      "Samouczek i podpowiedzi możesz włączyć w trwającej grze: znak zapytania, potem „Samouczek krok po kroku”.",
+      "Przyciski w oknach działają też wtedy, gdy okno odświeża się w chwili dotknięcia."
+    ]
+  },
+  {
     "id": 34,
     "date": "29 grudnia 2026",
     "title": "Reklama w wybranym obszarze",

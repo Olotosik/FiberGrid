@@ -27,6 +27,23 @@ const LIST := [
 ]
 
 
+## Podpowiedz do kazdego rodzaju zadania.
+const HOW := {
+	"hub": {"steps": ["Dotknij HUB na dole ekranu.", "Dotknij zielonej działki, najlepiej blisko wielu domów.", "Zatwierdź przyciskiem „Postaw”."], "why": "Z centrali wychodzi cały internet. Bez niej nie podłączysz nikogo."},
+	"clients": {"steps": ["Powieś mufę na słupie, wokół którego stoi dużo domów.", "Połącz ją kablem z HUB-em albo z inną mufą.", "Poczekaj na pomarańczowe ikony zgłoszeń i dotykaj ich po kolei."], "why": "Każdy klient płaci co miesiąc. Gdy zgłoszeń jest mało, pomaga reklama i więcej muf w nowych miejscach."},
+	"splitters": {"steps": ["Dotknij Mufa na dole.", "Dotknij słupa na mapie.", "Połącz mufę kablem. Możesz też ciągnąć kabel od poprzedniej mufy."], "why": "Jedna mufa obsłuży 8 domów w okolicy. Więcej muf to więcej miejsca dla klientów."},
+	"repairs": {"steps": ["Poczekaj, aż po lewej pojawi się czerwony alarm.", "Dotknij go i wyślij ekipę serwisową.", "Niektóre kable możesz też zespawać samodzielnie."], "why": "Klienci bez internetu szybko tracą cierpliwość i odchodzą."},
+	"backups": {"steps": ["Znajdź dwie działające mufy na końcach różnych linii.", "Wybierz Kabel i dotknij jednej, a potem drugiej.", "W oknie trasy zobaczysz napis o linii zapasowej. Zatwierdź."], "why": "Gdy jedna linia padnie, internet pójdzie drugą, a klienci tego nie zauważą. Jedna z muf musi mieć wolny port."},
+	"flats": {"steps": ["Doprowadź kabel do bloku, gdy się zgłosi.", "Dotknij bloku. Zobaczysz, kto czeka na podłączenie.", "Wyślij ekipę przyciskiem „Podłącz”."], "why": "W jednym bloku mieszka wiele rodzin, a kabel z ulicy budujesz tylko raz."},
+	"big": {"steps": ["Szukaj na mapie fioletowej teczki.", "Dotknij jej i przyjmij umowę.", "Poprowadź do budynku osobny kabel, zanim minie termin."], "why": "Szkoła albo zakład płaci tyle, co wiele domów naraz."},
+	"tv": {"steps": ["Otwórz Usługi na dole ekranu.", "Kup telewizję, gdy będzie Cię na nią stać."], "why": "Obecni klienci dokupują ją sami, więc zarabiasz więcej bez nowych kabli."},
+	"regions": {"steps": ["Otwórz Obszary na dole ekranu.", "Kup następny obszar.", "Postaw w nim HUB i pierwsze mufy."], "why": "Nowa miejscowość to setki nowych domów i więcej zgłoszeń naraz."},
+	"pops": {"steps": ["Znajdź mufy ze słabym sygnałem, świecą na pomarańczowo.", "Wybierz POP na dole i postaw stację obok nich.", "Mufy w kole wzmocnią się same, bez kabla."], "why": "Im dalej od centrali, tym słabsze światło. POP je odnawia, więc możesz budować dalej."},
+	"income": {"steps": ["Podłączaj kolejne domy, bloki i firmy.", "Uruchom telewizję i telefon w menu Usługi.", "Przyjmuj umowy z fioletowych teczek."], "why": "W Statystykach widać, skąd masz pieniądze i ile kosztuje utrzymanie."},
+	"covered": {"steps": ["Zbuduj sieć w każdym obszarze.", "W Statystykach sprawdź, gdzie brakuje klientów.", "Zamów reklamę tylko w tym obszarze."], "why": "To cel gry. W Sławęcinie i Siedliskach wystarczą 52 osoby, wszędzie indziej potrzeba 100."},
+}
+
+
 ## Kolejnosc sprzed wprowadzenia identyfikatorow w zapisie gry.
 const OLD_ORDER := ["hub", "c1", "c6", "s3", "c15", "r1", "loop", "c40", "blok", "reg2", "pop", "c100", "inc", "reg4", "c400", "jaslo", "c1500", "all"]
 

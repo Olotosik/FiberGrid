@@ -143,7 +143,18 @@ func _initialize() -> void:
 	await shot("01_start")
 	await press("Tryb spokojny")
 	ok(g.playing, "gra ruszyła")
-	ok(g.dialogs.kind == "guide", "samouczek przy pierwszym starcie")
+	if a.size() > 1 and a[1] == "samouczek":
+		await lesson()
+		print("UI: %d błędów" % fails)
+		quit(1 if fails > 0 else 0)
+		return
+	await wait(10)
+	ok(g.tutor.step() == 1, "samouczek przy pierwszym starcie")
+	await press("Pomiń samouczek")
+	ok(g.tutor.step() == 0, "samouczek można pominąć")
+	# Podpowiedzi maja wlasny test, tu zaslanialyby mape.
+	g.sim.lesson = {}
+	g.dialogs.guide()
 	for i in 7:
 		await wait(8)
 		await shot("g%d" % i)
@@ -307,6 +318,11 @@ func _initialize() -> void:
 			if q.begins_with("180509_2.0012") and not g.map.known[q].public and g.map.known[q].rect.get_center().distance_to(g.sim.graph.nodes[1].pos) < 230.0:
 				g.sim.ask_consent(q, t % 2)
 		break
+	# Przypadkowa awaria otworzylaby swoje okno.
+	for k in g.sim.incidents.active.keys():
+		g.sim.incidents.resolve(k)
+	g.dialogs.close()
+	await wait(4)
 	await tap(g.markers.to_screen(plot.rect.get_center()))
 	ok(g.dialogs.kind == "parcel", "karta działki")
 	await wait(10)
@@ -390,7 +406,7 @@ func _initialize() -> void:
 		await wait(5)
 		await shot("12_przekierowanie")
 		ok(g.sim.graph.edges.values().any(func(e: Dictionary) -> bool: return e.signal == "reroute"), "bursztynowa trasa")
-	await press("Podłącz ")
+	await press("Wyślij ekipę")
 	await sim_run(9)
 	await wait(45)
 	await shot("13_ekipa")
@@ -1374,3 +1390,61 @@ func block_things() -> void:
 	await wait(8)
 	await shot("rek2")
 	ok(g.sim.campaign_region == 0 and g.sim.local_campaign(), "reklama w obszarze ruszyła")
+
+
+## Gracz, ktory robi tylko to, co pokazuje strzalka, ma dojsc do konca samouczka.
+func lesson() -> void:
+	var t0 := Time.get_ticks_msec()
+	g.tutor._hub_spot()
+	print("   szukanie działki: %d ms" % (Time.get_ticks_msec() - t0))
+	var last := ""
+	var idle := 0
+	for i in 400:
+		await wait(6)
+		await settle()
+		var n: int = g.tutor.step()
+		if n == 0:
+			break
+		var now: String = str(n) + g.tutor._text.text
+		if now != last:
+			last = now
+			idle = 0
+			print("   ", g.tutor._title.text, " | ", g.tutor._text.text, " | ", g.dialogs.kind)
+			await shot("sam%02d" % i)
+		var t: Variant = g.tutor.target
+		if n == 6:
+			await press("Rozumiem")
+		elif t is Vector2:
+			await tap(g.markers.to_screen(t))
+		elif t is Control:
+			await tap(t.get_global_rect().get_center())
+		else:
+			await sim_run(2)
+			idle += 1
+			if idle > 60:
+				break
+	ok(g.tutor.step() == 0 and g.sim.client_units > 0, "samouczek doszedł do końca, klienci: %d" % g.sim.client_units)
+	ok(not g.config.tutor, "drugi raz sam się nie włączy")
+	g.dialogs.mission()
+	await wait(8)
+	await shot("samz1_zadanie")
+	await press("Pokaż")
+	await wait(4)
+	await shot("samz2_pokaz")
+	g.dialogs.close()
+	g.tutor._quiet = 0.0
+	g.sim.contracts.offers[g.map.clients.keys().filter(func(i: int) -> bool: return g.map.clients[i].kind > 1 and g.map.clients[i].region == 0)[0]] = {"name": "Szkoła", "pay": 900.0, "until": g.sim.time_s + 400.0, "mbps": 500.0, "state": "new"}
+	await wait(20)
+	ok(g.tutor.tip != "", "podpowiedź: " + g.tutor.tip)
+	await shot("samz3_podpowiedz")
+	await press("Rozumiem")
+	for k in ["clients", "splitters", "repairs", "backups", "flats", "big", "tv", "regions", "pops", "income", "covered", "ports", "signal", "crew", "skill"]:
+		g.tutor.show_me(k)
+		await wait(2)
+	ok(load("res://core/missions.gd").LIST.all(func(m: Dictionary) -> bool: return load("res://core/missions.gd").HOW.has(m.kind)), "każde zadanie ma opis")
+	g.dialogs.guide()
+	await wait(8)
+	await shot("samz4_poradnik")
+	await press("Samouczek krok po kroku")
+	await wait(10)
+	ok(g.tutor.step() == 2, "samouczek od nowa: krok %d" % g.tutor.step())

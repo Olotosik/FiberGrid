@@ -14,6 +14,7 @@ signal speed_picked(speed: float)
 signal incident_picked(id: int)
 signal event_picked
 signal order_picked
+signal mission_picked
 
 const TOOLS := [
 	["hub", "hub", "HUB"], ["cable", "cable", "Kabel"], ["mufa", "mufa", "Mufa"], ["pole", "pole", "Słup"], ["pop", "pop", "POP"],
@@ -119,7 +120,10 @@ func _build_left(safe: Vector4) -> void:
 	add_child(v)
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", S.box(Color(S.NAVY, 0.92), 12, S.LINE, 11))
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed:
+			mission_picked.emit())
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", 5)
 	_w.mission = S.wrap("", 20, S.TEXT)
@@ -128,6 +132,11 @@ func _build_left(safe: Vector4) -> void:
 	inner.add_child(S.row([S.icon("task", 24, S.CYAN), S.label("Zadanie", 18, S.CYAN, S.F_BOLD), S.spacer(), _w.mission_sub], 7))
 	inner.add_child(_w.mission)
 	inner.add_child(_w.mission_bar)
+	_w.mission_how = S.label("Dotknij: jak to zrobić?", 17, S.CYAN, S.F_SEMI)
+	inner.add_child(_w.mission_how)
+	for c in inner.find_children("*", "Control", true, false):
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(inner)
 	_w.mission_panel = p
 	v.add_child(p)
@@ -315,6 +324,28 @@ func set_filter(on: bool) -> void:
 ## Podczas gry Autopilota dolny pasek jest zbedny.
 func show_toolbar(on: bool) -> void:
 	_w.toolbar.visible = on
+	_w.mission_how.visible = on
+
+
+## Miejsca, ktore wskazuje samouczek.
+func tool_button(key: String) -> Control:
+	return _tools[key]
+
+
+func speed_button() -> Control:
+	return _w.speed2
+
+
+func money_box() -> Control:
+	return _w.money.get_parent().get_parent()
+
+
+func mission_card() -> Control:
+	return _w.mission_panel
+
+
+func toolbar_top() -> float:
+	return _w.toolbar.get_global_rect().position.y
 
 
 func set_speed(v: float) -> void:

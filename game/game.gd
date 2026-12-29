@@ -37,7 +37,7 @@ const PLACE_OFFSET := {0: 15.0, 1: 11.0, 2: 4.2, 3: 4.2}
 var _cover: Dictionary = {}
 var _cover_old := true
 
-var config := {"fps": 60, "sound_vol": 0.8, "music_vol": 0.5, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true, "pilot_try": true, "train_many": 0}
+var config := {"fps": 60, "sound_vol": 0.8, "music_vol": 0.5, "vibration": true, "guide": false, "news": 0, "night": true, "life": true, "nap": true, "pilot_try": true, "tutor": true, "train_many": 0}
 var sim := Simulation.new()
 var save := SaveSystem.new()
 var diary := Diary.new()
@@ -60,6 +60,7 @@ var learner: RefCounted
 var trainer: Node
 var tool := ""
 var _place := {}
+var tutor := preload("res://ui/tutor.gd").new()
 ## Splitter wybrany do nastepnej mufy.
 var _splitter := 2
 var _cable_from := 0
@@ -174,11 +175,17 @@ func _build_overlay() -> void:
 	markers = Markers.new()
 	hud = Hud.new()
 	dialogs = Dialogs.new()
-	for n in [markers, hud, dialogs]:
+	for n in [markers, hud, dialogs, tutor]:
 		root.add_child(n)
 	var safe := _safe_insets()
 	hud.setup(sim, safe)
 	dialogs.setup(self, safe.z)
+	tutor.setup(self)
+	hud.mission_picked.connect(func() -> void:
+		if pilot == null:
+			play("tap")
+			cancel_tool()
+			dialogs.mission())
 	hud.tool_picked.connect(_on_tool)
 	hud.menu_picked.connect(_on_menu)
 	hud.speed_picked.connect(set_speed)
@@ -325,19 +332,15 @@ func begin(mode: int, company: String) -> void:
 	_apply_weather(sim.weather)
 	var hub: Array = sim.graph.nodes.values().filter(func(n: Dictionary) -> bool: return n.kind == B.Kind.HUB)
 	fly_to(hub[0].pos if not hub.is_empty() else map.regions[0].center, 3.0)
-	if hub.is_empty() and pilot == null:
+	if hub.is_empty() and pilot == null and not config.tutor:
 		hud.hint("Wybierz HUB na dole i dotknij zielonej działki")
 	if sim.map_refund > 0.0:
 		hud.toast("Poprawiliśmy mapę: część budynków to stodoły. Zwrot %s." % B.money_text(sim.map_refund), "good")
 		sim.map_refund = 0.0
 	if sim.over:
 		dialogs.bankrupt()
-	elif not config.guide and pilot == null:
-		set_option("guide", true)
-		if dialogs.is_open():
-			dialogs.closed.connect(func() -> void: dialogs.guide.call_deferred(), CONNECT_ONE_SHOT)
-		else:
-			dialogs.guide()
+	elif mode >= 0 and pilot == null and config.tutor:
+		tutor.begin()
 
 
 func _clear_trees() -> void:
