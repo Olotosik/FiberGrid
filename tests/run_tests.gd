@@ -75,6 +75,7 @@ func _init() -> void:
 	test_save()
 	test_quick_graph()
 	test_growing_costs()
+	test_shaders()
 	test_release()
 	test_local_ads()
 	test_learner()
@@ -1131,6 +1132,17 @@ func test_local_ads() -> void:
 	ok(share.call() > 0.55, "zgłoszenia przychodzą z reklamowanego obszaru")
 	var t := reload(s)
 	ok(t.campaign_region == 2 and t.local_campaign(), "reklama w obszarze przetrwa zapis")
+
+
+## Godot w GLES3 zajmuje miejsca od 16-7 w gore, a nasze tekstury ida od 1. Dziewiata bylaby biala na slabszych telefonach.
+func test_shaders() -> void:
+	for f in DirAccess.get_files_at("res://view"):
+		if f.ends_with(".gdshader"):
+			var n := FileAccess.get_file_as_string("res://view/" + f).count("\nuniform sampler2D")
+			ok(n <= 8, "%s: tekstur %d" % [f, n])
+	var art := preload("res://view/sprites.gd")
+	art.load_table()
+	ok(art.pages.size() <= 2, "shader mapy zna dwie strony domów")
 
 
 func test_release() -> void:

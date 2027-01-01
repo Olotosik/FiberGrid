@@ -7,13 +7,10 @@ uniform float emergency = 0.0;
 uniform float night = 0.0;
 uniform sampler2D atlas : source_color, filter_linear_mipmap;
 uniform sampler2D mask : filter_linear_mipmap;
-// Prawdziwe domy: UV.x od 4 to strona 1, od 6 strona 2, od 8 strona 3.
+// Prawdziwe domy: UV.x od 4 to strona 1, od 10 obrazek kafla (TEXTURE).
+// Najwyzej 8 tekstur! Telefony z 16 miejscami maja reszte zajeta przez silnik i dziewiata bylaby biala.
 uniform sampler2D atlas1 : source_color, filter_linear_mipmap;
 uniform sampler2D mask1 : filter_linear_mipmap;
-uniform sampler2D atlas2 : source_color, filter_linear_mipmap;
-uniform sampler2D mask2 : filter_linear_mipmap;
-uniform sampler2D atlas3 : source_color, filter_linear_mipmap;
-uniform sampler2D mask3 : filter_linear_mipmap;
 // Drzewa: dwie pory roku o tym samym ukladzie, plynnie zamieniane.
 uniform sampler2D trees_a : source_color, filter_linear_mipmap;
 uniform sampler2D trees_b : source_color, filter_linear_mipmap;
@@ -57,19 +54,13 @@ void fragment() {
 		if (page < 0.5) {
 			t = texture(atlas, uv);
 			mm = texture(mask, uv);
-		} else if (page < 1.5) {
-			t = texture(atlas1, uv);
-			mm = texture(mask1, uv);
-		} else if (page < 2.5) {
-			t = texture(atlas2, uv);
-			mm = texture(mask2, uv);
 		} else if (page > 3.5) {
 			// Obrazek kafla: gorne 2/3 to domy, dolna 1/3 to maska w polowie rozmiaru.
 			t = texture(TEXTURE, uv);
 			mm = texture(TEXTURE, vec2(uv.x * 0.5, 2.0 / 3.0 + uv.y * 0.5));
 		} else {
-			t = texture(atlas3, uv);
-			mm = texture(mask3, uv);
+			t = texture(atlas1, uv);
+			mm = texture(mask1, uv);
 		}
 		vec3 m = mm.rgb;
 		window = 1.0 - mm.a;
